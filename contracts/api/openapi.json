@@ -698,7 +698,7 @@
   "/records": {
    "post": {
     "operationId": "addRecord",
-    "summary": "Add by name, MusicBrainz id or Discogs release",
+    "summary": "Add a record: MusicBrainz/Discogs link, MusicBrainz id, Discogs release id, or artist + title",
     "x-component": "catalog",
     "x-access": "admin",
     "responses": {
@@ -1111,6 +1111,81 @@
        "application/json": {
         "schema": {
          "$ref": "../schemas/api.schema.json#/$defs/health"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/import/musicbrainz": {
+   "post": {
+    "operationId": "importMusicbrainz",
+    "summary": "Import a public MusicBrainz collection",
+    "x-component": "catalog",
+    "x-access": "admin",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "../schemas/api.schema.json#/$defs/import_musicbrainz"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/import_result"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "502": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
         }
        }
       }

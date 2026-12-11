@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "needlestack"
+name = "needlestack-vinyl"   # the PyPI name "needlestack" is taken; import + CLI stay needlestack
 version = "0.1.0"
 description = "Turntable -> stream -> identification -> catalog -> web page (contracts, test kit, components)"
 license = "AGPL-3.0-or-later"

@@ -48,7 +48,8 @@ Audience: someone with a Raspberry Pi, a USB audio interface and a turntable, wh
 3. **Every action is a CLI command over an admin API** ([docs/api.md](docs/api.md), `contracts/api/openapi.json`). Home Assistant, a phone, or the
    LAN page are other clients of the same API — never a separate code path.
 4. **Each component owns its data.** Others ask its API. Schema changes are numbered migrations.
-5. **Site-specific setup is configuration or an overlay**, never core code ([docs/inventory.md](docs/inventory.md)).
+5. **Site-specific setup is configuration or an overlay** (a site's own private repo: its `needlestack.toml`,
+   automations, conformance targets), never core code.
 6. **Outputs are isolated**: each has its own config section, its own failure domain, and can be off. The core
    works with all of them off.
 7. **Every contract is tested** ([docs/testing.md](docs/testing.md)): schema + valid/invalid fixtures in
@@ -75,17 +76,27 @@ quiet intros must not end a side; run-out-groove / hum must not start one; a pla
 
 ## The default path (nothing configured)
 
-Empty `needlestack.toml`, one host. Play a side → it's fingerprinted and waits as a question. Answer with just
-*artist + title* (`needlestack label 12 "Mountain" "Twin Peaks"`, or the LAN page). The catalog adds the record by name
-(MusicBrainz if online, else a `local:` record from the play's gaps), the identifier labels the play, and every later
-play of that side is named locally. The catalog/identifier split costs the user nothing here; it's what lets a
-site later add Discogs import, recognizers or a second host without touching code.
+Empty `needlestack.toml`, one host, **local only**: no recognizer, no exposure, no outputs. Every interaction is
+a CLI command; the LAN page only shows what's playing and the collection.
+
+1. **Fill the catalog** from links: `needlestack add https://musicbrainz.org/release-group/…` or a Discogs release
+   page, or import a whole public collection (`needlestack import https://musicbrainz.org/collection/…`, or a Discogs
+   username). Artist + title works too. Details and cover art come from MusicBrainz (Cover Art Archive) unless
+   `[catalog] lookups` / `artwork` list other sources first.
+2. **Play a side.** It's fingerprinted and waits as a question ("what was this? 5 tracks, 21 min").
+3. **Attribute it by hand**: `needlestack questions`, then `needlestack label 12 rg:… A`. The track list comes from
+   the catalog.
+4. **Every later play of that side is identified locally**, track by track, from your own fingerprints.
+
+Recognizers (e.g. Shazam) and auto-commit rules are opt-in on top of this; nothing in the default path calls a
+recognition service.
 
 ## Catalog
 
-Seeded by **Discogs collection import** or **add by name** (MusicBrainz search). Optional: records heard but not in
-the catalog become candidates and are **committed by rule** (default: 3+ songs in tracklist order, album name
-agrees) or asked about as a question. Every automatic commit is announced with *Undo / wrong record / guest's record*.
+Filled from **MusicBrainz or Discogs links**, **collection imports** (MusicBrainz collection, Discogs username) or
+**artist + title**. With a recognizer enabled, records heard but not in the catalog can become candidates that are
+**committed by rule** (`handful`: 3+ songs in tracklist order, album name agrees) or asked about as a question;
+the default rule is `never`. Every automatic commit is announced with *Undo / wrong record / guest's record*.
 Produces `catalog.json` for the site and the identifier.
 
 ## Web page

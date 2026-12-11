@@ -11,7 +11,7 @@
 | 7 | 2026-12-10 | Default identification = local fingerprints + manual identification; Shazam is an opt-in plugin. |
 | 8 | 2026-12-10 | Every action is a local CLI command over an admin API; Home Assistant is an optional overlay. |
 | 9 | 2026-12-10 | Outputs are isolated and configurable. Event publishing (MQTT / webhooks) is optional per site; the core needs no broker. |
-| 10 | 2026-12-10 | Manual identification UX: CLI **and** LAN page from day one. |
+| 10 | 2026-12-10 | ~~Manual identification UX: CLI and LAN page from day one.~~ Superseded by 29. |
 | 11 | 2026-12-10 | Requests/party and listener presence: in the public repo, off by default. HLS/CDN: documented optional output. Site specifics (HA automations, shelf light, Fastly, Loki, network layout) live in a private overlay repo. |
 | 12 | 2026-12-10 | Repo stays local (Forgejo, private) until ready to publish. |
 | 13 | 2026-12-10 | Unit-test architecture for everything built: contracts (JSON Schema + fixtures) between components are tested from both sides; see docs/testing.md. |
@@ -29,6 +29,8 @@
 | 25 | 2026-12-10 | Name: **Needlestack** (the needle in the haystack). Package `needlestack`, CLI `needlestack`, config `needlestack.toml`, env `NEEDLESTACK_*`. |
 | 26 | 2026-12-10 | `/recent.rss` (web-api) and `/plays.json` (catalog) are contracted public operations, tested from a synthetic-evening test rig; per-record play state lives in plays.json, not catalog.json. `/presence` is contracted but trusted (fire-and-forget POST; not live-checked). |
 | 27 | 2026-12-10 | Shadow mode first: the new web-api runs beside the prototype, fed by a bridge in the site overlay, with live parity checks before anything is switched. |
+| 28 | 2026-12-10 | Default posture = **local only**: fingerprints from your own plays, records attributed by hand (CLI / LAN page), catalog filled from MusicBrainz/Discogs links or collection imports, `commit_rule = never`, no recognizer, nothing exposed, images built locally, no CI. Everything else is opt-in. |
+| 29 | 2026-12-10 | Default interactions are **entirely CLI** (add, import, label, answer, undo); the LAN page displays. Record details and artwork come from MusicBrainz first; `[catalog] lookups` / `artwork` are ordered preference lists a site can reorder (Discogs, Apple, Wikipedia). |
 
 ## Open
 

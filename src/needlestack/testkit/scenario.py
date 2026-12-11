@@ -61,10 +61,10 @@ def evening():
            (t + 302, "identifier", "play.labelled", {"play_id": 2, "record_id": TP["record_id"], "side": "A", "how": "manual"}),
            (t + 303, "catalog", "catalog.updated", {"count": 289, "etag": "c0ffee01"})]
     t = 800
-    ev += [(t - 30, "web-api", "party.changed", {"active": True, "mode": "auto", "party_id": 1796946180, "manual": False, "ends": 1796954633}),
-           (t - 20, "web-api", "request.added", {"id": "r1", "artist": "Bee Gees", "title": "Stayin' Alive", "at": 1796946200.0, "votes": 1}),
+    ev += [(t - 30, "web-api", "party.changed", {"active": True, "mode": "auto", "party_id": 1765400000, "manual": False, "ends": 1765401800}),
+           (t - 20, "web-api", "request.added", {"id": "r1", "artist": "Bee Gees", "title": "Stayin' Alive", "at": 1765400020.0, "votes": 1}),
            (t - 10, "web-api", "request.added", {"id": "r2", "artist": "Joy Division", "title": "Unknown Pleasures",
-                                                 "record_id": UP["record_id"], "at": 1796946210.0, "votes": 1}),
+                                                 "record_id": UP["record_id"], "at": 1765400030.0, "votes": 1}),
            (t - 5, "web-api", "request.voted", {"id": "r2", "votes": 3})]
     ev += _side_events(3, ml_a, t, ["Run Wild", "Bustin' Loose", "Feel Good", "Gettin' Live"], ML, "A", "recognizer")
     ev += [(t + 200, "catalog", "record.committed", {**{k: ML[k] for k in ("record_id", "artist", "title")}, "rule": "handful",

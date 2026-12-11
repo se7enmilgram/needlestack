@@ -2,7 +2,7 @@
  "$schema": "https://json-schema.org/draft/2020-12/schema",
  "$id": "https://needlestack.local/schemas/config.schema.json",
  "title": "needlestack.toml",
- "description": "One file, a section per component. Every key has a default: an empty file is a working single-host install (local identification, manual labels, LAN page, no exposure, no outputs). Secrets come from NEEDLESTACK_* env vars, never this file.",
+ "description": "One file, a section per component. Every key has a default, and the defaults are the local-only posture: one host, local fingerprints only (no recognizers), records attributed by hand from the CLI or LAN page, the catalog filled from MusicBrainz or Discogs links, the page on the LAN, nothing exposed, no outputs. Secrets come from NEEDLESTACK_* env vars, never this file.",
  "type": "object",
  "additionalProperties": false,
  "default": {},
@@ -126,11 +126,12 @@
    "properties": {
     "commit_rule": {
      "enum": [
+      "never",
       "handful",
-      "whole_side",
-      "never"
+      "whole_side"
      ],
-     "default": "handful"
+     "default": "never",
+     "description": "never (default) = every record is attributed by hand; handful/whole_side auto-commit records a recognizer has named (needs identifier.recognizers)."
     },
     "handful": {
      "type": "integer",
@@ -141,6 +142,7 @@
     "lookups": {
      "type": "array",
      "uniqueItems": true,
+     "minItems": 1,
      "default": [
       "musicbrainz"
      ],
@@ -152,7 +154,25 @@
        "apple",
        "wikipedia"
       ]
-     }
+     },
+     "description": "Where record details (tracklist, lengths, year, genre) come from, in order of preference: for each field the first source that has it wins. MusicBrainz is the default and the fallback."
+    },
+    "artwork": {
+     "type": "array",
+     "uniqueItems": true,
+     "minItems": 1,
+     "default": [
+      "musicbrainz"
+     ],
+     "items": {
+      "x-open-enum": true,
+      "enum": [
+       "musicbrainz",
+       "discogs",
+       "apple"
+      ]
+     },
+     "description": "Cover art sources in order of preference (musicbrainz = Cover Art Archive)."
     }
    }
   },
@@ -336,8 +356,8 @@
    "properties": {
     "registry": {
      "type": "string",
-     "default": "ghcr.io/needlestack",
-     "description": "Image prefix; any OCI registry (GHCR, Forgejo, Docker Hub, local)."
+     "default": "",
+     "description": "Image prefix to pull from (any OCI registry). Empty = build images locally."
     },
     "tag": {
      "type": "string",
@@ -345,11 +365,11 @@
     },
     "ci": {
      "enum": [
+      "none",
       "github",
-      "forgejo",
-      "none"
+      "forgejo"
      ],
-     "default": "github"
+     "default": "none"
     }
    }
   }

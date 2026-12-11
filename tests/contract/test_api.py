@@ -78,3 +78,10 @@ def test_zero_setup_path_labels_by_name():
     for op in ("labelPlay", "announce", "answerQuestion"):
         assert any(by_name(b) for b in fixtures(op, "request").values()), op
     assert not vc.errors("api#/$defs/record_choice", {"artist": "Mountain", "title": "Twin Peaks"})
+
+
+def test_catalog_fills_from_links():
+    ok = vc.examples("api/addRecord")
+    assert not vc.errors("api#/$defs/add_record", ok["request.musicbrainz-link"])
+    assert not vc.errors("api#/$defs/add_record", ok["request.discogs-link"])
+    assert "importMusicbrainz" in BY_ID and "importDiscogs" in BY_ID

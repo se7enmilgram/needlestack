@@ -5,13 +5,13 @@
  "count": 1,
  "albums": [
   {
-   "id": "single:1c8f248d04a9",
+   "id": "single:5eed00000001",
    "kind": "7\"",
    "rpm": 45,
    "artist": "Bee Gees",
    "title": "Stayin' Alive",
    "year": "1977",
-   "cover": "covers/45-1c8f248d04a9.jpg",
+   "cover": "covers/45-5eed00000001.jpg",
    "added": "2026-11-30T20:00:00Z",
    "last_played": null,
    "plays": 0,

@@ -53,7 +53,8 @@ side is identified locally.
 | operationId | call | access | purpose |
 |---|---|---|---|
 | `getCatalog` | `GET /catalog.json` | lan | The catalog |
-| `addRecord` | `POST /records` | admin | Add by name, MusicBrainz id or Discogs release |
+| `addRecord` | `POST /records` | admin | Add a record: MusicBrainz/Discogs link, MusicBrainz id, Discogs release id, or artist + title |
+| `importMusicbrainz` | `POST /import/musicbrainz` | admin | Import a public MusicBrainz collection |
 | `importDiscogs` | `POST /import/discogs` | admin | Import a public Discogs collection |
 | `listQuestions` | `GET /questions` | lan | Open questions |
 | `answerQuestion` | `POST /questions/{id}/answer` | admin | Answer a question |
@@ -70,5 +71,5 @@ by age (`web_api.retention_days`, default 14); seq is never reused. Implementati
 
 ## cli
 
-`needlestack now | announce | label | plays | restore | questions | answer | add | import discogs | undo | party | drop | calibrate`
+`needlestack now | announce | label | plays | restore | questions | answer | add | import | undo | party | drop | calibrate`
 - each is one operation above; Home Assistant and the LAN page call the same operations.

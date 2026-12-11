@@ -324,6 +324,20 @@
   "add_record": {
    "oneOf": [
     {
+     "type": "object",
+     "required": [
+      "url"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "url": {
+       "type": "string",
+       "pattern": "^https://(www\\.)?(musicbrainz\\.org/(release|release-group)/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|discogs\\.com/([a-z]{2}/)?(release|master)/[0-9]+)([-/?#].*)?$",
+       "description": "A MusicBrainz release / release-group or Discogs release / master page."
+      }
+     }
+    },
+    {
      "$ref": "#/$defs/record_by_name"
     },
     {
@@ -497,6 +511,20 @@
     "clients": {
      "type": "integer",
      "minimum": 0
+    }
+   }
+  },
+  "import_musicbrainz": {
+   "type": "object",
+   "required": [
+    "collection"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "collection": {
+     "type": "string",
+     "description": "A public MusicBrainz collection: its id or page URL.",
+     "pattern": "^(https://(www\\.)?musicbrainz\\.org/collection/)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/?$"
     }
    }
   }
