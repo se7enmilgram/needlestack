@@ -65,3 +65,10 @@ except the runner label (a test enforces it); the install's `[stack] ci` says wh
 
 `tests/test_hygiene.py`: no private IP addresses in tracked files, and none of the words listed (outside the repo) in
 `~/.config/needlestack/private-words`. Common component names (Home Assistant, Funnel, Fastly, Loki) are fine.
+
+## Conformance (a running install)
+
+`tools/conformance.py targets.toml --config needlestack.toml` checks a *running* install against the same
+contracts: documents (`catalog.json`, `/now`) validate, endpoints answer with the expected status, the event feed
+speaks SSE, and operations that must be refused (admin, non-public) are refused. `allow_missing` marks fields a
+not-yet-migrated producer still lacks. The targets file is site-specific and lives in the site's overlay repo.

@@ -4,51 +4,195 @@
   "title": "catalog.json (catalog -> site, identifier)",
   "description": "Shape follows the existing catalog.json. Optional facts are present as null rather than omitted, except genre/genres/styles (absent or null).",
   "type": "object",
-  "required": ["version", "generated", "count", "albums"],
+  "required": [
+    "version",
+    "generated",
+    "count",
+    "albums"
+  ],
   "additionalProperties": false,
   "properties": {
-    "version": {"const": 1, "description": "Schema version of this file."},
-    "generated": {"type": "string", "format": "date"},
-    "etag": {"type": "string", "description": "Content hash; same as catalog.updated.etag."},
-    "count": {"type": "integer", "minimum": 0},
-    "albums": {"type": "array", "items": {"$ref": "#/$defs/album"}}
+    "version": {
+      "const": 1,
+      "description": "Schema version of this file."
+    },
+    "generated": {
+      "type": "string",
+      "format": "date"
+    },
+    "etag": {
+      "type": "string",
+      "description": "Content hash; same as catalog.updated.etag."
+    },
+    "count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "albums": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/album"
+      }
+    }
   },
   "$defs": {
-    "nstr": {"type": ["string", "null"]},
-    "strlist": {"type": ["array", "null"], "items": {"type": "string"}},
+    "nstr": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "strlist": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string"
+      }
+    },
     "album": {
       "type": "object",
-      "required": ["id", "kind", "rpm", "artist", "title", "year", "cover", "tracks", "added", "last_played", "plays",
-                   "shelf", "shelf_pos", "musicbrainz"],
+      "required": [
+        "id",
+        "kind",
+        "rpm",
+        "artist",
+        "title",
+        "year",
+        "cover",
+        "tracks",
+        "added",
+        "last_played",
+        "plays",
+        "shelf",
+        "shelf_pos",
+        "musicbrainz"
+      ],
       "additionalProperties": false,
       "properties": {
-        "id": {"$ref": "event.schema.json#/$defs/record_id"},
-        "kind": {"x-open-enum": true, "enum": ["LP", "7\"", "10\"", "12\""]},
-        "rpm": {"enum": [33, 45, 78]},
-        "artist": {"type": "string", "minLength": 1},
-        "title": {"type": "string", "minLength": 1},
-        "year": {"type": ["string", "null"], "pattern": "^[0-9]{4}$"},
-        "cover": {"$ref": "#/$defs/nstr", "description": "URL or site-relative path."},
-        "tracks": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/track"}},
-        "added": {"type": "string", "format": "date-time"},
-        "last_played": {"type": ["string", "null"], "format": "date"},
-        "plays": {"type": "integer", "minimum": 0},
-        "shelf": {"$ref": "#/$defs/nstr", "description": "Free-text location hint."},
-        "shelf_pos": {"type": ["number", "null"]},
-        "genre": {"$ref": "#/$defs/nstr"},
-        "genres": {"$ref": "#/$defs/strlist"},
-        "styles": {"$ref": "#/$defs/strlist"},
-        "musicbrainz": {"type": ["string", "null"], "format": "uri"}
+        "id": {
+          "$ref": "event.schema.json#/$defs/record_id"
+        },
+        "kind": {
+          "x-open-enum": true,
+          "enum": [
+            "LP",
+            "7\"",
+            "10\"",
+            "12\""
+          ]
+        },
+        "rpm": {
+          "enum": [
+            33,
+            45,
+            78
+          ]
+        },
+        "artist": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "year": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9]{4}$"
+        },
+        "cover": {
+          "$ref": "#/$defs/nstr",
+          "description": "URL or site-relative path."
+        },
+        "tracks": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/track"
+          }
+        },
+        "added": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "last_played": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date"
+        },
+        "plays": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "shelf": {
+          "$ref": "#/$defs/nstr",
+          "description": "Free-text location hint."
+        },
+        "shelf_pos": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "genre": {
+          "$ref": "#/$defs/nstr"
+        },
+        "genres": {
+          "$ref": "#/$defs/strlist"
+        },
+        "styles": {
+          "$ref": "#/$defs/strlist"
+        },
+        "musicbrainz": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uri"
+        },
+        "visitor": {
+          "const": true,
+          "description": "A guest brought it (not part of the collection). Absent for your own records."
+        }
       }
     },
     "track": {
-      "type": "object", "required": ["n", "title", "heard"], "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "n",
+        "title",
+        "heard"
+      ],
+      "additionalProperties": false,
       "properties": {
-        "n": {"type": "string", "pattern": "^([A-Z]{1,2}[0-9]{0,2}|[0-9]{1,2}|[A-Z]+ [0-9]{1,2})$",
-              "description": "Position as printed: A1, B, 7 (letterless), ONE 2 (named sides)."},
-        "title": {"type": "string", "minLength": 1},
-        "len": {"type": ["number", "null"], "minimum": 0, "description": "Seconds; optional (absent or null)."},
-        "heard": {"type": "boolean", "description": "Played at least once on this install."}
+        "n": {
+          "type": "string",
+          "pattern": "^([A-Z]{1,2}[0-9]{0,2}|[0-9]{1,2}|[A-Z]+ [0-9]{1,2})$",
+          "description": "Position as printed: A1, B, 7 (letterless), ONE 2 (named sides)."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "len": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Seconds; optional (absent or null)."
+        },
+        "heard": {
+          "type": "boolean",
+          "description": "Played at least once on this install."
+        }
       }
     }
   }

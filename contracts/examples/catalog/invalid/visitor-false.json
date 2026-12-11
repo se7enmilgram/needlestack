@@ -1,0 +1,39 @@
+{
+ "version": 1,
+ "generated": "2026-12-10",
+ "etag": "c0ffee01",
+ "count": 1,
+ "albums": [
+  {
+   "id": "single:1c8f248d04a9",
+   "kind": "7\"",
+   "rpm": 45,
+   "artist": "Bee Gees",
+   "title": "Stayin' Alive",
+   "year": "1977",
+   "cover": "covers/45-1c8f248d04a9.jpg",
+   "added": "2026-11-30T20:00:00Z",
+   "last_played": null,
+   "plays": 0,
+   "shelf": "45s crate",
+   "shelf_pos": 3.0,
+   "genre": "Disco",
+   "styles": null,
+   "musicbrainz": null,
+   "tracks": [
+    {
+     "n": "A",
+     "title": "Stayin' Alive",
+     "len": null,
+     "heard": false
+    },
+    {
+     "n": "B",
+     "title": "If I Can't Have You",
+     "heard": false
+    }
+   ],
+   "visitor": false
+  }
+ ]
+}
