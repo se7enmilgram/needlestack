@@ -1,0 +1,141 @@
+{
+ "id": 90010,
+ "title": "Goodbye Yellow Brick Road",
+ "artists": [
+  {
+   "name": "Elton John",
+   "id": 1,
+   "join": ""
+  }
+ ],
+ "year": 1973,
+ "genres": [
+  "Rock",
+  "Pop"
+ ],
+ "styles": [
+  "Pop Rock",
+  "Glam"
+ ],
+ "master_id": 9001,
+ "formats": [
+  {
+   "name": "Vinyl",
+   "qty": "2",
+   "descriptions": [
+    "LP",
+    "Album"
+   ]
+  }
+ ],
+ "tracklist": [
+  {
+   "position": "A1",
+   "type_": "track",
+   "title": "Funeral for a Friend / Love Lies Bleeding",
+   "duration": "4:05"
+  },
+  {
+   "position": "A2",
+   "type_": "track",
+   "title": "Candle in the Wind",
+   "duration": "4:05"
+  },
+  {
+   "position": "A3",
+   "type_": "track",
+   "title": "Bennie and the Jets",
+   "duration": "4:05"
+  },
+  {
+   "position": "B1",
+   "type_": "track",
+   "title": "Goodbye Yellow Brick Road",
+   "duration": "4:05"
+  },
+  {
+   "position": "B2",
+   "type_": "track",
+   "title": "This Song Has No Title",
+   "duration": "4:05"
+  },
+  {
+   "position": "B3",
+   "type_": "track",
+   "title": "Grey Seal",
+   "duration": "4:05"
+  },
+  {
+   "position": "B4",
+   "type_": "track",
+   "title": "Jamaica Jerk-Off",
+   "duration": "4:05"
+  },
+  {
+   "position": "B5",
+   "type_": "track",
+   "title": "I've Seen That Movie Too",
+   "duration": "4:05"
+  },
+  {
+   "position": "C1",
+   "type_": "track",
+   "title": "Sweet Painted Lady",
+   "duration": "4:05"
+  },
+  {
+   "position": "C2",
+   "type_": "track",
+   "title": "The Ballad of Danny Bailey (1909-34)",
+   "duration": "4:05"
+  },
+  {
+   "position": "C3",
+   "type_": "track",
+   "title": "Dirty Little Girl",
+   "duration": "4:05"
+  },
+  {
+   "position": "C4",
+   "type_": "track",
+   "title": "All the Girls Love Alice",
+   "duration": "4:05"
+  },
+  {
+   "position": "D1",
+   "type_": "track",
+   "title": "Your Sister Can't Twist (but She Can Rock 'n Roll)",
+   "duration": "4:05"
+  },
+  {
+   "position": "D2",
+   "type_": "track",
+   "title": "Saturday Night's Alright for Fighting",
+   "duration": "4:05"
+  },
+  {
+   "position": "D3",
+   "type_": "track",
+   "title": "Roy Rogers",
+   "duration": "4:05"
+  },
+  {
+   "position": "D4",
+   "type_": "track",
+   "title": "Social Disease",
+   "duration": "4:05"
+  },
+  {
+   "position": "D5",
+   "type_": "track",
+   "title": "Harmony",
+   "duration": "4:05"
+  }
+ ],
+ "images": [
+  {
+   "type": "primary",
+   "uri": "https://i.discogs.com/example/gybr.jpg"
+  }
+ ]
+}

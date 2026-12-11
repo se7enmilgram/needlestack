@@ -2,12 +2,14 @@
 
 Sources number tracks per medium. Vinyl usually prints side letters (A1, B2 ... or A, B for a single), which are
 unique across discs. When discs are numbered separately (1..9 on disc 1, 1..9 again on disc 2) the plain numbers
-repeat, so they become disc-qualified: 2-3 = disc 2, track 3."""
+repeat, so they become disc-qualified: 2-3 = disc 2, track 3. A position the catalog can't express (sub-tracks
+like A1a, blanks) falls back to the track's number on its disc."""
 from __future__ import annotations
 
 import re
 
 _LOWER_SIDE = re.compile(r"[a-z]{1,2}[0-9]{0,2}")
+VALID = re.compile(r"[A-Z]{1,2}[0-9]{0,2}|[0-9]{1,2}|[0-9]{1,2}-[0-9]{1,2}|[A-Z]+ [0-9]{1,2}")   # catalog track n
 
 
 def norm(n):
@@ -20,8 +22,10 @@ def positions(media):
     (in disc order) -> [{"n", "title", "len"}] with unique positions."""
     flat = []
     for disc, m in enumerate(media, 1):
-        for t in m.get("tracks", []):
-            raw = norm((t.get("number") or "").strip() or str(t.get("position")))
+        for i, t in enumerate(m.get("tracks", []), 1):
+            raw = norm((t.get("number") or "").strip())
+            if not VALID.fullmatch(raw or ""):
+                raw = str(t.get("position") or i)
             flat.append((disc, raw, t))
     raws = [r for _, r, _ in flat]
     if len(set(raws)) != len(raws) and len(media) > 1:

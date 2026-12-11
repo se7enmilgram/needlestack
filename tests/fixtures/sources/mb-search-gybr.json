@@ -1,0 +1,121 @@
+{
+ "count": 7,
+ "release-groups": [
+  {
+   "id": "e8b8b0a2-896f-3768-8b52-2b7eff6706cf",
+   "score": 100,
+   "title": "Goodbye Yellow Brick Road",
+   "primary-type": "Single",
+   "first-release-date": "1973",
+   "artist-credit": [
+    {
+     "name": "Elton John",
+     "joinphrase": "",
+     "artist": {
+      "id": "b83bc61f-8451-4a5d-8b8e-7e9ed295e822",
+      "name": "Elton John"
+     }
+    }
+   ]
+  },
+  {
+   "id": "6f1eb18a-cdc7-4cf1-b280-a58d50b502a2",
+   "score": 100,
+   "title": "Goodbye Yellow Brick Road",
+   "primary-type": "Other",
+   "secondary-types": [
+    "Interview"
+   ],
+   "first-release-date": "2001",
+   "artist-credit": [
+    {
+     "name": "Elton John",
+     "joinphrase": "",
+     "artist": {
+      "id": "b83bc61f-8451-4a5d-8b8e-7e9ed295e822",
+      "name": "Elton John"
+     }
+    }
+   ]
+  },
+  {
+   "id": "80df0f1b-4ce7-348a-aa1b-0d31ebff111a",
+   "score": 100,
+   "title": "Goodbye Yellow Brick Road",
+   "primary-type": "Album",
+   "first-release-date": "1973-10-05",
+   "artist-credit": [
+    {
+     "name": "Elton John",
+     "joinphrase": "",
+     "artist": {
+      "id": "b83bc61f-8451-4a5d-8b8e-7e9ed295e822",
+      "name": "Elton John"
+     }
+    }
+   ]
+  },
+  {
+   "id": "f008432f-8ba9-4165-aede-cc4e390faf7a",
+   "score": 79,
+   "title": "Goodbye Yellow Brick Road / Young Man's Blues",
+   "primary-type": "Single",
+   "first-release-date": "1973",
+   "artist-credit": [
+    {
+     "name": "Elton John",
+     "joinphrase": "",
+     "artist": {
+      "id": "b83bc61f-8451-4a5d-8b8e-7e9ed295e822",
+      "name": "Elton John"
+     }
+    }
+   ]
+  },
+  {
+   "id": "69991757-6793-40c9-ae15-6094f4dd673a",
+   "score": 73,
+   "title": "Angie / Goodbye Yellow Brick Road",
+   "primary-type": "Single",
+   "first-release-date": "1973",
+   "artist-credit": [
+    {
+     "name": "The Rolling Stones",
+     "joinphrase": " / ",
+     "artist": {
+      "id": "b071f9fa-14b0-4217-8e97-eb41da73f598",
+      "name": "The Rolling Stones"
+     }
+    },
+    {
+     "name": "Elton John",
+     "joinphrase": "",
+     "artist": {
+      "id": "b83bc61f-8451-4a5d-8b8e-7e9ed295e822",
+      "name": "Elton John"
+     }
+    }
+   ]
+  },
+  {
+   "id": "1c7a4612-b611-490d-8b98-11784a55eefe",
+   "score": 67,
+   "title": "Goodbye Yellow Brick Road / Don’t Shoot Me I’m Only the Piano Player",
+   "primary-type": "Album",
+   "secondary-types": [
+    "Compilation"
+   ],
+   "first-release-date": "2009",
+   "artist-credit": [
+    {
+     "name": "Elton John",
+     "joinphrase": "",
+     "artist": {
+      "id": "b83bc61f-8451-4a5d-8b8e-7e9ed295e822",
+      "name": "Elton John"
+     }
+    }
+   ]
+  }
+ ]
+}

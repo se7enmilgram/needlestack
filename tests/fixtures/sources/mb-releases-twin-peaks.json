@@ -1,0 +1,311 @@
+{
+ "release-count": 4,
+ "releases": [
+  {
+   "id": "1ad9350c-cefb-4fe3-802f-108c73e098ac",
+   "title": "Twin Peaks",
+   "status": "Official",
+   "date": "1974",
+   "country": "GB",
+   "media": [
+    {
+     "position": 1,
+     "format": "12\" Vinyl",
+     "track-count": 8,
+     "tracks": [
+      {
+       "number": "A1",
+       "position": 1,
+       "title": "Never in My Life",
+       "length": 255400
+      },
+      {
+       "number": "A2",
+       "position": 2,
+       "title": "Theme for an Imaginary Western",
+       "length": 301386
+      },
+      {
+       "number": "A3",
+       "position": 3,
+       "title": "Blood of the Sun",
+       "length": 184906
+      },
+      {
+       "number": "A4",
+       "position": 4,
+       "title": "Guitar Solo",
+       "length": 341920
+      },
+      {
+       "number": "B1",
+       "position": 5,
+       "title": "Crossroader",
+       "length": 356973
+      },
+      {
+       "number": "B2",
+       "position": 6,
+       "title": "Mississippi Queen",
+       "length": 256600
+      },
+      {
+       "number": "B3",
+       "position": 7,
+       "title": "Silver Paper",
+       "length": 375786
+      },
+      {
+       "number": "B4",
+       "position": 8,
+       "title": "Roll Over Beethoven",
+       "length": 142920
+      }
+     ]
+    },
+    {
+     "position": 2,
+     "format": "12\" Vinyl",
+     "track-count": 2,
+     "tracks": [
+      {
+       "number": "C",
+       "position": 1,
+       "title": "Nantucket Sleigh Ride, Part 1",
+       "length": 944000
+      },
+      {
+       "number": "D",
+       "position": 2,
+       "title": "Nantucket Sleigh Ride (Conclusion)",
+       "length": 940000
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "b37b1dc3-c763-4402-a7e1-31818f738099",
+   "title": "Twin Peaks",
+   "status": "Official",
+   "date": "1974",
+   "country": "US",
+   "media": [
+    {
+     "position": 1,
+     "format": "12\" Vinyl",
+     "track-count": 5,
+     "tracks": [
+      {
+       "number": "A1",
+       "position": 1,
+       "title": "Never In My Life",
+       "length": 255000
+      },
+      {
+       "number": "A2",
+       "position": 2,
+       "title": "Theme For An Imaginary Western",
+       "length": 299000
+      },
+      {
+       "number": "A3",
+       "position": 3,
+       "title": "Blood of the Sun",
+       "length": 185000
+      },
+      {
+       "number": "A4",
+       "position": 4,
+       "title": "Guitar Solo",
+       "length": 343000
+      },
+      {
+       "number": "B",
+       "position": 5,
+       "title": "Nantucket Sleigh Ride (Part 1)",
+       "length": 979000
+      }
+     ]
+    },
+    {
+     "position": 2,
+     "format": "12\" Vinyl",
+     "track-count": 5,
+     "tracks": [
+      {
+       "number": "C",
+       "position": 1,
+       "title": "Nantucket Sleigh Ride (Conclusion)",
+       "length": 974000
+      },
+      {
+       "number": "D1",
+       "position": 2,
+       "title": "Crossroader",
+       "length": 358000
+      },
+      {
+       "number": "D2",
+       "position": 3,
+       "title": "Mississippi Queen",
+       "length": 255000
+      },
+      {
+       "number": "D3",
+       "position": 4,
+       "title": "Silver Paper",
+       "length": 375000
+      },
+      {
+       "number": "D4",
+       "position": 5,
+       "title": "Roll Over Beethoven",
+       "length": 145000
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "4d1e1fa9-97ab-41b6-b92c-498c5c9e2199",
+   "title": "Twin Peaks",
+   "status": "Official",
+   "date": "2015-09-09",
+   "country": "JP",
+   "media": [
+    {
+     "position": 1,
+     "format": "CD",
+     "track-count": 9,
+     "tracks": [
+      {
+       "number": "1",
+       "position": 1,
+       "title": "Never in My Life",
+       "length": 261000
+      },
+      {
+       "number": "2",
+       "position": 2,
+       "title": "Theme for an Imaginary Western",
+       "length": 306000
+      },
+      {
+       "number": "3",
+       "position": 3,
+       "title": "Blood of the Sun",
+       "length": 197000
+      },
+      {
+       "number": "4",
+       "position": 4,
+       "title": "Guitar Solo",
+       "length": 344000
+      },
+      {
+       "number": "5",
+       "position": 5,
+       "title": "Crossroader",
+       "length": 359000
+      },
+      {
+       "number": "6",
+       "position": 6,
+       "title": "Mississippi Queen",
+       "length": 268000
+      },
+      {
+       "number": "7",
+       "position": 7,
+       "title": "Silver Paper",
+       "length": 375786
+      },
+      {
+       "number": "8",
+       "position": 8,
+       "title": "Roll Over Beethoven",
+       "length": 148000
+      },
+      {
+       "number": "9",
+       "position": 9,
+       "title": "Nantucket Sleighride (To Owen Coffin)",
+       "length": 1950000
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "613efe31-8c2e-43e1-9e43-c9edbcee98f3",
+   "title": "Twin Peaks",
+   "status": "Official",
+   "date": "2017",
+   "country": "US",
+   "media": [
+    {
+     "position": 1,
+     "format": "CD",
+     "track-count": 9,
+     "tracks": [
+      {
+       "number": "1",
+       "position": 1,
+       "title": "Never in My Life",
+       "length": 256000
+      },
+      {
+       "number": "2",
+       "position": 2,
+       "title": "Theme for an Imaginary Western",
+       "length": 301000
+      },
+      {
+       "number": "3",
+       "position": 3,
+       "title": "Blood of the Sun",
+       "length": 184906
+      },
+      {
+       "number": "4",
+       "position": 4,
+       "title": "Guitar Solo",
+       "length": 342000
+      },
+      {
+       "number": "5",
+       "position": 5,
+       "title": "Nantucket Sleigh Ride",
+       "length": 1910000
+      },
+      {
+       "number": "6",
+       "position": 6,
+       "title": "Crossroader",
+       "length": 356973
+      },
+      {
+       "number": "7",
+       "position": 7,
+       "title": "Mississippi Queen",
+       "length": 256600
+      },
+      {
+       "number": "8",
+       "position": 8,
+       "title": "Silver Paper",
+       "length": 375786
+      },
+      {
+       "number": "9",
+       "position": 9,
+       "title": "Roll Over Beethoven",
+       "length": 144000
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

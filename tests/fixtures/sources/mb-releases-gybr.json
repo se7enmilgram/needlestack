@@ -1,0 +1,866 @@
+{
+ "release-count": 7,
+ "releases": [
+  {
+   "id": "111c508a-31db-4094-b678-8bb4b188d4bd",
+   "title": "Goodbye Yellow Brick Road",
+   "status": "Official",
+   "date": "1973",
+   "country": "US",
+   "media": [
+    {
+     "position": 1,
+     "format": "12\" Vinyl",
+     "track-count": 8,
+     "tracks": [
+      {
+       "number": "A1",
+       "position": 1,
+       "title": "Funeral for a Friend / Love Lies Bleeding",
+       "length": 665000
+      },
+      {
+       "number": "A2",
+       "position": 2,
+       "title": "Candle in the Wind",
+       "length": 221000
+      },
+      {
+       "number": "A3",
+       "position": 3,
+       "title": "Bennie and the Jets",
+       "length": 310000
+      },
+      {
+       "number": "B1",
+       "position": 4,
+       "title": "Goodbye Yellow Brick Road",
+       "length": 193000
+      },
+      {
+       "number": "B2",
+       "position": 5,
+       "title": "This Song Has No Title",
+       "length": 138000
+      },
+      {
+       "number": "B3",
+       "position": 6,
+       "title": "Grey Seal",
+       "length": 243000
+      },
+      {
+       "number": "B4",
+       "position": 7,
+       "title": "Jamaica Jerk-Off",
+       "length": 216000
+      },
+      {
+       "number": "B5",
+       "position": 8,
+       "title": "I've Seen That Movie Too",
+       "length": 359000
+      }
+     ]
+    },
+    {
+     "position": 2,
+     "format": "12\" Vinyl",
+     "track-count": 9,
+     "tracks": [
+      {
+       "number": "C1",
+       "position": 1,
+       "title": "Sweet Painted Lady",
+       "length": 232000
+      },
+      {
+       "number": "C2",
+       "position": 2,
+       "title": "The Ballad of Danny Bailey (1909-34)",
+       "length": 263640
+      },
+      {
+       "number": "C3",
+       "position": 3,
+       "title": "Dirty Little Girl",
+       "length": 303000
+      },
+      {
+       "number": "C4",
+       "position": 4,
+       "title": "All the Girls Love Alice",
+       "length": 313000
+      },
+      {
+       "number": "D1",
+       "position": 5,
+       "title": "Your Sister Can't Twist (but She Can Rock 'n Roll)",
+       "length": 161000
+      },
+      {
+       "number": "D2",
+       "position": 6,
+       "title": "Saturday Night's Alright for Fighting",
+       "length": 290000
+      },
+      {
+       "number": "D3",
+       "position": 7,
+       "title": "Roy Rogers",
+       "length": 250000
+      },
+      {
+       "number": "D4",
+       "position": 8,
+       "title": "Social Disease",
+       "length": 225000
+      },
+      {
+       "number": "D5",
+       "position": 9,
+       "title": "Harmony",
+       "length": 169000
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "76b4fe46-fd6b-4e3c-b688-a8ebd5c1bde0",
+   "title": "Goodbye Yellow Brick Road",
+   "status": "Official",
+   "date": "1973",
+   "country": "US",
+   "media": [
+    {
+     "position": 1,
+     "format": "12\" Vinyl",
+     "track-count": 8,
+     "tracks": [
+      {
+       "number": "A1",
+       "position": 1,
+       "title": "Funeral for a Friend / Love Lies Bleeding",
+       "length": 665000
+      },
+      {
+       "number": "A2",
+       "position": 2,
+       "title": "Candle in the Wind",
+       "length": 221000
+      },
+      {
+       "number": "A3",
+       "position": 3,
+       "title": "Bennie and the Jets",
+       "length": 310000
+      },
+      {
+       "number": "B1",
+       "position": 4,
+       "title": "Goodbye Yellow Brick Road",
+       "length": 193000
+      },
+      {
+       "number": "B2",
+       "position": 5,
+       "title": "This Song Has No Title",
+       "length": 138000
+      },
+      {
+       "number": "B3",
+       "position": 6,
+       "title": "Grey Seal",
+       "length": 243000
+      },
+      {
+       "number": "B4",
+       "position": 7,
+       "title": "Jamaica Jerk-Off",
+       "length": 216000
+      },
+      {
+       "number": "B5",
+       "position": 8,
+       "title": "I've Seen That Movie Too",
+       "length": 359000
+      }
+     ]
+    },
+    {
+     "position": 2,
+     "format": "12\" Vinyl",
+     "track-count": 9,
+     "tracks": [
+      {
+       "number": "C1",
+       "position": 1,
+       "title": "Sweet Painted Lady",
+       "length": 232000
+      },
+      {
+       "number": "C2",
+       "position": 2,
+       "title": "The Ballad of Danny Bailey (1909-34)",
+       "length": 263640
+      },
+      {
+       "number": "C3",
+       "position": 3,
+       "title": "Dirty Little Girl",
+       "length": 303000
+      },
+      {
+       "number": "C4",
+       "position": 4,
+       "title": "All the Girls Love Alice",
+       "length": 313000
+      },
+      {
+       "number": "D1",
+       "position": 5,
+       "title": "Your Sister Can't Twist (but She Can Rock 'n Roll)",
+       "length": 161000
+      },
+      {
+       "number": "D2",
+       "position": 6,
+       "title": "Saturday Night's Alright for Fighting",
+       "length": 290000
+      },
+      {
+       "number": "D3",
+       "position": 7,
+       "title": "Roy Rogers",
+       "length": 250000
+      },
+      {
+       "number": "D4",
+       "position": 8,
+       "title": "Social Disease",
+       "length": 225000
+      },
+      {
+       "number": "D5",
+       "position": 9,
+       "title": "Harmony",
+       "length": 169000
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "95b171d0-f523-4878-a1de-7025fbb7c99d",
+   "title": "Goodbye Yellow Brick Road",
+   "status": "Official",
+   "date": "1973",
+   "country": "DK",
+   "media": [
+    {
+     "position": 1,
+     "format": "12\" Vinyl",
+     "track-count": 8,
+     "tracks": [
+      {
+       "number": "A1",
+       "position": 1,
+       "title": "Funeral for a Friend / Love Lies Bleeding",
+       "length": 666733
+      },
+      {
+       "number": "A2",
+       "position": 2,
+       "title": "Candle in the Wind",
+       "length": 229440
+      },
+      {
+       "number": "A3",
+       "position": 3,
+       "title": "Bennie and the Jets",
+       "length": 322826
+      },
+      {
+       "number": "B1",
+       "position": 4,
+       "title": "Goodbye Yellow Brick Road",
+       "length": 193906
+      },
+      {
+       "number": "B2",
+       "position": 5,
+       "title": "This Song Has No Title",
+       "length": 142733
+      },
+      {
+       "number": "B3",
+       "position": 6,
+       "title": "Grey Seal",
+       "length": 240360
+      },
+      {
+       "number": "B5",
+       "position": 7,
+       "title": "Jamaica Jerk-Off",
+       "length": 218640
+      },
+      {
+       "number": "B6",
+       "position": 8,
+       "title": "I've Seen That Movie Too",
+       "length": 358360
+      }
+     ]
+    },
+    {
+     "position": 2,
+     "format": "12\" Vinyl",
+     "track-count": 9,
+     "tracks": [
+      {
+       "number": "C1",
+       "position": 1,
+       "title": "Sweet Painted Lady",
+       "length": 235333
+      },
+      {
+       "number": "C2",
+       "position": 2,
+       "title": "The Ballad of Danny Bailey (1909-34)",
+       "length": 263640
+      },
+      {
+       "number": "C3",
+       "position": 3,
+       "title": "Dirty Little Girl",
+       "length": 300800
+      },
+      {
+       "number": "C4",
+       "position": 4,
+       "title": "All the Girls Love Alice",
+       "length": 309200
+      },
+      {
+       "number": "D1",
+       "position": 5,
+       "title": "Your Sister Can't Twist (but She Can Rock 'n Roll)",
+       "length": 161800
+      },
+      {
+       "number": "D2",
+       "position": 6,
+       "title": "Saturday Night's Alright for Fighting",
+       "length": 295960
+      },
+      {
+       "number": "D3",
+       "position": 7,
+       "title": "Roy Rogers",
+       "length": 247706
+      },
+      {
+       "number": "D5",
+       "position": 8,
+       "title": "Social Disease",
+       "length": 223000
+      },
+      {
+       "number": "D6",
+       "position": 9,
+       "title": "Harmony",
+       "length": 166466
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "9e543be3-e77c-40ca-beed-24e474145f28",
+   "title": "Goodbye Yellow Brick Road",
+   "status": "Official",
+   "date": "1973",
+   "country": "GB",
+   "media": [
+    {
+     "position": 1,
+     "format": "12\" Vinyl",
+     "track-count": 8,
+     "tracks": [
+      {
+       "number": "A1",
+       "position": 1,
+       "title": "Funeral for a Friend / Love Lies Bleeding",
+       "length": 667000
+      },
+      {
+       "number": "A2",
+       "position": 2,
+       "title": "Candle in the Wind",
+       "length": 227000
+      },
+      {
+       "number": "A3",
+       "position": 3,
+       "title": "Bennie and the Jets",
+       "length": 320000
+      },
+      {
+       "number": "B1",
+       "position": 4,
+       "title": "Goodbye Yellow Brick Road",
+       "length": 194000
+      },
+      {
+       "number": "B2",
+       "position": 5,
+       "title": "This Song Has No Title",
+       "length": 143000
+      },
+      {
+       "number": "B3",
+       "position": 6,
+       "title": "Grey Seal",
+       "length": 238000
+      },
+      {
+       "number": "B4",
+       "position": 7,
+       "title": "Jamaica Jerk Off",
+       "length": 239000
+      },
+      {
+       "number": "B5",
+       "position": 8,
+       "title": "I've Seen That Movie Too",
+       "length": 359000
+      }
+     ]
+    },
+    {
+     "position": 2,
+     "format": "12\" Vinyl",
+     "track-count": 9,
+     "tracks": [
+      {
+       "number": "C1",
+       "position": 1,
+       "title": "Sweet Painted Lady",
+       "length": 233000
+      },
+      {
+       "number": "C2",
+       "position": 2,
+       "title": "The Ballad of Danny Bailey (1909-34)",
+       "length": 261000
+      },
+      {
+       "number": "C3",
+       "position": 3,
+       "title": "Dirty Little Girl",
+       "length": 300000
+      },
+      {
+       "number": "C4",
+       "position": 4,
+       "title": "All the Girls Love Alice",
+       "length": 307000
+      },
+      {
+       "number": "D1",
+       "position": 5,
+       "title": "Your Sister Can't Twist (but She Can Rock'n'Roll)",
+       "length": 162000
+      },
+      {
+       "number": "D2",
+       "position": 6,
+       "title": "Saturday Night's Alright for Fighting",
+       "length": 294000
+      },
+      {
+       "number": "D3",
+       "position": 7,
+       "title": "Roy Rogers",
+       "length": 248000
+      },
+      {
+       "number": "D4",
+       "position": 8,
+       "title": "Social Disease",
+       "length": 224000
+      },
+      {
+       "number": "D5",
+       "position": 9,
+       "title": "Harmony",
+       "length": 165000
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "00c29cb4-7411-3932-ae77-10db473c9de9",
+   "title": "Goodbye Yellow Brick Road",
+   "status": "Official",
+   "date": "1973-10-05",
+   "country": "GB",
+   "media": [
+    {
+     "position": 1,
+     "format": "12\" Vinyl",
+     "track-count": 8,
+     "tracks": [
+      {
+       "number": "1",
+       "position": 1,
+       "title": "Funeral for a Friend / Love Lies Bleeding",
+       "length": 666733
+      },
+      {
+       "number": "2",
+       "position": 2,
+       "title": "Candle in the Wind",
+       "length": 229440
+      },
+      {
+       "number": "3",
+       "position": 3,
+       "title": "Bennie and the Jets",
+       "length": 322826
+      },
+      {
+       "number": "4",
+       "position": 4,
+       "title": "Goodbye Yellow Brick Road",
+       "length": 193906
+      },
+      {
+       "number": "5",
+       "position": 5,
+       "title": "This Song Has No Title",
+       "length": 142733
+      },
+      {
+       "number": "6",
+       "position": 6,
+       "title": "Grey Seal",
+       "length": 240360
+      },
+      {
+       "number": "7",
+       "position": 7,
+       "title": "Jamaica Jerk-Off",
+       "length": 218640
+      },
+      {
+       "number": "8",
+       "position": 8,
+       "title": "I've Seen That Movie Too",
+       "length": 358360
+      }
+     ]
+    },
+    {
+     "position": 2,
+     "format": "12\" Vinyl",
+     "track-count": 9,
+     "tracks": [
+      {
+       "number": "1",
+       "position": 1,
+       "title": "Sweet Painted Lady",
+       "length": 235333
+      },
+      {
+       "number": "2",
+       "position": 2,
+       "title": "The Ballad of Danny Bailey (1909-34)",
+       "length": 263640
+      },
+      {
+       "number": "3",
+       "position": 3,
+       "title": "Dirty Little Girl",
+       "length": 300800
+      },
+      {
+       "number": "4",
+       "position": 4,
+       "title": "All the Girls Love Alice",
+       "length": 309200
+      },
+      {
+       "number": "5",
+       "position": 5,
+       "title": "Your Sister Can't Twist (but She Can Rock 'n Roll)",
+       "length": 161800
+      },
+      {
+       "number": "6",
+       "position": 6,
+       "title": "Saturday Night's Alright for Fighting",
+       "length": 295960
+      },
+      {
+       "number": "7",
+       "position": 7,
+       "title": "Roy Rogers",
+       "length": 247706
+      },
+      {
+       "number": "8",
+       "position": 8,
+       "title": "Social Disease",
+       "length": 223000
+      },
+      {
+       "number": "9",
+       "position": 9,
+       "title": "Harmony",
+       "length": 166466
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "02a340ab-7e6d-4c04-b0e1-612433ec1481",
+   "title": "Goodbye Yellow Brick Road",
+   "status": "Official",
+   "date": "1973-10-05",
+   "country": null,
+   "media": [
+    {
+     "position": 1,
+     "format": "Digital Media",
+     "track-count": 17,
+     "tracks": [
+      {
+       "number": "1",
+       "position": 1,
+       "title": "Funeral for a Friend / Love Lies Bleeding (remastered 2014 / medley)",
+       "length": 667000
+      },
+      {
+       "number": "2",
+       "position": 2,
+       "title": "Candle in the Wind (remastered 2014)",
+       "length": 229000
+      },
+      {
+       "number": "3",
+       "position": 3,
+       "title": "Bennie and the Jets (remastered 2014)",
+       "length": 323000
+      },
+      {
+       "number": "4",
+       "position": 4,
+       "title": "Goodbye Yellow Brick Road (remastered 2014)",
+       "length": 193000
+      },
+      {
+       "number": "5",
+       "position": 5,
+       "title": "This Song Has No Title (remastered 2014)",
+       "length": 143000
+      },
+      {
+       "number": "6",
+       "position": 6,
+       "title": "Grey Seal (remastered 2014)",
+       "length": 240000
+      },
+      {
+       "number": "7",
+       "position": 7,
+       "title": "Jamaica Jerk‐Off (remastered 2014)",
+       "length": 218000
+      },
+      {
+       "number": "8",
+       "position": 8,
+       "title": "I’ve Seen That Movie Too (remastered 2014)",
+       "length": 358000
+      },
+      {
+       "number": "9",
+       "position": 9,
+       "title": "Sweet Painted Lady (remastered 2014)",
+       "length": 234000
+      },
+      {
+       "number": "10",
+       "position": 10,
+       "title": "The Ballad of Danny Bailey (1909–1934) (remastered 2014)",
+       "length": 263000
+      },
+      {
+       "number": "11",
+       "position": 11,
+       "title": "Dirty Little Girl (remastered 2014)",
+       "length": 300000
+      },
+      {
+       "number": "12",
+       "position": 12,
+       "title": "All the Girls Love Alice (remastered 2014)",
+       "length": 308000
+      },
+      {
+       "number": "13",
+       "position": 13,
+       "title": "Your Sister Can’t Twist (but She Can Rock’n’ Roll) (remastered 2014)",
+       "length": 162000
+      },
+      {
+       "number": "14",
+       "position": 14,
+       "title": "Saturday Night’s Alright (for Fighting) (remastered 2014)",
+       "length": 295000
+      },
+      {
+       "number": "15",
+       "position": 15,
+       "title": "Roy Rogers (remastered 2014)",
+       "length": 247000
+      },
+      {
+       "number": "16",
+       "position": 16,
+       "title": "Social Disease (remastered 2014)",
+       "length": 223000
+      },
+      {
+       "number": "17",
+       "position": 17,
+       "title": "Harmony (remastered 2014)",
+       "length": 165000
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "154fc613-1555-306f-934e-e07f8e38f107",
+   "title": "Goodbye Yellow Brick Road",
+   "status": "Official",
+   "date": "1990",
+   "country": "US",
+   "media": [
+    {
+     "position": 1,
+     "format": "CD",
+     "track-count": 17,
+     "tracks": [
+      {
+       "number": "1",
+       "position": 1,
+       "title": "Funeral for a Friend / Love Lies Bleeding",
+       "length": 671653
+      },
+      {
+       "number": "2",
+       "position": 2,
+       "title": "Candle in the Wind",
+       "length": 231413
+      },
+      {
+       "number": "3",
+       "position": 3,
+       "title": "Bennie and the Jets",
+       "length": 324960
+      },
+      {
+       "number": "4",
+       "position": 4,
+       "title": "Goodbye Yellow Brick Road",
+       "length": 195240
+      },
+      {
+       "number": "5",
+       "position": 5,
+       "title": "This Song Has No Title",
+       "length": 145440
+      },
+      {
+       "number": "6",
+       "position": 6,
+       "title": "Grey Seal",
+       "length": 242386
+      },
+      {
+       "number": "7",
+       "position": 7,
+       "title": "Jamaica Jerk-Off",
+       "length": 220680
+      },
+      {
+       "number": "8",
+       "position": 8,
+       "title": "I've Seen That Movie Too",
+       "length": 362053
+      },
+      {
+       "number": "9",
+       "position": 9,
+       "title": "Sweet Painted Lady",
+       "length": 236346
+      },
+      {
+       "number": "10",
+       "position": 10,
+       "title": "The Ballad of Danny Bailey (1909-34)",
+       "length": 265586
+      },
+      {
+       "number": "11",
+       "position": 11,
+       "title": "Dirty Little Girl",
+       "length": 303120
+      },
+      {
+       "number": "12",
+       "position": 12,
+       "title": "All the Girls Love Alice",
+       "length": 311013
+      },
+      {
+       "number": "13",
+       "position": 13,
+       "title": "Your Sister Can't Twist (but She Can Rock 'n Roll)",
+       "length": 164013
+      },
+      {
+       "number": "14",
+       "position": 14,
+       "title": "Saturday Night's Alright for Fighting",
+       "length": 297813
+      },
+      {
+       "number": "15",
+       "position": 15,
+       "title": "Roy Rogers",
+       "length": 249933
+      },
+      {
+       "number": "16",
+       "position": 16,
+       "title": "Social Disease",
+       "length": 224800
+      },
+      {
+       "number": "17",
+       "position": 17,
+       "title": "Harmony",
+       "length": 166426
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,19 @@
+{
+ "pagination": {
+  "pages": 1
+ },
+ "results": [
+  {
+   "id": 9001,
+   "type": "master",
+   "title": "Elton John - Goodbye Yellow Brick Road",
+   "year": "1973"
+  },
+  {
+   "id": 9002,
+   "type": "master",
+   "title": "Elton John - Goodbye Yellow Brick Road (Live)",
+   "year": "2014"
+  }
+ ]
+}

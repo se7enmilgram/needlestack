@@ -37,6 +37,9 @@
 | 33 | 2026-12-11 | Record ids stay release groups (`rg:…`, so existing ids and plays survive); the pressing you own is a separate `release` field (`mb:` / `discogs:`) that the track list comes from. Track positions are unique per album: discs numbered separately become `2-3`. |
 | 34 | 2026-12-11 | Shelf location is a core, free-text field (plus a sort position); deriving shelf order from photos is a site overlay. |
 | 35 | 2026-12-11 | Questions belong to the catalog and are answered by `needlestack answer` (core). Pushing them to a phone (Home Assistant buttons) is an overlay calling the same operation. |
+| 36 | 2026-12-11 | Catalog sources are adapters that produce **drafts** (`catalog#/$defs/draft`). Identity comes from the source that named the record; details follow `[catalog] lookups`, covers follow `[catalog] artwork`. A link's own source always works, whatever the config. Apple and Wikipedia stay listed but are unimplemented (skipped with a note). |
+| 37 | 2026-12-11 | Choosing the pressing: songs heard and their order first, then vinyl, the most common vinyl track count, side letters, earliest. A match by name can come back as `review`; links are trusted. |
+| 38 | 2026-12-11 | Polite HTTP is core: a User-Agent with `[catalog] contact`, per-host gaps (MusicBrainz 1.1 s, Discogs 2.5 s), retries honouring Retry-After, a 30-day cache in the catalog database, and tokens never in cache keys. Tests serve trimmed real-shape fixtures by URL and fail on any unrouted URL. |
 
 ## Open
 

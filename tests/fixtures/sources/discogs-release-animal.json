@@ -1,0 +1,132 @@
+{
+ "id": 2412609,
+ "title": "Animal",
+ "artists": [
+  {
+   "name": "Kesha",
+   "id": 1123409,
+   "join": ""
+  }
+ ],
+ "year": 2010,
+ "released": "2010",
+ "genres": [
+  "Electronic",
+  "Pop"
+ ],
+ "styles": [
+  "Europop",
+  "Electro"
+ ],
+ "master_id": 215489,
+ "uri": "https://www.discogs.com/release/2412609-Keha-Animal",
+ "formats": [
+  {
+   "name": "Vinyl",
+   "qty": "2",
+   "descriptions": [
+    "LP",
+    "Album"
+   ],
+   "text": "Gatefold"
+  }
+ ],
+ "tracklist": [
+  {
+   "position": "A1",
+   "type_": "track",
+   "title": "Your Love Is My Drug",
+   "duration": "3:07"
+  },
+  {
+   "position": "A2",
+   "type_": "track",
+   "title": "Tik Tok",
+   "duration": "3:20"
+  },
+  {
+   "position": "A3",
+   "type_": "track",
+   "title": "Take It Off",
+   "duration": "3:35"
+  },
+  {
+   "position": "B1",
+   "type_": "track",
+   "title": "Kiss N Tell",
+   "duration": "3:28"
+  },
+  {
+   "position": "B2",
+   "type_": "track",
+   "title": "Stephen",
+   "duration": "3:32"
+  },
+  {
+   "position": "B3",
+   "type_": "track",
+   "title": "Blah Blah Blah",
+   "duration": "2:52"
+  },
+  {
+   "position": "B4",
+   "type_": "track",
+   "title": "Hungover",
+   "duration": "3:52"
+  },
+  {
+   "position": "C1",
+   "type_": "track",
+   "title": "Party At A Rich Dude's House",
+   "duration": "2:56"
+  },
+  {
+   "position": "C2",
+   "type_": "track",
+   "title": "Backstabber",
+   "duration": "3:07"
+  },
+  {
+   "position": "C3",
+   "type_": "track",
+   "title": "Blind",
+   "duration": "3:17"
+  },
+  {
+   "position": "D1",
+   "type_": "track",
+   "title": "Dinosaur",
+   "duration": "2:55"
+  },
+  {
+   "position": "D2",
+   "type_": "track",
+   "title": "Dancing With Tears In My Eyes",
+   "duration": "3:29"
+  },
+  {
+   "position": "D3",
+   "type_": "track",
+   "title": "Boots & Boys",
+   "duration": "2:56"
+  },
+  {
+   "position": "D4",
+   "type_": "track",
+   "title": "Animal",
+   "duration": "3:57"
+  }
+ ],
+ "images": [
+  {
+   "type": "primary",
+   "uri": "https://i.discogs.com/example/0.jpg",
+   "uri150": "https://i.discogs.com/example/0-150.jpg"
+  },
+  {
+   "type": "secondary",
+   "uri": "https://i.discogs.com/example/1.jpg",
+   "uri150": "https://i.discogs.com/example/1-150.jpg"
+  }
+ ]
+}

@@ -1,0 +1,140 @@
+{
+ "id": "00c29cb4-7411-3932-ae77-10db473c9de9",
+ "title": "Goodbye Yellow Brick Road",
+ "status": "Official",
+ "date": "1973-10-05",
+ "country": "GB",
+ "media": [
+  {
+   "position": 1,
+   "format": "12\" Vinyl",
+   "track-count": 8,
+   "tracks": [
+    {
+     "number": "1",
+     "position": 1,
+     "title": "Funeral for a Friend / Love Lies Bleeding",
+     "length": 666733
+    },
+    {
+     "number": "2",
+     "position": 2,
+     "title": "Candle in the Wind",
+     "length": 229440
+    },
+    {
+     "number": "3",
+     "position": 3,
+     "title": "Bennie and the Jets",
+     "length": 322826
+    },
+    {
+     "number": "4",
+     "position": 4,
+     "title": "Goodbye Yellow Brick Road",
+     "length": 193906
+    },
+    {
+     "number": "5",
+     "position": 5,
+     "title": "This Song Has No Title",
+     "length": 142733
+    },
+    {
+     "number": "6",
+     "position": 6,
+     "title": "Grey Seal",
+     "length": 240360
+    },
+    {
+     "number": "7",
+     "position": 7,
+     "title": "Jamaica Jerk-Off",
+     "length": 218640
+    },
+    {
+     "number": "8",
+     "position": 8,
+     "title": "I've Seen That Movie Too",
+     "length": 358360
+    }
+   ]
+  },
+  {
+   "position": 2,
+   "format": "12\" Vinyl",
+   "track-count": 9,
+   "tracks": [
+    {
+     "number": "1",
+     "position": 1,
+     "title": "Sweet Painted Lady",
+     "length": 235333
+    },
+    {
+     "number": "2",
+     "position": 2,
+     "title": "The Ballad of Danny Bailey (1909-34)",
+     "length": 263640
+    },
+    {
+     "number": "3",
+     "position": 3,
+     "title": "Dirty Little Girl",
+     "length": 300800
+    },
+    {
+     "number": "4",
+     "position": 4,
+     "title": "All the Girls Love Alice",
+     "length": 309200
+    },
+    {
+     "number": "5",
+     "position": 5,
+     "title": "Your Sister Can't Twist (but She Can Rock 'n Roll)",
+     "length": 161800
+    },
+    {
+     "number": "6",
+     "position": 6,
+     "title": "Saturday Night's Alright for Fighting",
+     "length": 295960
+    },
+    {
+     "number": "7",
+     "position": 7,
+     "title": "Roy Rogers",
+     "length": 247706
+    },
+    {
+     "number": "8",
+     "position": 8,
+     "title": "Social Disease",
+     "length": 223000
+    },
+    {
+     "number": "9",
+     "position": 9,
+     "title": "Harmony",
+     "length": 166466
+    }
+   ]
+  }
+ ],
+ "artist-credit": [
+  {
+   "name": "Elton John",
+   "joinphrase": "",
+   "artist": {
+    "id": "b83bc61f-8451-4a5d-8b8e-7e9ed295e822",
+    "name": "Elton John"
+   }
+  }
+ ],
+ "release-group": {
+  "id": "80df0f1b-4ce7-348a-aa1b-0d31ebff111a",
+  "title": "Goodbye Yellow Brick Road",
+  "primary-type": "Album"
+ }
+}

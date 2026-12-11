@@ -1,0 +1,579 @@
+{
+ "release-count": 7,
+ "releases": [
+  {
+   "id": "1cbf8f07-a088-4d44-8b54-edd27630a9d9",
+   "title": "Rumours",
+   "status": "Official",
+   "date": "1977",
+   "country": "NL",
+   "media": [
+    {
+     "position": 1,
+     "format": "12\" Vinyl",
+     "track-count": 11,
+     "tracks": [
+      {
+       "number": "A1",
+       "position": 1,
+       "title": "Second Hand News",
+       "length": 163000
+      },
+      {
+       "number": "A2",
+       "position": 2,
+       "title": "Dreams",
+       "length": 254000
+      },
+      {
+       "number": "A3",
+       "position": 3,
+       "title": "Never Going Back Again",
+       "length": 122000
+      },
+      {
+       "number": "A4",
+       "position": 4,
+       "title": "Don’t Stop",
+       "length": 191000
+      },
+      {
+       "number": "A5",
+       "position": 5,
+       "title": "Go Your Own Way",
+       "length": 218000
+      },
+      {
+       "number": "A6",
+       "position": 6,
+       "title": "Songbird",
+       "length": 200000
+      },
+      {
+       "number": "B1",
+       "position": 7,
+       "title": "The Chain",
+       "length": 268000
+      },
+      {
+       "number": "B2",
+       "position": 8,
+       "title": "You Make Loving Fun",
+       "length": 211000
+      },
+      {
+       "number": "B3",
+       "position": 9,
+       "title": "I Don’t Want to Know",
+       "length": 191000
+      },
+      {
+       "number": "B4",
+       "position": 10,
+       "title": "Oh Daddy",
+       "length": 234000
+      },
+      {
+       "number": "B5",
+       "position": 11,
+       "title": "Gold Dust Woman",
+       "length": 291000
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "23de26f2-2eb1-4e9f-9709-748654535c51",
+   "title": "Rumours",
+   "status": "Official",
+   "date": "1977",
+   "country": "PT",
+   "media": [
+    {
+     "position": 1,
+     "format": "12\" Vinyl",
+     "track-count": 11,
+     "tracks": [
+      {
+       "number": "A1",
+       "position": 1,
+       "title": "Second Hand News",
+       "length": 163000
+      },
+      {
+       "number": "A2",
+       "position": 2,
+       "title": "Dreams",
+       "length": 254000
+      },
+      {
+       "number": "A3",
+       "position": 3,
+       "title": "Never Going Back Again",
+       "length": 122000
+      },
+      {
+       "number": "A4",
+       "position": 4,
+       "title": "Don’t Stop",
+       "length": 191000
+      },
+      {
+       "number": "A5",
+       "position": 5,
+       "title": "Go Your Own Way",
+       "length": 218000
+      },
+      {
+       "number": "A6",
+       "position": 6,
+       "title": "Songbird",
+       "length": 200000
+      },
+      {
+       "number": "B1",
+       "position": 7,
+       "title": "The Chain",
+       "length": 268000
+      },
+      {
+       "number": "B2",
+       "position": 8,
+       "title": "You Make Loving Fun",
+       "length": 211000
+      },
+      {
+       "number": "B3",
+       "position": 9,
+       "title": "I Don’t Want to Know",
+       "length": 191000
+      },
+      {
+       "number": "B4",
+       "position": 10,
+       "title": "Oh Daddy",
+       "length": 234000
+      },
+      {
+       "number": "B5",
+       "position": 11,
+       "title": "Gold Dust Woman",
+       "length": 291000
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "2aaa32d6-9c4f-45e1-a2d1-9233addb354f",
+   "title": "Rumours",
+   "status": "Official",
+   "date": "1977",
+   "country": "US",
+   "media": [
+    {
+     "position": 1,
+     "format": "12\" Vinyl",
+     "track-count": 11,
+     "tracks": [
+      {
+       "number": "A1",
+       "position": 1,
+       "title": "Second Hand News",
+       "length": 163000
+      },
+      {
+       "number": "A2",
+       "position": 2,
+       "title": "Dreams",
+       "length": 254000
+      },
+      {
+       "number": "A3",
+       "position": 3,
+       "title": "Never Going Back Again",
+       "length": 122000
+      },
+      {
+       "number": "A4",
+       "position": 4,
+       "title": "Don’t Stop",
+       "length": 191000
+      },
+      {
+       "number": "A5",
+       "position": 5,
+       "title": "Go Your Own Way",
+       "length": 218000
+      },
+      {
+       "number": "A6",
+       "position": 6,
+       "title": "Songbird",
+       "length": 200000
+      },
+      {
+       "number": "B1",
+       "position": 7,
+       "title": "The Chain",
+       "length": 268000
+      },
+      {
+       "number": "B2",
+       "position": 8,
+       "title": "You Make Loving Fun",
+       "length": 211000
+      },
+      {
+       "number": "B3",
+       "position": 9,
+       "title": "I Don’t Want to Know",
+       "length": 191000
+      },
+      {
+       "number": "B4",
+       "position": 10,
+       "title": "Oh Daddy",
+       "length": 234000
+      },
+      {
+       "number": "B5",
+       "position": 11,
+       "title": "Gold Dust Woman",
+       "length": 291000
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "383a90b2-c1dd-4bd6-bd64-f21e2264f65f",
+   "title": "Rumours",
+   "status": "Official",
+   "date": "1977",
+   "country": "GB",
+   "media": [
+    {
+     "position": 1,
+     "format": "12\" Vinyl",
+     "track-count": 11,
+     "tracks": [
+      {
+       "number": "A1",
+       "position": 1,
+       "title": "Second Hand News",
+       "length": 173666
+      },
+      {
+       "number": "A2",
+       "position": 2,
+       "title": "Dreams",
+       "length": 257533
+      },
+      {
+       "number": "A3",
+       "position": 3,
+       "title": "Never Going Back Again",
+       "length": 135133
+      },
+      {
+       "number": "A4",
+       "position": 4,
+       "title": "Don’t Stop",
+       "length": 193973
+      },
+      {
+       "number": "A5",
+       "position": 5,
+       "title": "Go Your Own Way",
+       "length": 220226
+      },
+      {
+       "number": "A6",
+       "position": 6,
+       "title": "Songbird",
+       "length": 203200
+      },
+      {
+       "number": "B1",
+       "position": 7,
+       "title": "The Chain",
+       "length": 271000
+      },
+      {
+       "number": "B2",
+       "position": 8,
+       "title": "You Make Loving Fun",
+       "length": 213106
+      },
+      {
+       "number": "B3",
+       "position": 9,
+       "title": "I Don’t Want to Know",
+       "length": 195493
+      },
+      {
+       "number": "B4",
+       "position": 10,
+       "title": "Oh Daddy",
+       "length": 237506
+      },
+      {
+       "number": "B5",
+       "position": 11,
+       "title": "Gold Dust Woman",
+       "length": 302400
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "7ec069c0-4424-3169-8ed0-d5e2473e0e84",
+   "title": "Rumours",
+   "status": "Official",
+   "date": "1977",
+   "country": "GB",
+   "media": [
+    {
+     "position": 1,
+     "format": "12\" Vinyl",
+     "track-count": 11,
+     "tracks": [
+      {
+       "number": "A1",
+       "position": 1,
+       "title": "Second Hand News",
+       "length": 173666
+      },
+      {
+       "number": "A2",
+       "position": 2,
+       "title": "Dreams",
+       "length": 257533
+      },
+      {
+       "number": "A3",
+       "position": 3,
+       "title": "Never Going Back Again",
+       "length": 135133
+      },
+      {
+       "number": "A4",
+       "position": 4,
+       "title": "Don’t Stop",
+       "length": 193973
+      },
+      {
+       "number": "A5",
+       "position": 5,
+       "title": "Go Your Own Way",
+       "length": 220226
+      },
+      {
+       "number": "A6",
+       "position": 6,
+       "title": "Songbird",
+       "length": 203200
+      },
+      {
+       "number": "B1",
+       "position": 7,
+       "title": "The Chain",
+       "length": 271000
+      },
+      {
+       "number": "B2",
+       "position": 8,
+       "title": "You Make Loving Fun",
+       "length": 213106
+      },
+      {
+       "number": "B3",
+       "position": 9,
+       "title": "I Don’t Want to Know",
+       "length": 195493
+      },
+      {
+       "number": "B4",
+       "position": 10,
+       "title": "Oh Daddy",
+       "length": 237506
+      },
+      {
+       "number": "B5",
+       "position": 11,
+       "title": "Gold Dust Woman",
+       "length": 302400
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "02ac7ce7-4f21-4010-8210-e682085c58ab",
+   "title": "Rumours",
+   "status": "Official",
+   "date": "1990-10-25",
+   "country": "CA",
+   "media": [
+    {
+     "position": 1,
+     "format": "CD",
+     "track-count": 11,
+     "tracks": [
+      {
+       "number": "1",
+       "position": 1,
+       "title": "Second Hand News",
+       "length": 174000
+      },
+      {
+       "number": "2",
+       "position": 2,
+       "title": "Dreams",
+       "length": 258000
+      },
+      {
+       "number": "3",
+       "position": 3,
+       "title": "Never Going Back Again",
+       "length": 135000
+      },
+      {
+       "number": "4",
+       "position": 4,
+       "title": "Don’t Stop",
+       "length": 194000
+      },
+      {
+       "number": "5",
+       "position": 5,
+       "title": "Go Your Own Way",
+       "length": 220000
+      },
+      {
+       "number": "6",
+       "position": 6,
+       "title": "Songbird",
+       "length": 203000
+      },
+      {
+       "number": "7",
+       "position": 7,
+       "title": "The Chain",
+       "length": 271000
+      },
+      {
+       "number": "8",
+       "position": 8,
+       "title": "You Make Loving Fun",
+       "length": 213000
+      },
+      {
+       "number": "9",
+       "position": 9,
+       "title": "I Don’t Want to Know",
+       "length": 195000
+      },
+      {
+       "number": "10",
+       "position": 10,
+       "title": "Oh Daddy",
+       "length": 238000
+      },
+      {
+       "number": "11",
+       "position": 11,
+       "title": "Gold Dust Woman",
+       "length": 302000
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "13f04145-0b0e-4836-936d-e286630c0b60",
+   "title": "Rumours",
+   "status": "Official",
+   "date": "1990",
+   "country": "US",
+   "media": [
+    {
+     "position": 1,
+     "format": "CD",
+     "track-count": 11,
+     "tracks": [
+      {
+       "number": "1",
+       "position": 1,
+       "title": "Second Hand News",
+       "length": 166000
+      },
+      {
+       "number": "2",
+       "position": 2,
+       "title": "Dreams",
+       "length": 257000
+      },
+      {
+       "number": "3",
+       "position": 3,
+       "title": "Never Going Back Again",
+       "length": 134000
+      },
+      {
+       "number": "4",
+       "position": 4,
+       "title": "Don’t Stop",
+       "length": 193000
+      },
+      {
+       "number": "5",
+       "position": 5,
+       "title": "Go Your Own Way",
+       "length": 219000
+      },
+      {
+       "number": "6",
+       "position": 6,
+       "title": "Songbird",
+       "length": 201000
+      },
+      {
+       "number": "7",
+       "position": 7,
+       "title": "The Chain",
+       "length": 270000
+      },
+      {
+       "number": "8",
+       "position": 8,
+       "title": "You Make Loving Fun",
+       "length": 217000
+      },
+      {
+       "number": "9",
+       "position": 9,
+       "title": "I Don’t Want to Know",
+       "length": 196000
+      },
+      {
+       "number": "10",
+       "position": 10,
+       "title": "Oh Daddy",
+       "length": 233000
+      },
+      {
+       "number": "11",
+       "position": 11,
+       "title": "Gold Dust Woman",
+       "length": 292000
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

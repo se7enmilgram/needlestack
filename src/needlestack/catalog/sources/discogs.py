@@ -1,0 +1,131 @@
+"""Discogs: releases, masters and public collections. A token (NEEDLESTACK_DISCOGS_TOKEN) is optional for releases,
+masters and collections; Discogs requires one for search. Records from Discogs are keyed discogs:<release id>."""
+from __future__ import annotations
+
+import re
+import urllib.parse
+
+from needlestack.catalog.positions import positions
+
+from . import SourceError
+
+API = "https://api.discogs.com"
+
+
+def artist_name(artists):
+    """Discogs artist credits -> one name: drops the "(2)" disambiguation suffix and the "=" translation
+    duplicate ("Joy Division = ジョイ・ディヴィジョン")."""
+    out, skip = "", False
+    for a in artists or []:
+        name = re.sub(r"\s+\(\d+\)$", "", a.get("anv") or a.get("name", ""))
+        if not skip:
+            out += name
+        join = (a.get("join") or "").strip()
+        skip = skip or join == "="
+        if not skip and join:
+            out += f" {join} " if join not in (",",) else ", "
+    return re.sub(r"\s+", " ", out).strip()
+
+
+def title_of(t):
+    return (t or "").split(" = ")[0].strip()
+
+
+def seconds(d):
+    d = (d or "").strip()
+    if not re.fullmatch(r"\d+(:\d{1,2}){1,2}", d):
+        return None
+    s = 0
+    for part in d.split(":"):
+        s = s * 60 + int(part)
+    return float(s) or None
+
+
+def kind_of(formats):
+    desc = " ".join(" ".join(f.get("descriptions") or []) + " " + (f.get("text") or "") for f in formats or [])
+    for k in ('7"', '10"', '12"'):
+        if k in desc and "LP" not in desc:
+            return k
+    return "LP"
+
+
+class Discogs:
+    name = "discogs"
+
+    def __init__(self, http, token=None):
+        self.http, self.token = http, token or None
+
+    def _get(self, path, **params):
+        url = f"{API}/{path}" + ("?" + urllib.parse.urlencode(params) if params else "")
+        hdrs = {"Accept": "application/vnd.discogs.v2.discogs+json"}
+        if self.token:
+            hdrs["Authorization"] = f"Discogs token={self.token}"
+        return self.http.json(url, headers=hdrs, cache_key=url)           # the token is never part of the key
+
+    def search(self, artist, title):
+        if not self.token:
+            return []                                                      # Discogs search needs a token
+        res = self._get("database/search", type="master", artist=artist, release_title=title, per_page=10) or {}
+        return [{"source": self.name, "ref": f"discogs-master:{r['id']}", "artist": r.get("title", "").split(" - ")[0],
+                 "title": r.get("title", "").split(" - ", 1)[-1], "year": str(r["year"]) if r.get("year") else None,
+                 "type": "Album", "secondary": [], "exact": None} for r in res.get("results", [])]
+
+    def release(self, rid):
+        d = self._get(f"releases/{rid}")
+        if d is None:
+            raise SourceError(f"discogs: no release {rid}")
+        return d
+
+    def draft(self, ref, heard=()):
+        kind, did = ref.split(":", 1)
+        if kind == "discogs-master":
+            m = self._get(f"masters/{did}")
+            if not m or not m.get("main_release"):
+                raise SourceError(f"discogs: no master {did}")
+            did = str(m["main_release"])
+        d = self.release(did)
+        tracks = []
+        for t in d.get("tracklist", []):
+            if t.get("type_") == "track":
+                tracks.append(t)
+            elif t.get("type_") == "index":                                # a medley / suite: one groove, one track
+                subs = t.get("sub_tracks") or []
+                tracks.append({**t, "position": t.get("position") or (subs[0].get("position") if subs else "")})
+        if not tracks:
+            raise SourceError(f"discogs: release {did} has no tracks")
+        if not any(seconds(t.get("duration")) for t in tracks) and d.get("master_id"):
+            main = (self._get(f"masters/{d['master_id']}") or {}).get("main_release")     # pressings often omit lengths
+            if main and str(main) != did:
+                lens = {t.get("title"): seconds(t.get("duration")) for t in self.release(main).get("tracklist", [])}
+                tracks = [{**t, "duration": None, "_len": lens.get(t.get("title"))} for t in tracks]
+        rows = positions([{"tracks": [{"number": t.get("position"), "position": i, "title": t["title"],
+                                       "length_s": t.get("_len") or seconds(t.get("duration"))}
+                                      for i, t in enumerate(tracks, 1)]}])
+        k = kind_of(d.get("formats"))
+        imgs = sorted(d.get("images") or [], key=lambda i: i.get("type") != "primary")
+        return {"source": self.name, "id": f"discogs:{did}", "release": f"discogs:{did}",
+                "artist": artist_name(d.get("artists")), "title": title_of(d.get("title")),
+                "year": str(d["year"]) if d.get("year") else None, "kind": k, "rpm": 45 if k == '7"' else 33,
+                "tracks": rows, "vinyl": any(f.get("name") == "Vinyl" for f in d.get("formats") or []),
+                **({"genres": d["genres"]} if d.get("genres") else {}), **({"styles": d["styles"]} if d.get("styles") else {}),
+                "musicbrainz": None, "url": f"https://www.discogs.com/release/{did}",
+                "covers": [i["uri"] for i in imgs if i.get("uri")]}
+
+    def cover(self, draft):
+        for url in draft.get("covers", []) if draft.get("source") == self.name else []:
+            body = self.http.get(url)
+            if body:
+                return body
+        return None
+
+    def collection(self, username):
+        """Release refs (discogs:<id>) in a user's public collection (folder 0 = all)."""
+        page = 1
+        while True:
+            d = self._get(f"users/{username}/collection/folders/0/releases", per_page=100, page=page)
+            if d is None:
+                raise SourceError(f"discogs: no public collection for {username}")
+            yield from (f"discogs:{r['id']}" for r in d.get("releases", []))
+            if page >= (d.get("pagination") or {}).get("pages", 1):
+                return
+            page += 1

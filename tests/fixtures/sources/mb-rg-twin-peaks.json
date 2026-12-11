@@ -1,0 +1,25 @@
+{
+ "id": "17c86f9c-f12d-4c45-a9e7-cd7331fb0602",
+ "title": "Twin Peaks",
+ "primary-type": "Album",
+ "secondary-types": [
+  "Live"
+ ],
+ "first-release-date": "1974",
+ "artist-credit": [
+  {
+   "name": "Mountain",
+   "joinphrase": "",
+   "artist": {
+    "id": "295ad371-45d3-4370-8504-68c92ca2948d",
+    "name": "Mountain"
+   }
+  }
+ ],
+ "genres": [
+  {
+   "name": "hard rock",
+   "count": 3
+  }
+ ]
+}

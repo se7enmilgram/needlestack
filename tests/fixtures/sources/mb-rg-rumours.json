@@ -1,0 +1,18 @@
+{
+ "id": "416bb5e5-c7d1-3977-8fd7-7c9daf6c2be6",
+ "title": "Rumours",
+ "primary-type": "Album",
+ "secondary-types": [],
+ "first-release-date": "1977-02-04",
+ "artist-credit": [
+  {
+   "name": "Fleetwood Mac",
+   "joinphrase": "",
+   "artist": {
+    "id": "bd13909f-1c29-4c27-a874-d4aaf27c5b1a",
+    "name": "Fleetwood Mac"
+   }
+  }
+ ],
+ "genres": []
+}

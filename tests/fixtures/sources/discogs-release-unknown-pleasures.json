@@ -1,0 +1,125 @@
+{
+ "id": 1674233,
+ "title": "Unknown Pleasures = アンノウン・プレジャーズ",
+ "artists": [
+  {
+   "name": "Joy Division",
+   "id": 3898,
+   "join": "="
+  },
+  {
+   "name": "Joy Division",
+   "id": 3898,
+   "join": ""
+  }
+ ],
+ "year": 1984,
+ "released": "1984-07-00",
+ "genres": [
+  "Rock"
+ ],
+ "styles": [
+  "New Wave",
+  "Post-Punk"
+ ],
+ "master_id": 4805,
+ "uri": "https://www.discogs.com/release/1674233-Joy-Division-ジョイディヴィジョン-Unknown-Pleasures-アンノウンプレジャーズ",
+ "formats": [
+  {
+   "name": "Vinyl",
+   "qty": "1",
+   "descriptions": [
+    "LP",
+    "Album",
+    "Reissue",
+    "Stereo"
+   ]
+  }
+ ],
+ "tracklist": [
+  {
+   "position": "",
+   "type_": "heading",
+   "title": "Outside",
+   "duration": ""
+  },
+  {
+   "position": "A1",
+   "type_": "track",
+   "title": "Disorder",
+   "duration": "3:36"
+  },
+  {
+   "position": "A2",
+   "type_": "track",
+   "title": "Day Of The Lords",
+   "duration": "4:43"
+  },
+  {
+   "position": "A3",
+   "type_": "track",
+   "title": "Candidate",
+   "duration": "3:00"
+  },
+  {
+   "position": "A4",
+   "type_": "track",
+   "title": "Insight",
+   "duration": "4:00"
+  },
+  {
+   "position": "A5",
+   "type_": "track",
+   "title": "New Dawn Fades",
+   "duration": "4:47"
+  },
+  {
+   "position": "",
+   "type_": "heading",
+   "title": "Inside",
+   "duration": ""
+  },
+  {
+   "position": "B1",
+   "type_": "track",
+   "title": "She’s Lost Control",
+   "duration": "3:40"
+  },
+  {
+   "position": "B2",
+   "type_": "track",
+   "title": "Shadowplay",
+   "duration": "3:50"
+  },
+  {
+   "position": "B3",
+   "type_": "track",
+   "title": "Wilderness",
+   "duration": "2:35"
+  },
+  {
+   "position": "B4",
+   "type_": "track",
+   "title": "Interzone",
+   "duration": "2:10"
+  },
+  {
+   "position": "B5",
+   "type_": "track",
+   "title": "I Remember Nothing",
+   "duration": "6:00"
+  }
+ ],
+ "images": [
+  {
+   "type": "primary",
+   "uri": "https://i.discogs.com/example/0.jpg",
+   "uri150": "https://i.discogs.com/example/0-150.jpg"
+  },
+  {
+   "type": "secondary",
+   "uri": "https://i.discogs.com/example/1.jpg",
+   "uri150": "https://i.discogs.com/example/1-150.jpg"
+  }
+ ]
+}

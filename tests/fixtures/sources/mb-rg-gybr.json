@@ -1,0 +1,31 @@
+{
+ "id": "80df0f1b-4ce7-348a-aa1b-0d31ebff111a",
+ "title": "Goodbye Yellow Brick Road",
+ "primary-type": "Album",
+ "secondary-types": [],
+ "first-release-date": "1973-10-05",
+ "artist-credit": [
+  {
+   "name": "Elton John",
+   "joinphrase": "",
+   "artist": {
+    "id": "b83bc61f-8451-4a5d-8b8e-7e9ed295e822",
+    "name": "Elton John"
+   }
+  }
+ ],
+ "genres": [
+  {
+   "name": "pop rock",
+   "count": 4
+  },
+  {
+   "name": "rock",
+   "count": 9
+  },
+  {
+   "name": "glam rock",
+   "count": 2
+  }
+ ]
+}

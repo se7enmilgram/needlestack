@@ -1,0 +1,45 @@
+{
+ "count": 2,
+ "release-groups": [
+  {
+   "id": "17c86f9c-f12d-4c45-a9e7-cd7331fb0602",
+   "score": 100,
+   "title": "Twin Peaks",
+   "primary-type": "Album",
+   "secondary-types": [
+    "Live"
+   ],
+   "first-release-date": "1974",
+   "artist-credit": [
+    {
+     "name": "Mountain",
+     "joinphrase": "",
+     "artist": {
+      "id": "295ad371-45d3-4370-8504-68c92ca2948d",
+      "name": "Mountain"
+     }
+    }
+   ]
+  },
+  {
+   "id": "5bb762d0-f508-43cd-a6a0-912a63fd0f22",
+   "score": 84,
+   "title": "Twin Peaks / Avalanche",
+   "primary-type": "Album",
+   "secondary-types": [
+    "Compilation"
+   ],
+   "first-release-date": "2011",
+   "artist-credit": [
+    {
+     "name": "Mountain",
+     "joinphrase": "",
+     "artist": {
+      "id": "295ad371-45d3-4370-8504-68c92ca2948d",
+      "name": "Mountain"
+     }
+    }
+   ]
+  }
+ ]
+}
