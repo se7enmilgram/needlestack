@@ -48,7 +48,38 @@ by default.
 | [`docs/`](docs/) | [events](docs/events.md) · [APIs](docs/api.md) · [config](docs/config.md) · [catalog sources](docs/catalog-sources.md) · [testing](docs/testing.md) |
 | [`needlestack.example.toml`](needlestack.example.toml) | a two-host install with a few options turned on |
 
-## Try the catalog
+## Install on a Raspberry Pi
+
+```sh
+git clone https://github.com/se7enmilgram/needlestack && cd needlestack
+./setup.sh
+```
+
+`setup.sh` walks through one machine, top to bottom:
+
+- missing packages, via apt (`python3-venv`, `alsa-utils`, `git`);
+- the install itself, into `.venv`;
+- your site's name and time zone;
+- the **audio input**: it lists the ALSA capture devices, USB first, and can test the level while a record plays;
+- where record details and covers come from;
+- a **Discogs token**, if you list Discogs;
+- the optional features;
+- systemd services, which start at boot.
+
+It keeps your answers in `~/.config/needlestack/` (`setup.state`, plus the generated `needlestack.toml`). Secrets go
+in `secrets.env`, mode 600. Data goes in `~/.local/share/needlestack/`.
+
+Run it again at any time: your answers are the defaults. To change one thing, name it:
+`./setup.sh audio`, `./setup.sh discogs`, `./setup.sh catalog`, `./setup.sh features` or `./setup.sh site`.
+
+- `--yes` accepts every current answer.
+- `--dry-run` shows the sudo and systemd steps instead of running them.
+
+This version installs the web-api and the catalog. Capture, streaming and identification are still being ported;
+your audio input is saved for them. Running components on several hosts is an advanced setup: see
+[docs/config.md](docs/config.md).
+
+## Try the catalog without installing
 
 ```sh
 python3 -m venv .venv && .venv/bin/pip install -e .

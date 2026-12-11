@@ -5,7 +5,7 @@
 | 1 | 2026-12-10 | Audience: friends with a Raspberry Pi who can follow a README. |
 | 2 | 2026-12-10 | Scope includes streaming and the web page, not only identification. |
 | 3 | 2026-12-10 | License: **AGPL-3.0-or-later** for the whole project (compatible with Olaf, the fingerprint engine). |
-| 4 | 2026-12-10 | Docker Compose per component; components may run on different hosts. |
+| 4 | 2026-12-10 | Docker Compose per component; components may run on different hosts. (Single-host setup: see 43.) |
 | 5 | 2026-12-10 | GitHub Pages (template repo) hosts the static site; web-api also serves it on the LAN ("LAN mode"). |
 | 6 | 2026-12-10 | Public exposure (e.g. Tailscale Funnel) is an optional, loosely coupled adapter. |
 | 7 | 2026-12-10 | Default identification = local fingerprints + manual identification; Shazam is an opt-in plugin. |
@@ -44,6 +44,7 @@
 | 40 | 2026-12-11 | Catalog service: operations are routed from `openapi.json` and request bodies validated before they run. Events go through an outbox in `catalog.sqlite3`, so a web-api outage loses nothing. New event `record.removed`. A name match needing review is a 409 that names the link to add instead. Questions and undo answer 501 until steps 5 and 6. The `needlestack` CLI is a stateless client with exit codes 0/1/2/3. |
 | 41 | 2026-12-11 | The catalog follows web-api's feed by polling `?since=`, with a persisted cursor. It keeps play events itself, so play counts outlive web-api's retention, and counts any gap. It asks `what_record` when a side ends unlabelled. Answers add the record; offline, that's a `local:` record from the play's gaps. They then queue a `labelPlay` call to the identifier, retried while the identifier is down. A label from the identifier answers the question too. |
 | 42 | 2026-12-11 | Automatic commits port the prototype's rules. `handful`: N+ songs in order, at most one skip, at most one stray from 4 up, album name agrees on 2/3. `whole_side`: every track of a side. A record you own that fits always wins, with no lookup. A commit comes with a `confirm_record` question. Undo rejects the record for good. `never` keeps candidates only. |
+| 43 | 2026-12-11 | `setup.sh` targets one Raspberry Pi (or any one Debian/Ubuntu host). It runs components from a venv as systemd services: Compose v2 needs Docker's own apt repo on Raspberry Pi OS. Compose stays the route for several hosts. Answers live in `setup.state`; `needlestack.toml` is generated from them, and secrets stay in `secrets.env` (0600). Every step is re-runnable on its own (`./setup.sh discogs`). The logic is in a stdlib Python helper, unit-tested, and the script is tested end to end in `--dry-run` with shims. |
 
 ## Open
 
