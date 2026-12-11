@@ -48,13 +48,7 @@ def test_every_event_type_has_a_data_schema():
     assert branches == set(vc.EVENT_TYPES)
 
 
-@pytest.mark.parametrize("name", list(vc.examples("catalog")))
-def test_catalog_semantics(name):
+@pytest.mark.parametrize("kind,name", [(k, n) for k in ("catalog", "plays") for n in vc.examples(k)])
+def test_semantics(kind, name):
     """Rules JSON Schema can't express."""
-    cat = vc.examples("catalog")[name]
-    assert cat["count"] == len(cat["albums"])
-    ids = [a["id"] for a in cat["albums"]]
-    assert len(ids) == len(set(ids))
-    for a in cat["albums"]:
-        ns = [t["n"] for t in a["tracks"]]
-        assert len(ns) == len(set(ns)), f"{a['id']}: duplicate track positions"
+    assert vc.semantic_errors(kind, vc.examples(kind)[name]) == []

@@ -7,6 +7,7 @@ targets.toml is site-specific (keep it in your overlay repo). Each [[check]] is 
   kind = "status"    url, method = "GET", body = {...}, expect = "2xx" | "not-2xx" | [200, 404],
                      content_type = "audio/", contains = "text"
   kind = "sse"       url, timeout_s = 10           # first data: line must be JSON
+  kind = "rss"       url, ns = "<extension namespace>"  # recently-played feed contract
 
 Read-only by design: use it for GETs, and for writes that must be REFUSED (expect = "not-2xx").
 Exit status 0 = everything passed."""
@@ -55,6 +56,7 @@ def check(c):
         missing = [f for f in c.get("allow_missing", []) if f not in doc]
         shim = {**{"v": 1, "seq": 0}, **doc} if missing else doc
         errs = vc.errors(c["schema"], shim, c.get("mode", "strict"))
+        errs = errs or vc.semantic_errors(c["schema"], shim)
         note = f" (producer still lacks {missing})" if missing else ""
         return (not errs), (f"valid {c['schema']}{note}" if not errs else "; ".join(errs[:5]))
     if k == "status":
@@ -65,6 +67,12 @@ def check(c):
         if good and "contains" in c:
             good = c["contains"].encode() in body
         return good, f"{c.get('method', 'GET')} -> {code} {ctype.split(';')[0]}"
+    if k == "rss":
+        from needlestack.contracts.rss import NS, rss_errors
+        code, ctype, body, _ = fetch(c["url"])
+        errs = rss_errors(body, c.get("ns", NS)) if code == 200 else [f"HTTP {code}"]
+        note = " (legacy extension namespace)" if c.get("ns", NS) != NS else ""
+        return (not errs), (f"valid RSS, {body.count(b'<item>')} items{note}" if not errs else "; ".join(errs[:5]))
     if k == "sse":
         code, ctype, _, r = fetch(c["url"], timeout=c.get("timeout_s", 10), stream=True)
         if r is None or not ctype.startswith("text/event-stream"):

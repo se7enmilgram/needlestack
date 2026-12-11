@@ -27,11 +27,11 @@
 | 23 | 2026-12-10 | Public tree: no local names/addresses (hygiene test + private word list outside the repo); common components by name are fine; real album names fine; git author identity acceptable. |
 | 24 | 2026-12-10 | Existing file shapes are the starting contract: `catalog.json` and `now.json` keep their current fields (now + `v`, `seq`). |
 | 25 | 2026-12-10 | Name: **Needlestack** (the needle in the haystack). Package `needlestack`, CLI `needlestack`, config `needlestack.toml`, env `NEEDLESTACK_*`. |
+| 26 | 2026-12-10 | `/recent.rss` (web-api) and `/plays.json` (catalog) are contracted public operations, tested from a synthetic-evening test rig; per-record play state lives in plays.json, not catalog.json. `/presence` is contracted but trusted (fire-and-forget POST; not live-checked). |
+| 27 | 2026-12-10 | Shadow mode first: the new web-api runs beside the prototype, fed by a bridge in the site overlay, with live parity checks before anything is switched. |
 
 ## Open
 
 - Capture encoder: keep darkice, or ffmpeg only.
 - Whether `site-publish` pushes `catalog.json` to the Pages repo (current behaviour) or the page fetches it from the catalog when exposed.
-- Whether `catalog.json` keeps per-install play state (`plays`, `last_played`, `heard`) or that moves to a separate file.
 - Forgejo Actions runner for this repo (none installed yet).
-- Public endpoints the prototype exposes that the API contract doesn't cover yet: recently-played RSS (`/recent.rss`), the plays history (`/plays.json`) and the presence beacon (`/presence`). Found by the conformance check 2026-12-10.

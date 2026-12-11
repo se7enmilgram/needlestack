@@ -1,72 +1,504 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://needlestack.local/schemas/api.schema.json",
-  "title": "Request/response bodies for contracts/api/openapi.json",
-  "$defs": {
-    "error": {"type": "object", "required": ["error"], "additionalProperties": false,
-      "properties": {"error": {"type": "string", "minLength": 1}, "details": {"type": "array", "items": {"type": "string"}}}},
-    "event_in": {
-      "description": "POST /events body: an event without seq (web-api assigns it). ts defaults to receive time.",
-      "type": "object", "required": ["v", "type", "source", "data"], "additionalProperties": false,
-      "properties": {"v": {"const": 1}, "ts": {"type": "string", "format": "date-time"},
-                     "type": {"type": "string"}, "source": {"type": "string"}, "data": {"type": "object"}}},
-    "events_page": {"type": "object", "required": ["events", "last_seq"], "additionalProperties": false,
-      "properties": {"events": {"type": "array", "items": {"$ref": "event.schema.json"}},
-                     "last_seq": {"type": "integer", "minimum": 0},
-                     "oldest_seq": {"type": "integer", "minimum": 0,
-                                    "description": "Oldest retained seq; a client with since < oldest_seq - 1 missed events and should refetch /now."}}},
-    "record_by_name": {"type": "object", "required": ["artist", "title"], "additionalProperties": false,
-      "properties": {"artist": {"type": "string", "minLength": 1}, "title": {"type": "string", "minLength": 1}}},
-    "record_choice": {
-      "description": "Which record: an id from the catalog, or artist+title (added to the catalog if new - the zero-setup path).",
-      "oneOf": [
-        {"type": "object", "required": ["record_id"], "additionalProperties": false,
-         "properties": {"record_id": {"$ref": "event.schema.json#/$defs/record_id"}, "side": {"$ref": "event.schema.json#/$defs/side"}}},
-        {"type": "object", "required": ["artist", "title"], "additionalProperties": false,
-         "properties": {"artist": {"type": "string", "minLength": 1}, "title": {"type": "string", "minLength": 1},
-                        "side": {"$ref": "event.schema.json#/$defs/side"}}}]},
-    "add_request": {"type": "object", "required": ["title"], "additionalProperties": false,
-      "properties": {"artist": {"type": "string"}, "title": {"type": "string", "minLength": 1, "maxLength": 200},
-                     "record_id": {"$ref": "event.schema.json#/$defs/record_id"}}},
-    "set_party": {"type": "object", "required": ["mode"], "additionalProperties": false,
-      "properties": {"mode": {"enum": ["auto", "open", "closed"]}}},
-    "identifier_state": {"type": "object", "required": ["playing", "level_db"], "additionalProperties": false,
-      "properties": {"playing": {"type": "boolean"}, "play_id": {"$ref": "event.schema.json#/$defs/play_id"},
-                     "track_index": {"type": "integer", "minimum": 0},
-                     "level_db": {"type": "number", "maximum": 0}, "music_db": {"type": ["number", "null"]},
-                     "floor_db": {"type": ["number", "null"]}, "outbox": {"type": "integer", "minimum": 0},
-                     "library": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}}}},
-    "announced": {"type": "object", "required": ["accepted"], "additionalProperties": false,
-      "properties": {"accepted": {"const": true},
-                     "play_id": {"type": ["integer", "null"], "description": "null = applies to the next play."},
-                     "record": {"$ref": "event.schema.json#/$defs/record_ref"}}},
-    "play_summary": {"type": "object", "required": ["play_id", "started", "duration_s", "status", "tracks"], "additionalProperties": false,
-      "properties": {"play_id": {"$ref": "event.schema.json#/$defs/play_id"},
-                     "started": {"type": "string", "format": "date-time"},
-                     "duration_s": {"type": "number", "minimum": 0},
-                     "status": {"x-open-enum": true, "enum": ["building", "labelled", "provisional", "pending", "rejected"]},
-                     "quality": {"enum": ["clean", "partial", "suspect"]},
-                     "record_id": {"$ref": "event.schema.json#/$defs/record_id"},
-                     "side": {"$ref": "event.schema.json#/$defs/side"},
-                     "tracks": {"type": "array", "items": {"type": "object", "required": ["offset_s"], "additionalProperties": false,
-                       "properties": {"offset_s": {"type": "number", "minimum": 0}, "title": {"type": "string"}}}}}},
-    "plays_page": {"type": "object", "required": ["plays"], "additionalProperties": false,
-      "properties": {"plays": {"type": "array", "items": {"$ref": "#/$defs/play_summary"}}}},
-    "add_record": {"oneOf": [
-      {"$ref": "#/$defs/record_by_name"},
-      {"type": "object", "required": ["musicbrainz"], "additionalProperties": false,
-       "properties": {"musicbrainz": {"type": "string", "pattern": "^[0-9a-f-]{36}$"}}},
-      {"type": "object", "required": ["discogs"], "additionalProperties": false,
-       "properties": {"discogs": {"type": "integer", "minimum": 1}}}]},
-    "import_discogs": {"type": "object", "required": ["username"], "additionalProperties": false,
-      "properties": {"username": {"type": "string", "pattern": "^[A-Za-z0-9_.-]{1,64}$"}}},
-    "import_result": {"type": "object", "required": ["added", "skipped", "unresolved"], "additionalProperties": false,
-      "properties": {"added": {"type": "integer", "minimum": 0}, "skipped": {"type": "integer", "minimum": 0},
-                     "unresolved": {"type": "array", "items": {"type": "string"}}}},
-    "questions_page": {"type": "object", "required": ["questions"], "additionalProperties": false,
-      "properties": {"questions": {"type": "array", "items": {"$ref": "event.schema.json#/$defs/question_asked"}}}},
-    "answer": {"type": "object", "required": ["answer"], "additionalProperties": false,
-      "properties": {"answer": {"enum": ["record", "guest", "skip", "undo"]}, "record": {"$ref": "#/$defs/record_choice"}},
-      "if": {"properties": {"answer": {"const": "record"}}}, "then": {"required": ["record"]}}
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://needlestack.local/schemas/api.schema.json",
+ "title": "Request/response bodies for contracts/api/openapi.json",
+ "$defs": {
+  "error": {
+   "type": "object",
+   "required": [
+    "error"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "error": {
+     "type": "string",
+     "minLength": 1
+    },
+    "details": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  "event_in": {
+   "description": "POST /events body: an event without seq (web-api assigns it). ts defaults to receive time.",
+   "type": "object",
+   "required": [
+    "v",
+    "type",
+    "source",
+    "data"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "v": {
+     "const": 1
+    },
+    "ts": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "type": {
+     "type": "string"
+    },
+    "source": {
+     "type": "string"
+    },
+    "data": {
+     "type": "object"
+    }
+   }
+  },
+  "events_page": {
+   "type": "object",
+   "required": [
+    "events",
+    "last_seq"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "events": {
+     "type": "array",
+     "items": {
+      "$ref": "event.schema.json"
+     }
+    },
+    "last_seq": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "oldest_seq": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "Oldest retained seq; a client with since < oldest_seq - 1 missed events and should refetch /now."
+    }
+   }
+  },
+  "record_by_name": {
+   "type": "object",
+   "required": [
+    "artist",
+    "title"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "artist": {
+     "type": "string",
+     "minLength": 1
+    },
+    "title": {
+     "type": "string",
+     "minLength": 1
+    }
+   }
+  },
+  "record_choice": {
+   "description": "Which record: an id from the catalog, or artist+title (added to the catalog if new - the zero-setup path).",
+   "oneOf": [
+    {
+     "type": "object",
+     "required": [
+      "record_id"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "record_id": {
+       "$ref": "event.schema.json#/$defs/record_id"
+      },
+      "side": {
+       "$ref": "event.schema.json#/$defs/side"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "artist",
+      "title"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "artist": {
+       "type": "string",
+       "minLength": 1
+      },
+      "title": {
+       "type": "string",
+       "minLength": 1
+      },
+      "side": {
+       "$ref": "event.schema.json#/$defs/side"
+      }
+     }
+    }
+   ]
+  },
+  "add_request": {
+   "type": "object",
+   "required": [
+    "title"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "artist": {
+     "type": "string"
+    },
+    "title": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    },
+    "record_id": {
+     "$ref": "event.schema.json#/$defs/record_id"
+    }
+   }
+  },
+  "set_party": {
+   "type": "object",
+   "required": [
+    "mode"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "mode": {
+     "enum": [
+      "auto",
+      "open",
+      "closed"
+     ]
+    }
+   }
+  },
+  "identifier_state": {
+   "type": "object",
+   "required": [
+    "playing",
+    "level_db"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "playing": {
+     "type": "boolean"
+    },
+    "play_id": {
+     "$ref": "event.schema.json#/$defs/play_id"
+    },
+    "track_index": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "level_db": {
+     "type": "number",
+     "maximum": 0
+    },
+    "music_db": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "floor_db": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "outbox": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "library": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "integer",
+      "minimum": 0
+     }
+    }
+   }
+  },
+  "announced": {
+   "type": "object",
+   "required": [
+    "accepted"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "accepted": {
+     "const": true
+    },
+    "play_id": {
+     "type": [
+      "integer",
+      "null"
+     ],
+     "description": "null = applies to the next play."
+    },
+    "record": {
+     "$ref": "event.schema.json#/$defs/record_ref"
+    }
+   }
+  },
+  "play_summary": {
+   "type": "object",
+   "required": [
+    "play_id",
+    "started",
+    "duration_s",
+    "status",
+    "tracks"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "play_id": {
+     "$ref": "event.schema.json#/$defs/play_id"
+    },
+    "started": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "duration_s": {
+     "type": "number",
+     "minimum": 0
+    },
+    "status": {
+     "x-open-enum": true,
+     "enum": [
+      "building",
+      "labelled",
+      "provisional",
+      "pending",
+      "rejected"
+     ]
+    },
+    "quality": {
+     "enum": [
+      "clean",
+      "partial",
+      "suspect"
+     ]
+    },
+    "record_id": {
+     "$ref": "event.schema.json#/$defs/record_id"
+    },
+    "side": {
+     "$ref": "event.schema.json#/$defs/side"
+    },
+    "tracks": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": [
+       "offset_s"
+      ],
+      "additionalProperties": false,
+      "properties": {
+       "offset_s": {
+        "type": "number",
+        "minimum": 0
+       },
+       "title": {
+        "type": "string"
+       }
+      }
+     }
+    }
+   }
+  },
+  "plays_page": {
+   "type": "object",
+   "required": [
+    "plays"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "plays": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/play_summary"
+     }
+    }
+   }
+  },
+  "add_record": {
+   "oneOf": [
+    {
+     "$ref": "#/$defs/record_by_name"
+    },
+    {
+     "type": "object",
+     "required": [
+      "musicbrainz"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "musicbrainz": {
+       "type": "string",
+       "pattern": "^[0-9a-f-]{36}$"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "discogs"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "discogs": {
+       "type": "integer",
+       "minimum": 1
+      }
+     }
+    }
+   ]
+  },
+  "import_discogs": {
+   "type": "object",
+   "required": [
+    "username"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "username": {
+     "type": "string",
+     "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+    }
+   }
+  },
+  "import_result": {
+   "type": "object",
+   "required": [
+    "added",
+    "skipped",
+    "unresolved"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "added": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "skipped": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "unresolved": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  "questions_page": {
+   "type": "object",
+   "required": [
+    "questions"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "questions": {
+     "type": "array",
+     "items": {
+      "$ref": "event.schema.json#/$defs/question_asked"
+     }
+    }
+   }
+  },
+  "answer": {
+   "type": "object",
+   "required": [
+    "answer"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "answer": {
+     "enum": [
+      "record",
+      "guest",
+      "skip",
+      "undo"
+     ]
+    },
+    "record": {
+     "$ref": "#/$defs/record_choice"
+    }
+   },
+   "if": {
+    "properties": {
+     "answer": {
+      "const": "record"
+     }
+    }
+   },
+   "then": {
+    "required": [
+     "record"
+    ]
+   }
+  },
+  "presence_beat": {
+   "type": "object",
+   "required": [
+    "sid",
+    "ev",
+    "t"
+   ],
+   "additionalProperties": false,
+   "description": "Listener heartbeat from the page's player. The server derives place from the connection; the body never carries an address.",
+   "properties": {
+    "sid": {
+     "type": "string",
+     "pattern": "^[A-Za-z0-9-]{8,64}$",
+     "description": "Random per player session."
+    },
+    "ev": {
+     "enum": [
+      "start",
+      "hb",
+      "stop"
+     ]
+    },
+    "t": {
+     "enum": [
+      "hls",
+      "mp3"
+     ]
+    }
+   }
+  },
+  "health": {
+   "type": "object",
+   "required": [
+    "ok",
+    "seq",
+    "last_seq",
+    "oldest_seq"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "ok": {
+     "type": "boolean"
+    },
+    "seq": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "last_seq": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "oldest_seq": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "clients": {
+     "type": "integer",
+     "minimum": 0
+    }
+   }
   }
+ }
 }

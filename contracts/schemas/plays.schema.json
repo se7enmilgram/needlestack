@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://needlestack.local/schemas/plays.schema.json",
+  "title": "plays.json (catalog -> site): per-record play statistics",
+  "description": "Kept apart from catalog.json so the catalog only changes when the collection does. heard = 0-based indexes into the album's tracks.",
+  "type": "object",
+  "required": ["version", "generated", "records"],
+  "additionalProperties": false,
+  "properties": {
+    "version": {"const": 1},
+    "generated": {"type": "string", "format": "date-time"},
+    "records": {
+      "type": "object",
+      "propertyNames": {"$ref": "event.schema.json#/$defs/record_id"},
+      "additionalProperties": {
+        "type": "object",
+        "required": ["last_played", "heard", "ntracks", "plays"],
+        "additionalProperties": false,
+        "properties": {
+          "last_played": {"type": ["string", "null"], "format": "date"},
+          "heard": {"type": "array", "uniqueItems": true, "items": {"type": "integer", "minimum": 0}},
+          "ntracks": {"type": "integer", "minimum": 0},
+          "plays": {"type": "integer", "minimum": 0}
+        }
+      }
+    }
+  }
+}

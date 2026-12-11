@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:ns="https://needlestack.local/ns/rss/1" xmlns:media="http://search.yahoo.com/mrss/"><channel><title>Now spinning — recently played</title><link>https://example.github.io/records/</link><description>Tracks recently identified on the turntable, newest first.</description>
+<item><title>Joy Division — Day of the Lords</title><guid isPermaLink="false">1-1</guid><pubDate>Thu, 10 Dec 2026 19:01:07 +0000</pubDate><category>Unknown Pleasures</category><ns:record>rg:0d78f9b4-0000-4000-8000-000000000001</ns:record><ns:artist>Joy Division</ns:artist><ns:title>Day of the Lords</ns:title><ns:album>Unknown Pleasures</ns:album><media:thumbnail url="covers/0d78f9b4.jpg"/></item>
+<item><title>Joy Division — Disorder</title><guid isPermaLink="false">1-1</guid><pubDate>Thu, 10 Dec 2026 19:00:26 +0000</pubDate><ns:title>Disorder</ns:title></item>
+</channel></rss>

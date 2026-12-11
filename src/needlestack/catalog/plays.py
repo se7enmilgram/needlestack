@@ -1,0 +1,52 @@
+"""plays.json: per-record play statistics, a pure function of the event log and the catalog."""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
+
+
+def _norm(s):
+    return " ".join((s or "").casefold().split())
+
+
+def plays_from_events(events, catalog, tz="UTC", generated=None):
+    zone = ZoneInfo(tz)
+    albums = {a["id"]: a for a in catalog["albums"]}
+    started, label, rejected = {}, {}, set()
+    heard = {}
+    for ev in events:
+        t, d = ev["type"], ev["data"]
+        if t == "play.started":
+            started[d["play_id"]] = ev["ts"]
+        elif t == "play.labelled":
+            label[d["play_id"]] = d["record_id"]
+        elif t == "play.rejected":
+            rejected.add(d["play_id"])
+        elif t == "play.restored":
+            rejected.discard(d["play_id"])
+        elif t == "record.detached":
+            for pid in [p for p, r in label.items() if r == d["record_id"]]:
+                del label[pid]
+        elif t == "track.identified":
+            tr = d["track"]
+            a = albums.get(tr.get("record_id"))
+            if not a:
+                continue
+            for i, at in enumerate(a["tracks"]):
+                if (tr.get("n") and at["n"] == tr["n"]) or _norm(at["title"]) == _norm(tr["title"]):
+                    heard.setdefault(a["id"], set()).add(i)
+                    break
+    out = {}
+    for pid, rid in label.items():
+        if rid not in albums or pid in rejected:
+            continue
+        r = out.setdefault(rid, {"last_played": None, "heard": set(), "ntracks": len(albums[rid]["tracks"]), "plays": 0})
+        r["plays"] += 1
+        if pid in started:
+            day = datetime.fromisoformat(started[pid].replace("Z", "+00:00")).astimezone(zone).date().isoformat()
+            r["last_played"] = max(filter(None, [r["last_played"], day]))
+    for rid, idx in heard.items():
+        out.setdefault(rid, {"last_played": None, "heard": set(), "ntracks": len(albums[rid]["tracks"]), "plays": 0})["heard"] |= idx
+    gen = generated or datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+    return {"version": 1, "generated": gen,
+            "records": {k: {**v, "heard": sorted(v["heard"])} for k, v in sorted(out.items())}}

@@ -1014,6 +1014,109 @@
      }
     ]
    }
+  },
+  "/recent.rss": {
+   "get": {
+    "operationId": "getRecent",
+    "summary": "Recently identified tracks as RSS 2.0 (contract: needlestack.contracts.rss)",
+    "x-component": "web-api",
+    "x-access": "public",
+    "responses": {
+     "200": {
+      "description": "RSS",
+      "content": {
+       "application/rss+xml": {
+        "schema": {
+         "type": "string"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/plays.json": {
+   "get": {
+    "operationId": "getPlays",
+    "summary": "Per-record play statistics",
+    "x-component": "catalog",
+    "x-access": "public",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/plays.schema.json"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/presence": {
+   "post": {
+    "operationId": "postPresence",
+    "summary": "Listener heartbeat (only when presence is on)",
+    "x-component": "web-api",
+    "x-access": "public",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "../schemas/api.schema.json#/$defs/presence_beat"
+       }
+      }
+     }
+    },
+    "responses": {
+     "204": {
+      "description": "Accepted (also when rate-limited: heartbeats are fire-and-forget)"
+     },
+     "404": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/health": {
+   "get": {
+    "operationId": "getHealth",
+    "summary": "Liveness + feed position",
+    "x-component": "web-api",
+    "x-access": "lan",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/health"
+        }
+       }
+      }
+     }
+    }
+   }
   }
  }
 }

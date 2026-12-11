@@ -8,7 +8,7 @@ Contract: [`contracts/api/openapi.json`](../contracts/api/openapi.json) (OpenAPI
 
 - **lan** - open on the LAN, never exposed.
 - **public** - open, and *may* be exposed; what is actually exposed is `exposure.public_operations` in `needlestack.toml`
-  (default: `getNow`, `getEvents`, `getStream`, `addRequest`, `voteRequest`). Rate-limited; CORS from `exposure.cors_origins`.
+  (default: `getNow`, `getEvents`, `getStream`, `getRecent`, `getPlays`, `addRequest`, `voteRequest`, `postPresence`). Rate-limited; CORS from `exposure.cors_origins`.
 - **admin** - `Authorization: Bearer $NEEDLESTACK_ADMIN_TOKEN`; can never be listed in `public_operations` (load-time error).
 
 Errors are `{"error": "...", "details": [...]}` with the status codes listed per operation. No path prefix:
@@ -34,6 +34,9 @@ side is identified locally.
 | `voteRequest` | `POST /requests/{id}/vote` | public | +1 a request (once per listener) |
 | `dropRequest` | `DELETE /requests/{id}` | admin | Drop a request |
 | `setParty` | `POST /party` | admin | Hold requests open / closed / automatic |
+| `getRecent` | `GET /recent.rss` | public | Recently identified tracks as RSS 2.0 (contract: `needlestack.contracts.rss`) |
+| `postPresence` | `POST /presence` | public | Listener heartbeat `{sid, ev, t}` (only when presence is on) |
+| `getHealth` | `GET /health` | lan | Liveness + feed position |
 
 ## identifier
 
@@ -55,6 +58,7 @@ side is identified locally.
 | `listQuestions` | `GET /questions` | lan | Open questions |
 | `answerQuestion` | `POST /questions/{id}/answer` | admin | Answer a question |
 | `undoRecord` | `POST /records/{id}/undo` | admin | Reverse an automatic commit |
+| `getPlays` | `GET /plays.json` | public | Per-record play statistics (kept out of catalog.json) |
 
 <a id="feed"></a>
 ## Feed semantics

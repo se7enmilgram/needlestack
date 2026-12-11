@@ -267,3 +267,24 @@ def fold_now(events, start=None):
             reqs.pop(d["id"], None)
         now["requests"] = _sort_requests(reqs.values()) if now["party"] else []
     return validate("now", now)
+
+
+# ---------- rules JSON Schema can't express ----------
+
+def semantic_errors(kind, doc):
+    """Cross-field rules for shared documents (used by tests and tools/conformance.py)."""
+    errs = []
+    if kind == "catalog":
+        if doc["count"] != len(doc["albums"]):
+            errs.append(f"count {doc['count']} != {len(doc['albums'])} albums")
+        ids = [a["id"] for a in doc["albums"]]
+        errs += [f"duplicate id {i}" for i in sorted({i for i in ids if ids.count(i) > 1})]
+        for a in doc["albums"]:
+            ns = [t["n"] for t in a["tracks"]]
+            if len(ns) != len(set(ns)):
+                errs.append(f"{a['id']}: duplicate track positions")
+    elif kind == "plays":
+        for rid, r in doc["records"].items():
+            if r["heard"] and max(r["heard"]) >= r["ntracks"]:
+                errs.append(f"{rid}: heard index {max(r['heard'])} >= ntracks {r['ntracks']}")
+    return errs

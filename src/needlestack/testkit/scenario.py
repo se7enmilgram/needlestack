@@ -79,3 +79,16 @@ def evening():
            (t + 906, "web-api", "listeners.changed", {"count": 0, "where": []})]
     ev.sort(key=lambda e: e[0])
     return [{"v": 1, "ts": _ts(t), "source": s, "type": ty, "data": d} for t, s, ty, d in ev]
+
+
+def catalog():
+    """The collection after the evening: Unknown Pleasures and Twin Peaks (Mad Liberation was undone)."""
+    def album(rec, kind, tracks, **kw):
+        return {"id": rec["record_id"], "kind": kind, "rpm": 33, "artist": rec["artist"], "title": rec["title"],
+                "year": kw.get("year"), "cover": None, "added": "2026-10-28T17:57:34Z", "last_played": None, "plays": 0,
+                "shelf": None, "shelf_pos": None, "genre": None, "styles": None, "musicbrainz": None,
+                "tracks": [{"n": n, "title": t, "heard": False} for n, t in tracks]}
+    up = album(UP, "LP", [(f"A{i + 1}", t) for i, t in enumerate(UP_A)] + [("B1", "Shadowplay")], year="1979")
+    tp = album(TP, "LP", [("1", "Never in My Life"), ("2", "Theme for an Imaginary Western"),
+                          ("3", "Blood of the Sun"), ("4", "Nantucket Sleighride")])
+    return {"version": 1, "generated": "2026-12-10", "count": 2, "albums": [up, tp]}
