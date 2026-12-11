@@ -7,6 +7,8 @@ import stat
 import struct
 import subprocess
 import sys
+import socket
+import threading
 import tomllib
 import wave
 from pathlib import Path
@@ -88,6 +90,69 @@ def test_defaults_render_the_local_only_posture(tmp_path):
     cfg = vc.load_config(tomllib.loads(S.render(tmp_path / "none.json", tmp_path)))
     assert cfg["catalog"]["commit_rule"] == "never" and cfg["catalog"]["lookups"] == ["musicbrainz"]
     assert cfg["web_api"]["requests"] is False and cfg["exposure"]["kind"] == "none" and cfg["identifier"]["recognizers"] == []
+
+
+def fake_broker(code):
+    """One-connection MQTT broker: reads a CONNECT, answers CONNACK with `code` (None = not MQTT). Returns (port, seen)."""
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+    seen = {}
+
+    def serve():
+        c, _ = srv.accept()
+        with c:
+            seen["connect"] = c.recv(4096)
+            c.sendall(b"HTTP/1.1 400 Bad\r\n\r\n" if code is None else bytes([0x20, 2, 0, code]))
+            c.settimeout(2)
+            try:
+                seen["after"] = c.recv(4096)
+            except OSError:
+                seen["after"] = b""
+        srv.close()
+    t = threading.Thread(target=serve, daemon=True)
+    t.start()
+    seen["wait"] = lambda: t.join(5)
+    return srv.getsockname()[1], seen
+
+
+def test_mqtt_check_logs_in_and_publishes_nothing():
+    port, seen = fake_broker(0)
+    assert S.mqtt_check("127.0.0.1", port, "needlestack", "pw-1") is None
+    seen["wait"]()
+    pkt = seen["connect"]
+    assert pkt[0] == 0x10 and b"MQTT\x04" in pkt and b"needlestack" in pkt and b"pw-1" in pkt
+    assert seen["after"] == b"\xe0\x00"                  # DISCONNECT, never a PUBLISH (0x3_)
+
+
+@pytest.mark.parametrize("code,why", [(4, "wrong user name or password"), (5, "not authorised"), (None, "not an MQTT broker")])
+def test_mqtt_check_says_why_it_was_refused(code, why):
+    port, _ = fake_broker(code)
+    assert S.mqtt_check("127.0.0.1", port, "u", "p") == why
+
+
+def test_mqtt_check_cli_reads_the_password_from_stdin(monkeypatch, capsys):
+    port, seen = fake_broker(4)
+    monkeypatch.setattr(sys, "stdin", __import__("io").StringIO("from-stdin\n"))
+    assert S.main(["mqtt-check", "127.0.0.1", str(port), "u"]) == 1
+    seen["wait"]()
+    assert b"from-stdin" in seen["connect"] and "wrong user name" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("url,ok", [("http://ha.lan:8123/api/webhook/abc", True), ("https://x.example/h", True),
+                                    ("ha.lan/api/webhook", False), ("ftp://x/y", False), ("http://", False)])
+def test_webhook_ok(url, ok):
+    assert S.webhook_ok(url) is ok
+
+
+def test_events_render_credentials_by_reference_only(tmp_path):
+    st = tmp_path / "s.json"
+    S.state_save(st, {"events": True, "mqtt": "mqtt://needlestack@broker.lan:1883/needlestack", "webhooks": 2})
+    text = S.render(st, tmp_path)
+    cfg = vc.load_config(tomllib.loads(text))
+    ev = cfg["outputs"]["events"]
+    assert ev["enabled"] is True and ev["webhooks"] == ["env:NEEDLESTACK_WEBHOOK_1", "env:NEEDLESTACK_WEBHOOK_2"]
+    assert ev["mqtt"] == "mqtt://needlestack@broker.lan:1883/needlestack" and "[outputs.events]" in text
 
 
 # ---------- the script, end to end (dry run) ----------
@@ -186,6 +251,38 @@ def test_removing_the_discogs_token(box):
     assert "DISCOGS" not in (box.conf / "secrets.env").read_text()
 
 
+def test_outputs_keep_credentials_in_secrets_only(box):
+    r = box(["outputs"], answers("y", "y", "broker.lan", "", "", "", "mq-s3cret",
+                                 "http://ha.lan:8123/api/webhook/hook-s3cret", "not a url", ""))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "mosquitto_passwd" in r.stdout and "api/webhook" in r.stdout and "isn't an http(s) URL" in r.stdout
+    conf = box.conf
+    toml, state, secrets = ((conf / f).read_text() for f in ("needlestack.toml", "setup.state", "secrets.env"))
+    cfg = vc.load_config(str(conf / "needlestack.toml"))
+    assert cfg["outputs"]["events"]["mqtt"] == "mqtt://needlestack@broker.lan:1883/needlestack"
+    assert cfg["outputs"]["events"]["webhooks"] == ["env:NEEDLESTACK_WEBHOOK_1"]
+    assert "NEEDLESTACK_MQTT_PASSWORD=mq-s3cret" in secrets and "NEEDLESTACK_WEBHOOK_1=http://ha.lan" in secrets
+    for leak in ("mq-s3cret", "hook-s3cret"):
+        assert leak not in toml and leak not in state and leak not in r.stdout
+
+    r = box(["outputs"], answers("y", "y", "", "", "", "", "", "clear", ""))   # Enter keeps; clear drops webhooks
+    assert "NEEDLESTACK_MQTT_PASSWORD=mq-s3cret" in (conf / "secrets.env").read_text()
+    assert "WEBHOOK" not in (conf / "secrets.env").read_text()
+    assert vc.load_config(str(conf / "needlestack.toml"))["outputs"]["events"]["webhooks"] == []
+
+    r = box(["outputs"], answers("y", "n", ""))                                # MQTT off removes its password
+    assert "MQTT_PASSWORD" not in (conf / "secrets.env").read_text()
+    box(["outputs"], answers("n"))
+    assert vc.load_config(str(conf / "needlestack.toml"))["outputs"]["events"]["enabled"] is False
+
+
+def test_status_lists_credentials_without_values(box):
+    box(["discogs"], answers("tok-s3cret", "n"))
+    r = box(["status"])
+    assert "admin token:" in r.stdout and "Discogs:" in r.stdout and "./setup.sh outputs" in r.stdout
+    assert "tok-s3cret" not in r.stdout
+
+
 def test_help():
     r = subprocess.run(["bash", str(ROOT / "setup.sh"), "--help"], capture_output=True, text=True)
-    assert r.returncode == 0 and "./setup.sh discogs" in r.stdout
+    assert r.returncode == 0 and "./setup.sh discogs" in r.stdout and "./setup.sh outputs" in r.stdout

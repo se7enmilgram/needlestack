@@ -6,8 +6,10 @@ default. Example: [`needlestack.example.toml`](../needlestack.example.toml). Loa
 **An empty file is a working install, and the defaults are the local-only posture:** one host; identification from
 your own plays' fingerprints only (no recognizer, nothing leaves the network except catalog lookups); every record
 attributed by hand from the CLI (`needlestack label`); the catalog filled from MusicBrainz or Discogs links or a
-collection import, with details and artwork from MusicBrainz first; the page on the LAN; nothing exposed; no outputs; 14 days of events. Secrets (`NEEDLESTACK_ADMIN_TOKEN`, `NEEDLESTACK_DISCOGS_TOKEN`, recognizer keys, forge tokens) come from the
-environment, never from this file.
+collection import, with details and artwork from MusicBrainz first; the page on the LAN; nothing exposed; no outputs; 14 days of events. Secrets (`NEEDLESTACK_ADMIN_TOKEN`, `NEEDLESTACK_DISCOGS_TOKEN`, `NEEDLESTACK_MQTT_PASSWORD`, `NEEDLESTACK_WEBHOOK_<n>`,
+recognizer keys, forge tokens) come from the environment, never from this file; settings that hold one say `env:NAME`.
+Make credentials for each install rather than reusing another program's: [credentials](credentials.md) says where to
+get each one, and `setup.sh` walks through them.
 
 | Section | What |
 |---|---|

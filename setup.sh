@@ -4,6 +4,7 @@
 #   ./setup.sh                walk through everything; re-running keeps your answers as the defaults
 #   ./setup.sh audio          choose the audio input again (and test the level)
 #   ./setup.sh discogs        add or replace a Discogs token
+#   ./setup.sh outputs        publish events to MQTT / webhooks (e.g. Home Assistant)
 #   ./setup.sh site | catalog | features | install | services | status
 #
 #   --yes       accept the current/default answer to every question
@@ -28,8 +29,8 @@ for arg in "$@"; do
   case $arg in
     --yes|-y) YES=1 ;;
     --dry-run) DRY=1 ;;
-    -h|--help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    all|site|audio|catalog|discogs|features|install|services|status) STEPS+=("$arg") ;;
+    -h|--help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    all|site|audio|catalog|discogs|features|outputs|install|services|status) STEPS+=("$arg") ;;
     *) echo "unknown option: $arg (see ./setup.sh --help)" >&2; exit 2 ;;
   esac
 done
@@ -51,6 +52,15 @@ ask() {
     IFS= read -r __ans || true
     [ -t 0 ] || echo                                   # answers piped in: keep one prompt per line
     [ -z "$__ans" ] && __ans=$__def
+  fi
+  printf -v "$__var" '%s' "$__ans"
+}
+# ask_secret VAR "question"  -> like ask, but not echoed on a terminal and never defaulted
+ask_secret() {
+  local __var=$1 __ans=""
+  if [ $YES -eq 0 ]; then
+    printf '  %s: ' "$2"
+    if [ -t 0 ]; then IFS= read -rs __ans || true; echo; else IFS= read -r __ans || true; echo; fi
   fi
   printf -v "$__var" '%s' "$__ans"
 }
@@ -181,11 +191,14 @@ step_catalog() {
 
 step_discogs() {
   say "Discogs token"
-  note "Discogs refuses requests without one. Free: discogs.com -> Settings -> Developers -> Generate new token."
+  note "Discogs refuses requests without one. It's free:"
+  note "  1. sign in at discogs.com, open Settings -> Developers (https://www.discogs.com/settings/developers)"
+  note "  2. 'Generate new token', copy it, paste it below (it isn't shown as you type)"
+  note "Make one for Needlestack rather than reusing a token another program has; you can revoke it there any time."
   local have tok user
   have=$(secret_get NEEDLESTACK_DISCOGS_TOKEN)
   [ -n "$have" ] && note "a token is set (…${have: -4}); press Enter to keep it, or type 'none' to remove it"
-  ask tok "Token" ""
+  ask_secret tok "Token"
   if [ "$tok" = none ]; then secret_set NEEDLESTACK_DISCOGS_TOKEN ""; put discogs_user ""; note "removed"; done_step discogs; return 0; fi
   [ -z "$tok" ] && { [ -n "$have" ] && note "kept"; done_step discogs; return 0; }
   if [ "${NEEDLESTACK_SETUP_OFFLINE:-0}" = 1 ]; then user="(not checked: offline)"
@@ -210,6 +223,60 @@ step_features() {
     case $x in never|handful|whole_side) put commit_rule "$x" ;; *) put commit_rule never ;; esac
   else put recognizers '[]'; put commit_rule never; fi
   done_step features
+}
+
+step_outputs() {
+  say "Event outputs (optional, off by default)"
+  note "Needlestack needs no broker. These copy its events (now playing, plays, questions) to other systems."
+  note "This version records them in your config; the events output itself is still being ported."
+  note "Give Needlestack its own credentials here: a broker user and webhooks made for it, not ones in use elsewhere."
+  if ! yesno "Publish events?" "$( [ "$(get events false)" = true ] && echo y || echo n)"; then
+    put events false; done_step outputs; return 0
+  fi
+  put events true
+  local cur host port user prefix pw why
+  cur=$(get mqtt "")
+  if yesno "To an MQTT broker?" "$( [ -n "$cur" ] && echo y || echo n)"; then
+    note "On the broker, add a user just for Needlestack that may publish under one prefix (e.g. needlestack/#):"
+    note "  Mosquitto:      sudo mosquitto_passwd /etc/mosquitto/passwd needlestack   (then restart mosquitto)"
+    note "  EMQX:           dashboard -> Access Control -> Authentication -> Built-in database -> Users -> Add"
+    note "  Home Assistant's Mosquitto add-on: Settings -> Add-ons -> Mosquitto broker -> Configuration -> logins"
+    ask host "Broker host" "$(get mqtt_host "")"
+    ask port "Port" "$(get mqtt_port 1883)"
+    ask user "User name" "$(get mqtt_user needlestack)"
+    ask prefix "Topic prefix" "$(get mqtt_prefix needlestack)"
+    [ -n "$(secret_get NEEDLESTACK_MQTT_PASSWORD)" ] && note "a password is set; press Enter to keep it"
+    ask_secret pw "Password"
+    [ -z "$pw" ] && pw=$(secret_get NEEDLESTACK_MQTT_PASSWORD)
+    if [ -z "$host" ]; then warn "no broker host: MQTT left as it was"
+    elif [ "${NEEDLESTACK_SETUP_OFFLINE:-0}" != 1 ] && ! why=$(printf '%s\n' "$pw" | helper mqtt-check "$host" "$port" "$user" 2>&1); then
+      warn "the broker said: $why. Not saved."
+    else
+      put mqtt_host "$host"; put mqtt_port "$port"; put mqtt_user "$user"; put mqtt_prefix "$prefix"
+      put mqtt "mqtt://$user@$host:$port/$prefix"; secret_set NEEDLESTACK_MQTT_PASSWORD "$pw"
+      note "saved: logged in as $user (nothing was published)"
+    fi
+  else
+    put mqtt ""; secret_set NEEDLESTACK_MQTT_PASSWORD ""
+  fi
+  local n i url
+  n=$(get webhooks 0)
+  note "Webhooks get each event as a JSON POST. Their URLs usually contain the secret, so they're kept in secrets.env."
+  note "  Home Assistant: Settings -> Automations -> Create -> trigger 'Webhook' -> copy the URL it shows"
+  note "                  (http://<home-assistant>:8123/api/webhook/<id>; leave 'Only accessible from the local network' on)"
+  note "  Anything else that accepts a JSON POST works the same way."
+  [ "$n" -gt 0 ] && note "$n webhook(s) set. Enter adds none, 'clear' removes them all."
+  while :; do
+    ask_secret url "Webhook URL (Enter when done)"
+    [ -z "$url" ] && break
+    if [ "$url" = clear ]; then
+      for i in $(seq 1 "$n"); do secret_set "NEEDLESTACK_WEBHOOK_$i" ""; done; n=0; note "removed"; continue
+    fi
+    if helper webhook-ok "$url"; then n=$((n + 1)); secret_set "NEEDLESTACK_WEBHOOK_$n" "$url"; note "added (#$n; nothing sent to it)"
+    else warn "that isn't an http(s) URL"; fi
+  done
+  put webhooks "$n"
+  done_step outputs
 }
 
 write_config() {
@@ -277,7 +344,13 @@ step_status() {
   done
   note "audio input: $(get audio_device default) at $(get sample_rate 44100) Hz"
   note "details from: $(get lookups '["musicbrainz"]'), covers from: $(get artwork '["musicbrainz"]')"
-  note "Discogs: $([ -n "$(secret_get NEEDLESTACK_DISCOGS_TOKEN)" ] && echo "token set ($(get discogs_user '?'))" || echo "no token")"
+  note "credentials (all in $SECRETS, mode 600, made for this install):"
+  note "  admin token: $([ -n "$(secret_get NEEDLESTACK_ADMIN_TOKEN)" ] && echo "generated here" || echo "not yet (services step)")"
+  note "  Discogs:     $([ -n "$(secret_get NEEDLESTACK_DISCOGS_TOKEN)" ] && echo "token set ($(get discogs_user '?'))" || echo "none  (./setup.sh discogs)")"
+  if [ "$(get events false)" = true ]; then
+    note "  MQTT:        $([ -n "$(get mqtt "")" ] && echo "$(get mqtt_user) at $(get mqtt_host):$(get mqtt_port)" || echo "off")"
+    note "  webhooks:    $(get webhooks 0)"
+  else note "  outputs:     off  (./setup.sh outputs)"; fi
   python3 - "$RESULT" "$ok" "$DRY" "$TOML" <<'P'
 import json, sys, datetime
 path, ok, dry, toml = sys.argv[1], sys.argv[2] == "1", sys.argv[3] == "1", sys.argv[4]
@@ -290,7 +363,7 @@ P
     note "Add records:   needlestack add https://musicbrainz.org/release-group/...   or   needlestack add \"Artist\" \"Album\""
     [ -n "$(get discogs_user '')" ] && note "Import:        needlestack import discogs $(get discogs_user)"
     note "Your catalog:  http://$(hostname -I 2>/dev/null | awk '{print $1}'):8081/catalog.json"
-    note "Change something later: ./setup.sh audio | discogs | catalog | features | site"
+    note "Change something later: ./setup.sh audio | discogs | outputs | catalog | features | site"
   else
     warn "something isn't running: journalctl -u needlestack-web-api -u needlestack-catalog -n 50"
     return 1
@@ -303,9 +376,9 @@ mkdir -p "$CONF"
 [ -f "$STATE" ] && note "using your earlier answers from $STATE"
 for s in "${STEPS[@]}"; do
   case $s in
-    all) step_preflight; step_install; step_site; step_audio; step_catalog; step_features; step_services; step_status ;;
+    all) step_preflight; step_install; step_site; step_audio; step_catalog; step_features; step_outputs; step_services; step_status ;;
     install) step_preflight; step_install ;;
-    site|audio|catalog|discogs|features)
+    site|audio|catalog|discogs|features|outputs)
       "step_$s"
       if [ -n "$(get done_services "")" ]; then step_services; step_status; else write_config; fi ;;
     services) step_services; step_status ;;

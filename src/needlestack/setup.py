@@ -5,6 +5,8 @@
     python3 -m needlestack.setup level WAV                 # peak / RMS / verdict of a test recording
     python3 -m needlestack.setup render STATE DATA_DIR     # state -> needlestack.toml (stdout)
     python3 -m needlestack.setup discogs-check TOKEN       # the Discogs username a token belongs to
+    python3 -m needlestack.setup mqtt-check HOST PORT USER  # log in to a broker (password on stdin); publishes nothing
+    python3 -m needlestack.setup webhook-ok URL            # 0 if URL looks like a webhook (nothing is sent to it)
     python3 -m needlestack.setup health URL                # 0 if a component answers"""
 from __future__ import annotations
 
@@ -13,7 +15,10 @@ import json
 import math
 import os
 import re
+import socket
+import struct
 import sys
+import urllib.parse
 import tempfile
 import urllib.request
 import wave
@@ -94,8 +99,16 @@ def _toml_value(v):
 
 def to_toml(cfg, header=""):
     lines = [header.rstrip()] if header else []
+    def table(name, body):
+        nonlocal lines
+        flat = {k: v for k, v in body.items() if not isinstance(v, dict)}
+        if flat or not body:
+            lines += ["", f"[{name}]"] + [f"{k} = {_toml_value(v)}" for k, v in flat.items()]
+        for k, v in body.items():
+            if isinstance(v, dict):
+                table(f"{name}.{k}", v)
     for section, body in cfg.items():
-        lines += ["", f"[{section}]"] + [f"{k} = {_toml_value(v)}" for k, v in body.items()]
+        table(section, body)
     return "\n".join(lines).lstrip("\n") + "\n"
 
 
@@ -118,6 +131,10 @@ def config_from_state(st, data_dir):
         cfg["catalog"]["contact"] = st["contact"]
     if st.get("recognizers"):
         cfg["identifier"] = {"recognizers": st["recognizers"]}
+    if st.get("events"):                                # values that are credentials stay in secrets.env
+        n = int(st.get("webhooks", 0))
+        cfg["outputs"] = {"events": {"enabled": True, "mqtt": st.get("mqtt", ""),
+                                 "webhooks": [f"env:NEEDLESTACK_WEBHOOK_{i}" for i in range(1, n + 1)]}}
     return cfg
 
 
@@ -141,6 +158,43 @@ def discogs_check(token, contact="https://github.com/se7enmilgram/needlestack"):
                                           "User-Agent": f"Needlestack-setup ( {contact} )"})
     with urllib.request.urlopen(req, timeout=15) as r:
         return json.loads(r.read())["username"]
+
+
+MQTT_REFUSED = {1: "the broker doesn't speak MQTT 3.1.1", 2: "client id refused", 3: "broker unavailable",
+                4: "wrong user name or password", 5: "not authorised"}
+
+
+def mqtt_check(host, port, user, password, timeout=10):
+    """Log in with an MQTT 3.1.1 CONNECT and disconnect: proves the credentials without publishing anything.
+    Returns None when accepted, else the reason."""
+    def s(b):
+        return struct.pack(">H", len(b)) + b
+    body = s(b"MQTT") + bytes([4, 0xC2]) + struct.pack(">H", 30) + s(b"needlestack-setup") + s(user.encode()) + s(password.encode())
+    pkt, n = bytearray([0x10]), len(body)
+    while True:                                         # remaining-length varint
+        b, n = n % 128, n // 128
+        pkt.append(b | (0x80 if n else 0))
+        if not n:
+            break
+    with socket.create_connection((host, int(port)), timeout=timeout) as c:
+        c.sendall(bytes(pkt) + body)
+        ack = b""
+        while len(ack) < 4:
+            chunk = c.recv(4 - len(ack))
+            if not chunk:
+                return "the connection was closed (wrong port, or not an MQTT broker?)"
+            ack += chunk
+        if ack[0] != 0x20:
+            return "not an MQTT broker"
+        if ack[3]:
+            return MQTT_REFUSED.get(ack[3], f"refused (code {ack[3]})")
+        c.sendall(b"\xe0\x00")                         # DISCONNECT
+    return None
+
+
+def webhook_ok(url):
+    u = urllib.parse.urlsplit(url)
+    return u.scheme in ("http", "https") and bool(u.hostname) and not any(c.isspace() for c in url)
 
 
 def health(url):
@@ -217,6 +271,17 @@ def main(argv=None):
         except Exception as e:
             print(f"Discogs refused the token ({e})", file=sys.stderr)
             return 1
+    if cmd == "mqtt-check":                         # mqtt-check HOST PORT USER  (password on stdin)
+        try:
+            why = mqtt_check(a[0], a[1], a[2], sys.stdin.readline().rstrip("\n"))
+        except (OSError, ValueError) as e:
+            why = f"can't reach {a[0]}:{a[1]} ({e})"
+        if why:
+            print(why, file=sys.stderr)
+            return 1
+        return 0
+    if cmd == "webhook-ok":
+        return 0 if webhook_ok(a[0]) else 1
     if cmd == "health":
         try:
             return 0 if health(a[0]) else 1

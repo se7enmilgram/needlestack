@@ -63,14 +63,15 @@ git clone https://github.com/se7enmilgram/needlestack && cd needlestack
 - the **audio input**: it lists the ALSA capture devices, USB first, and can test the level while a record plays;
 - where record details and covers come from;
 - a **Discogs token**, if you list Discogs;
-- the optional features;
+- the optional features, and event outputs (MQTT, webhooks such as Home Assistant);
 - systemd services, which start at boot.
 
 It keeps your answers in `~/.config/needlestack/` (`setup.state`, plus the generated `needlestack.toml`). Secrets go
-in `secrets.env`, mode 600. Data goes in `~/.local/share/needlestack/`.
+in `secrets.env`, mode 600. Data goes in `~/.local/share/needlestack/`. Make credentials for this install rather
+than reusing ones another program has. Setup says where to get each one: see [docs/credentials.md](docs/credentials.md).
 
 Run it again at any time: your answers are the defaults. To change one thing, name it:
-`./setup.sh audio`, `./setup.sh discogs`, `./setup.sh catalog`, `./setup.sh features` or `./setup.sh site`.
+`./setup.sh audio`, `./setup.sh discogs`, `./setup.sh outputs`, `./setup.sh catalog`, `./setup.sh features` or `./setup.sh site`.
 
 - `--yes` accepts every current answer.
 - `--dry-run` shows the sudo and systemd steps instead of running them.
