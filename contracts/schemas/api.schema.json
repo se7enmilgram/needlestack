@@ -1,6 +1,6 @@
 {
  "$schema": "https://json-schema.org/draft/2020-12/schema",
- "$id": "https://needlestack.local/schemas/api.schema.json",
+ "$id": "https://se7enmilgram.github.io/needlestack/schemas/api.schema.json",
  "title": "Request/response bodies for contracts/api/openapi.json",
  "$defs": {
   "error": {

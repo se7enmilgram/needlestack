@@ -1,6 +1,6 @@
 {
  "$schema": "https://json-schema.org/draft/2020-12/schema",
- "$id": "https://needlestack.local/schemas/config.schema.json",
+ "$id": "https://se7enmilgram.github.io/needlestack/schemas/config.schema.json",
  "title": "needlestack.toml",
  "description": "One file, a section per component. Every key has a default, and the defaults are the local-only posture: one host, local fingerprints only (no recognizers), records attributed by hand from the CLI or LAN page, the catalog filled from MusicBrainz or Discogs links, the page on the LAN, nothing exposed, no outputs. Secrets come from NEEDLESTACK_* env vars, never this file.",
  "type": "object",

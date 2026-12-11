@@ -11,7 +11,7 @@ import re
 import xml.etree.ElementTree as ET
 from email.utils import parsedate_to_datetime
 
-NS = "https://needlestack.local/ns/rss/1"
+NS = "https://se7enmilgram.github.io/needlestack/ns/rss/1"
 MEDIA = "http://search.yahoo.com/mrss/"
 RECORD_ID = re.compile(r"^[a-z][a-z0-9]*:.+$")
 

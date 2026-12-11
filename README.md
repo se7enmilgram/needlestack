@@ -1,5 +1,7 @@
 # Needlestack
 
+<https://github.com/se7enmilgram/needlestack>
+
 **Find the needle in the haystack.** Put a record on and Needlestack names every track as it plays — from
 fingerprints of your own earlier plays, on your own network, without a recognition service.
 

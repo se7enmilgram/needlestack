@@ -26,7 +26,7 @@ CONTRACTS = REPO / "contracts"
 SCHEMAS = CONTRACTS / "schemas"
 EXAMPLES = CONTRACTS / "examples"
 OPENAPI = CONTRACTS / "api" / "openapi.json"
-BASE = "https://needlestack.local/schemas/"
+BASE = "https://se7enmilgram.github.io/needlestack/schemas/"
 MODES = ("strict", "tolerant")
 
 

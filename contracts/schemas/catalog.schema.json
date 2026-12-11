@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://needlestack.local/schemas/catalog.schema.json",
+  "$id": "https://se7enmilgram.github.io/needlestack/schemas/catalog.schema.json",
   "title": "catalog.json (catalog -> site, identifier)",
   "description": "Shape follows the existing catalog.json. Optional facts are present as null rather than omitted, except genre/genres/styles (absent or null).",
   "type": "object",

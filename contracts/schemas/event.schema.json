@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://needlestack.local/schemas/event.schema.json",
+  "$id": "https://se7enmilgram.github.io/needlestack/schemas/event.schema.json",
   "title": "Event (v1)",
   "description": "Envelope for every event on the web-api feed. 'data' is validated per 'type'. Enums marked x-open-enum may gain values in a minor version; consumers validate in tolerant mode.",
   "type": "object",

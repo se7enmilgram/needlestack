@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://needlestack.local/schemas/plays.schema.json",
+  "$id": "https://se7enmilgram.github.io/needlestack/schemas/plays.schema.json",
   "title": "plays.json (catalog -> site): per-record play statistics",
   "description": "Kept apart from catalog.json so the catalog only changes when the collection does. heard = 0-based indexes into the album's tracks.",
   "type": "object",

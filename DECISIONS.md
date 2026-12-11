@@ -13,7 +13,7 @@
 | 9 | 2026-12-10 | Outputs are isolated and configurable. Event publishing (MQTT / webhooks) is optional per site; the core needs no broker. |
 | 10 | 2026-12-10 | ~~Manual identification UX: CLI and LAN page from day one.~~ Superseded by 29. |
 | 11 | 2026-12-10 | Requests/party and listener presence: in the public repo, off by default. HLS/CDN: documented optional output. Site specifics (HA automations, shelf light, Fastly, Loki, network layout) live in a private overlay repo. |
-| 12 | 2026-12-10 | Repo stays local (Forgejo, private) until ready to publish. |
+| 12 | 2026-12-10 | Repo stays local (Forgejo, private) until ready to publish. Public home: **github.com/se7enmilgram/needlestack** (decision 31). |
 | 13 | 2026-12-10 | Unit-test architecture for everything built: contracts (JSON Schema + fixtures) between components are tested from both sides; see docs/testing.md. |
 | 14 | 2026-12-10 | web-api is the broker: SQLite event log, **14-day** retention by default (`web_api.retention_days`); seq never reused; producers keep a local outbox. |
 | 15 | 2026-12-10 | Labelling split: catalog decides what records exist, identifier decides which play belongs to which. Required: a zero-config default that works (label by artist + title). |
@@ -32,6 +32,7 @@
 | 28 | 2026-12-10 | Default posture = **local only**: fingerprints from your own plays, records attributed by hand (CLI / LAN page), catalog filled from MusicBrainz/Discogs links or collection imports, `commit_rule = never`, no recognizer, nothing exposed, images built locally, no CI. Everything else is opt-in. |
 | 29 | 2026-12-10 | Default interactions are **entirely CLI** (add, import, label, answer, undo); the LAN page displays. Record details and artwork come from MusicBrainz first; `[catalog] lookups` / `artwork` are ordered preference lists a site can reorder (Discogs, Apple, Wikipedia). |
 | 30 | 2026-12-10 | Not published to PyPI. Install from a clone (`pip install -e .`, what `tools/ci.sh` does) or use the container images built from the repo. |
+| 31 | 2026-12-10 | Public repo `se7enmilgram/needlestack`. Contract identifiers live under its Pages URL: schemas `https://se7enmilgram.github.io/needlestack/schemas/…`, RSS extension namespace `…/ns/rss/1`. |
 
 ## Open
 
