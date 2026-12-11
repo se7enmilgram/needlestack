@@ -37,6 +37,7 @@ Contract: [`contracts/schemas/event.schema.json`](../contracts/schemas/event.sch
 | `record.committed` | catalog | Record auto-committed by rule; `evidence` explains why. Comes with an Undo path. |
 | `record.undone` | catalog, cli | An auto-commit was reversed. |
 | `record.detached` | identifier | Plays of a record that left the catalog returned to unattributed. |
+| `record.removed` | catalog | Record removed from the catalog by hand; the identifier detaches its plays (kept, re-attributable). |
 | `catalog.updated` | catalog | `catalog.json` changed (new `etag`). |
 | `listeners.changed` | web-api | Listener count, and coarse places if presence is on. |
 | `party.changed` | web-api | Requests open/closed, automatic or held by hand. |

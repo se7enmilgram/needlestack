@@ -1,0 +1,164 @@
+"""catalog HTTP server: routes the catalog's operations from contracts/api/openapi.json to CatalogService.
+
+    python -m needlestack.catalog.server --config needlestack.toml [--listen 0.0.0.0:8081]
+
+Admin operations need NEEDLESTACK_ADMIN_TOKEN (no token = every admin call is refused). Request bodies are
+validated against the contract before an operation runs. Events are delivered to web-api from the outbox."""
+from __future__ import annotations
+
+import argparse
+import hmac
+import json
+import os
+import re
+import threading
+import time
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, unquote, urlsplit
+
+import needlestack.contracts as vc
+
+from .service import NOT_BUILT, CatalogService, err
+
+MAX_BODY = 64 * 1024
+
+
+def routes():
+    """[(method, compiled path regex, operation)] for every catalog operation in the contract."""
+    out = []
+    for op in vc.operations():
+        if op["component"] != "catalog":
+            continue
+        rx = re.sub(r"\\\{(\w+)\\\}", r"(?P<\1>[^/]+)", re.escape(op["path"]))
+        out.append((op["method"], re.compile(f"^{rx}$"), op))
+    return out
+
+
+def make_handler(svc: CatalogService, token=None):
+    table = routes()
+    cors = set(svc.cfg["exposure"]["cors_origins"])
+
+    class H(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+        server_version = "needlestack-catalog/0"
+
+        def log_message(self, fmt, *args):
+            pass
+
+        def _send(self, code, body=b"", ctype="application/json", extra=()):
+            if isinstance(body, (dict, list)):
+                body = json.dumps(body, ensure_ascii=False).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            o = self.headers.get("Origin")
+            if o and o in cors:
+                self.send_header("Access-Control-Allow-Origin", o)
+                self.send_header("Vary", "Origin")
+            for k, v in extra:
+                self.send_header(k, v)
+            self.end_headers()
+            if self.command != "HEAD" and body:
+                self.wfile.write(body)
+
+        def do_OPTIONS(self):
+            self.send_response(204)
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, If-None-Match")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def _dispatch(self):
+            u = urlsplit(self.path)
+            allowed = []
+            for method, rx, op in table:
+                m = rx.match(u.path)
+                if not m:
+                    continue
+                allowed.append(method)
+                if method == self.command or (method == "GET" and self.command == "HEAD"):
+                    return self._run(op, {k: unquote(v) for k, v in m.groupdict().items()}, u)
+            if allowed:
+                return self._send(405, {"error": f"use {', '.join(sorted(set(allowed)))}"}, extra=[("Allow", ", ".join(sorted(set(allowed))))])
+            return self._send(404, {"error": "no such operation"})
+
+        def _run(self, op, params, u):
+            if op["access"] == "admin":
+                auth = self.headers.get("Authorization") or ""
+                if not token or not hmac.compare_digest(auth, f"Bearer {token}"):
+                    return self._send(401, {"error": "admin token required"})
+            if op["id"] in NOT_BUILT:
+                return self._send(501, {"error": f"{op['id']} is not built yet"})
+            kw = dict(params)
+            if op["request"]:
+                n = int(self.headers.get("Content-Length") or 0)
+                if n > MAX_BODY:
+                    return self._send(413, {"error": "body too large"})
+                try:
+                    body = json.loads(self.rfile.read(n) or b"null")
+                except ValueError:
+                    return self._send(400, {"error": "body is not JSON"})
+                errs = vc.errors(op["request"], body)
+                if errs:
+                    return self._send(422, {"error": "request doesn't match the contract", "details": errs[:10]})
+                kw["body"] = body
+            try:
+                code, out = getattr(svc, op["id"])(**kw)
+            except Exception as e:                       # never leak a traceback; log it
+                print(f"{op['id']}: {type(e).__name__}: {e}", flush=True)
+                code, out = err(500, "internal error")
+            if op["id"] == "getCatalog" and code == 200:
+                tag = f'"{out["etag"]}"'
+                if self.headers.get("If-None-Match") == tag:
+                    return self._send(304, extra=[("ETag", tag)])
+                return self._send(200, out, extra=[("ETag", tag), ("Cache-Control", "no-cache")])
+            if isinstance(out, tuple):                   # (bytes, content type): covers
+                return self._send(code, out[0], out[1], extra=[("Cache-Control", "public, max-age=86400")])
+            self._send(code, out, extra=[("Cache-Control", "no-store")])
+
+        do_GET = do_HEAD = do_POST = do_PATCH = do_DELETE = _dispatch
+
+    return H
+
+
+def serve(svc, listen="0.0.0.0:8081", token=None):
+    host, _, port = listen.rpartition(":")
+    srv = ThreadingHTTPServer((host or "0.0.0.0", int(port)), make_handler(svc, token))
+    srv.daemon_threads = True
+    return srv
+
+
+def http_sender(web_api, token):
+    """Outbox delivery: POST /events on web-api with the admin token."""
+    def send(ev):
+        req = urllib.request.Request(web_api.rstrip("/") + "/events", data=json.dumps(ev).encode(), method="POST",
+                                     headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            if r.status != 202:
+                raise RuntimeError(f"web-api answered {r.status}")
+    return send
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Needlestack catalog")
+    ap.add_argument("--config", default=os.environ.get("NEEDLESTACK_CONFIG"))
+    ap.add_argument("--listen", default=os.environ.get("NEEDLESTACK_LISTEN", "0.0.0.0:8081"))
+    a = ap.parse_args()
+    cfg = vc.load_config(a.config)
+    token = os.environ.get("NEEDLESTACK_ADMIN_TOKEN") or None
+    svc = CatalogService(cfg, outbox_send=http_sender(cfg["urls"]["web_api"], token) if token else None)
+
+    def deliver():
+        while True:
+            svc.flush()
+            time.sleep(5)
+    threading.Thread(target=deliver, daemon=True).start()
+    srv = serve(svc, a.listen, token)
+    print(f"catalog on {a.listen}, db {cfg['catalog']['db']}, {svc.catalog()['count']} records, "
+          f"admin {'on' if token else 'OFF (no NEEDLESTACK_ADMIN_TOKEN)'}", flush=True)
+    srv.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

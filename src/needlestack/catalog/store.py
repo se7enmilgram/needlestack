@@ -49,6 +49,11 @@ MIGRATIONS = [
     );
     CREATE TABLE cache (url TEXT PRIMARY KEY, body TEXT NOT NULL, fetched TEXT NOT NULL);
     """,
+    # 2: events waiting for web-api (delivered in order, deleted once accepted)
+    """
+    CREATE TABLE outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL, created TEXT NOT NULL);
+    CREATE INDEX records_release ON records(release);
+    """,
 ]
 
 FIELDS = ("kind", "rpm", "artist", "title", "year", "release", "cover", "shelf", "shelf_pos", "genre", "genres",
@@ -201,6 +206,25 @@ class CatalogStore:
         r = self.get(rid)
         self.db.execute("DELETE FROM records WHERE id = ?", (rid,))
         return {"record_id": rid, "artist": r["artist"], "title": r["title"]}
+
+    def exists(self, rid):
+        return self.db.execute("SELECT 1 FROM records WHERE id = ?", (rid,)).fetchone() is not None
+
+    def find_release(self, release):
+        """The record whose pressing is `release` (mb:<id> / discogs:<id>), or None."""
+        r = self.db.execute("SELECT id FROM records WHERE release = ? OR id = ?", (release, release)).fetchone()
+        return self.get(r["id"]) if r else None
+
+    # ---------- outbox ----------
+    def outbox_put(self, event_in):
+        self.db.execute("INSERT INTO outbox(body, created) VALUES (?, ?)", (json.dumps(event_in), _iso(self.clock())))
+
+    def outbox_peek(self, limit=100):
+        return [(r["id"], json.loads(r["body"])) for r in
+                self.db.execute("SELECT id, body FROM outbox ORDER BY id LIMIT ?", (limit,))]
+
+    def outbox_done(self, oid):
+        self.db.execute("DELETE FROM outbox WHERE id = ?", (oid,))
 
     # ---------- lookup cache ----------
     def cache_get(self, url, max_age_s=None):

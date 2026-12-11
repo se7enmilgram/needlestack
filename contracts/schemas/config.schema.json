@@ -185,6 +185,16 @@
           "pattern": "^[a-z]{2,3}$",
           "default": "en",
           "description": "Wikipedia language edition searched by name (links name their own)."
+        },
+        "db": {
+          "type": "string",
+          "default": "/data/catalog.sqlite3",
+          "description": "The catalog's database (records, lookup cache, outbox)."
+        },
+        "covers": {
+          "type": "string",
+          "default": "/data/covers",
+          "description": "Directory of saved covers, served as /covers/<file>."
         }
       }
     },

@@ -1,1568 +1,1578 @@
 {
- "openapi": "3.1.0",
- "info": {
-  "title": "needlestack component APIs",
-  "version": "1.0.0-draft",
-  "license": {
-   "name": "AGPL-3.0-or-later",
-   "identifier": "AGPL-3.0-or-later"
+  "openapi": "3.1.0",
+  "info": {
+    "title": "needlestack component APIs",
+    "version": "1.0.0-draft",
+    "license": {
+      "name": "AGPL-3.0-or-later",
+      "identifier": "AGPL-3.0-or-later"
+    },
+    "description": "One document for all components; x-component says which serves a path, x-access is lan (open on the LAN, never exposed), public (may be exposed, see config exposure.public_operations) or admin (bearer token, never exposed). Paths are relative to that component's URL from [urls] in needlestack.toml."
   },
-  "description": "One document for all components; x-component says which serves a path, x-access is lan (open on the LAN, never exposed), public (may be exposed, see config exposure.public_operations) or admin (bearer token, never exposed). Paths are relative to that component's URL from [urls] in needlestack.toml."
- },
- "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
- "components": {
-  "securitySchemes": {
-   "bearer": {
-    "type": "http",
-    "scheme": "bearer"
-   }
+  "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
+  "components": {
+    "securitySchemes": {
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    }
+  },
+  "paths": {
+    "/now": {
+      "get": {
+        "operationId": "getNow",
+        "summary": "Live state (fold of the event feed)",
+        "x-component": "web-api",
+        "x-access": "public",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/now.schema.json"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/events": {
+      "get": {
+        "operationId": "getEvents",
+        "summary": "Event feed: JSON page after ?since=N, or SSE when Accept: text/event-stream (id = seq; Last-Event-ID resumes)",
+        "x-component": "web-api",
+        "x-access": "public",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/events_page"
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "since",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 500
+            }
+          }
+        ]
+      },
+      "post": {
+        "operationId": "postEvent",
+        "summary": "Publish an event (components, CLI, overlays)",
+        "x-component": "web-api",
+        "x-access": "admin",
+        "responses": {
+          "202": {
+            "description": "Accepted; seq assigned",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/event.schema.json"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "../schemas/api.schema.json#/$defs/event_in"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/live.mp3": {
+      "get": {
+        "operationId": "getStream",
+        "summary": "Stream relay",
+        "x-component": "web-api",
+        "x-access": "public",
+        "responses": {
+          "200": {
+            "description": "audio",
+            "content": {
+              "audio/mpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/": {
+      "get": {
+        "operationId": "getSite",
+        "summary": "The site bundle (LAN mode)",
+        "x-component": "web-api",
+        "x-access": "lan",
+        "responses": {
+          "200": {
+            "description": "html",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/requests": {
+      "post": {
+        "operationId": "addRequest",
+        "summary": "Request a record (party mode only)",
+        "x-component": "web-api",
+        "x-access": "public",
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/event.schema.json#/$defs/request"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "../schemas/api.schema.json#/$defs/add_request"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/requests/{id}/vote": {
+      "post": {
+        "operationId": "voteRequest",
+        "summary": "+1 a request (once per listener)",
+        "x-component": "web-api",
+        "x-access": "public",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/event.schema.json#/$defs/request_voted"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/requests/{id}": {
+      "delete": {
+        "operationId": "dropRequest",
+        "summary": "Drop a request",
+        "x-component": "web-api",
+        "x-access": "admin",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/event.schema.json#/$defs/request_closed"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/party": {
+      "post": {
+        "operationId": "setParty",
+        "summary": "Hold requests open / closed / automatic",
+        "x-component": "web-api",
+        "x-access": "admin",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/event.schema.json#/$defs/party_changed"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "../schemas/api.schema.json#/$defs/set_party"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/state": {
+      "get": {
+        "operationId": "getState",
+        "summary": "Levels, current play, outbox depth (diagnostics)",
+        "x-component": "identifier",
+        "x-access": "lan",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/identifier_state"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/announce": {
+      "post": {
+        "operationId": "announce",
+        "summary": "'I'm putting this on' - labels the current or next play",
+        "x-component": "identifier",
+        "x-access": "admin",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/announced"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "../schemas/api.schema.json#/$defs/record_choice"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/plays": {
+      "get": {
+        "operationId": "listPlays",
+        "summary": "Stored plays, filterable by status",
+        "x-component": "identifier",
+        "x-access": "lan",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/plays_page"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/plays/{id}/label": {
+      "post": {
+        "operationId": "labelPlay",
+        "summary": "Say what a play was (record id, or artist+title)",
+        "x-component": "identifier",
+        "x-access": "admin",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/event.schema.json#/$defs/play_labelled"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "../schemas/api.schema.json#/$defs/record_choice"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/plays/{id}/restore": {
+      "post": {
+        "operationId": "restorePlay",
+        "summary": "Un-reject a retained play",
+        "x-component": "identifier",
+        "x-access": "admin",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/event.schema.json#/$defs/play_ref"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/catalog.json": {
+      "get": {
+        "operationId": "getCatalog",
+        "summary": "The catalog",
+        "x-component": "catalog",
+        "x-access": "lan",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/catalog.schema.json"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/records": {
+      "post": {
+        "operationId": "addRecord",
+        "summary": "Add a record: MusicBrainz/Discogs link, MusicBrainz id, Discogs release id, or artist + title",
+        "x-component": "catalog",
+        "x-access": "admin",
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/event.schema.json#/$defs/record_ref"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Already in the catalog, or found by name but needs a closer look (add it by link).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "No source could answer (offline, refused).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "../schemas/api.schema.json#/$defs/add_record"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/import/discogs": {
+      "post": {
+        "operationId": "importDiscogs",
+        "summary": "Import a public Discogs collection",
+        "x-component": "catalog",
+        "x-access": "admin",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/import_result"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "../schemas/api.schema.json#/$defs/import_discogs"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/questions": {
+      "get": {
+        "operationId": "listQuestions",
+        "summary": "Open questions",
+        "x-component": "catalog",
+        "x-access": "lan",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/questions_page"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/questions/{id}/answer": {
+      "post": {
+        "operationId": "answerQuestion",
+        "summary": "Answer a question",
+        "x-component": "catalog",
+        "x-access": "admin",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/event.schema.json#/$defs/question_answered"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "../schemas/api.schema.json#/$defs/answer"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "description": "Answer flow: the catalog resolves the answer to a record (adding it from a link or artist + title when it isn't in the catalog yet), emits question.answered (and record.added), then calls the identifier's labelPlay. The identifier emits play.labelled. A guest answer labels nothing and marks the play as a guest's record."
+      }
+    },
+    "/records/{id}/undo": {
+      "post": {
+        "operationId": "undoRecord",
+        "summary": "Reverse an automatic commit",
+        "x-component": "catalog",
+        "x-access": "admin",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/event.schema.json#/$defs/record_ref"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/recent.rss": {
+      "get": {
+        "operationId": "getRecent",
+        "summary": "Recently identified tracks as RSS 2.0 (contract: needlestack.contracts.rss)",
+        "x-component": "web-api",
+        "x-access": "public",
+        "responses": {
+          "200": {
+            "description": "RSS",
+            "content": {
+              "application/rss+xml": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/plays.json": {
+      "get": {
+        "operationId": "getPlays",
+        "summary": "Per-record play statistics",
+        "x-component": "catalog",
+        "x-access": "public",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/plays.schema.json"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/presence": {
+      "post": {
+        "operationId": "postPresence",
+        "summary": "Listener heartbeat (only when presence is on)",
+        "x-component": "web-api",
+        "x-access": "public",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "../schemas/api.schema.json#/$defs/presence_beat"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Accepted (also when rate-limited: heartbeats are fire-and-forget)"
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "operationId": "getHealth",
+        "summary": "Liveness + feed position",
+        "x-component": "web-api",
+        "x-access": "lan",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/health"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/import/musicbrainz": {
+      "post": {
+        "operationId": "importMusicbrainz",
+        "summary": "Import a public MusicBrainz collection",
+        "x-component": "catalog",
+        "x-access": "admin",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "../schemas/api.schema.json#/$defs/import_musicbrainz"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/import_result"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/records/{id}": {
+      "get": {
+        "operationId": "getRecord",
+        "summary": "One record with its track list",
+        "x-component": "catalog",
+        "x-access": "lan",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/catalog.schema.json#/$defs/album"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "patch": {
+        "operationId": "updateRecord",
+        "summary": "Change shelf, format, speed, guest flag, names, or the pressing you own",
+        "x-component": "catalog",
+        "x-access": "admin",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/catalog.schema.json#/$defs/album"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "../schemas/api.schema.json#/$defs/update_record"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "deleteRecord",
+        "summary": "Remove a record from the catalog (its plays are detached, kept, and re-attributable)",
+        "x-component": "catalog",
+        "x-access": "admin",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/event.schema.json#/$defs/record_ref"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/candidates": {
+      "get": {
+        "operationId": "listCandidates",
+        "summary": "Records a recognizer heard that aren't in the catalog (recognizers only)",
+        "x-component": "catalog",
+        "x-access": "lan",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/candidates_page"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/candidates/{id}/confirm": {
+      "post": {
+        "operationId": "confirmCandidate",
+        "summary": "It's ours: add it to the catalog",
+        "x-component": "catalog",
+        "x-access": "admin",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/event.schema.json#/$defs/record_ref"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/candidates/{id}/reject": {
+      "post": {
+        "operationId": "rejectCandidate",
+        "summary": "Not ours / wrong id",
+        "x-component": "catalog",
+        "x-access": "admin",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/event.schema.json#/$defs/record_ref"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/covers/{file}": {
+      "get": {
+        "operationId": "getCover",
+        "summary": "Cover art served by the catalog",
+        "x-component": "catalog",
+        "x-access": "public",
+        "parameters": [
+          {
+            "name": "file",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]+\\.(jpg|png|webp)$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "image",
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
   }
- },
- "paths": {
-  "/now": {
-   "get": {
-    "operationId": "getNow",
-    "summary": "Live state (fold of the event feed)",
-    "x-component": "web-api",
-    "x-access": "public",
-    "responses": {
-     "200": {
-      "description": "OK",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/now.schema.json"
-        }
-       }
-      }
-     }
-    }
-   }
-  },
-  "/events": {
-   "get": {
-    "operationId": "getEvents",
-    "summary": "Event feed: JSON page after ?since=N, or SSE when Accept: text/event-stream (id = seq; Last-Event-ID resumes)",
-    "x-component": "web-api",
-    "x-access": "public",
-    "responses": {
-     "200": {
-      "description": "OK",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/events_page"
-        }
-       },
-       "text/event-stream": {
-        "schema": {
-         "type": "string"
-        }
-       }
-      }
-     }
-    },
-    "parameters": [
-     {
-      "name": "since",
-      "in": "query",
-      "schema": {
-       "type": "integer",
-       "minimum": 0,
-       "default": 0
-      }
-     },
-     {
-      "name": "limit",
-      "in": "query",
-      "schema": {
-       "type": "integer",
-       "minimum": 1,
-       "maximum": 1000,
-       "default": 500
-      }
-     }
-    ]
-   },
-   "post": {
-    "operationId": "postEvent",
-    "summary": "Publish an event (components, CLI, overlays)",
-    "x-component": "web-api",
-    "x-access": "admin",
-    "responses": {
-     "202": {
-      "description": "Accepted; seq assigned",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/event.schema.json"
-        }
-       }
-      }
-     },
-     "422": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     },
-     "401": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     }
-    },
-    "requestBody": {
-     "required": true,
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "../schemas/api.schema.json#/$defs/event_in"
-       }
-      }
-     }
-    },
-    "security": [
-     {
-      "bearer": []
-     }
-    ]
-   }
-  },
-  "/live.mp3": {
-   "get": {
-    "operationId": "getStream",
-    "summary": "Stream relay",
-    "x-component": "web-api",
-    "x-access": "public",
-    "responses": {
-     "200": {
-      "description": "audio",
-      "content": {
-       "audio/mpeg": {
-        "schema": {
-         "type": "string",
-         "format": "binary"
-        }
-       }
-      }
-     }
-    }
-   }
-  },
-  "/": {
-   "get": {
-    "operationId": "getSite",
-    "summary": "The site bundle (LAN mode)",
-    "x-component": "web-api",
-    "x-access": "lan",
-    "responses": {
-     "200": {
-      "description": "html",
-      "content": {
-       "text/html": {
-        "schema": {
-         "type": "string"
-        }
-       }
-      }
-     }
-    }
-   }
-  },
-  "/requests": {
-   "post": {
-    "operationId": "addRequest",
-    "summary": "Request a record (party mode only)",
-    "x-component": "web-api",
-    "x-access": "public",
-    "responses": {
-     "201": {
-      "description": "Created",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/event.schema.json#/$defs/request"
-        }
-       }
-      }
-     },
-     "403": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     },
-     "422": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     },
-     "429": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     }
-    },
-    "requestBody": {
-     "required": true,
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "../schemas/api.schema.json#/$defs/add_request"
-       }
-      }
-     }
-    }
-   }
-  },
-  "/requests/{id}/vote": {
-   "post": {
-    "operationId": "voteRequest",
-    "summary": "+1 a request (once per listener)",
-    "x-component": "web-api",
-    "x-access": "public",
-    "responses": {
-     "200": {
-      "description": "OK",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/event.schema.json#/$defs/request_voted"
-        }
-       }
-      }
-     },
-     "403": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     },
-     "404": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     },
-     "429": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     }
-    },
-    "parameters": [
-     {
-      "name": "id",
-      "in": "path",
-      "required": true,
-      "schema": {
-       "type": "string"
-      }
-     }
-    ]
-   }
-  },
-  "/requests/{id}": {
-   "delete": {
-    "operationId": "dropRequest",
-    "summary": "Drop a request",
-    "x-component": "web-api",
-    "x-access": "admin",
-    "responses": {
-     "200": {
-      "description": "OK",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/event.schema.json#/$defs/request_closed"
-        }
-       }
-      }
-     },
-     "404": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     },
-     "401": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     }
-    },
-    "parameters": [
-     {
-      "name": "id",
-      "in": "path",
-      "required": true,
-      "schema": {
-       "type": "string"
-      }
-     }
-    ],
-    "security": [
-     {
-      "bearer": []
-     }
-    ]
-   }
-  },
-  "/party": {
-   "post": {
-    "operationId": "setParty",
-    "summary": "Hold requests open / closed / automatic",
-    "x-component": "web-api",
-    "x-access": "admin",
-    "responses": {
-     "200": {
-      "description": "OK",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/event.schema.json#/$defs/party_changed"
-        }
-       }
-      }
-     },
-     "422": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     },
-     "401": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     }
-    },
-    "requestBody": {
-     "required": true,
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "../schemas/api.schema.json#/$defs/set_party"
-       }
-      }
-     }
-    },
-    "security": [
-     {
-      "bearer": []
-     }
-    ]
-   }
-  },
-  "/state": {
-   "get": {
-    "operationId": "getState",
-    "summary": "Levels, current play, outbox depth (diagnostics)",
-    "x-component": "identifier",
-    "x-access": "lan",
-    "responses": {
-     "200": {
-      "description": "OK",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/identifier_state"
-        }
-       }
-      }
-     }
-    }
-   }
-  },
-  "/announce": {
-   "post": {
-    "operationId": "announce",
-    "summary": "'I'm putting this on' - labels the current or next play",
-    "x-component": "identifier",
-    "x-access": "admin",
-    "responses": {
-     "200": {
-      "description": "OK",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/announced"
-        }
-       }
-      }
-     },
-     "404": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     },
-     "422": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     },
-     "401": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     }
-    },
-    "requestBody": {
-     "required": true,
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "../schemas/api.schema.json#/$defs/record_choice"
-       }
-      }
-     }
-    },
-    "security": [
-     {
-      "bearer": []
-     }
-    ]
-   }
-  },
-  "/plays": {
-   "get": {
-    "operationId": "listPlays",
-    "summary": "Stored plays, filterable by status",
-    "x-component": "identifier",
-    "x-access": "lan",
-    "responses": {
-     "200": {
-      "description": "OK",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/plays_page"
-        }
-       }
-      }
-     }
-    },
-    "parameters": [
-     {
-      "name": "status",
-      "in": "query",
-      "schema": {
-       "type": "string"
-      }
-     }
-    ]
-   }
-  },
-  "/plays/{id}/label": {
-   "post": {
-    "operationId": "labelPlay",
-    "summary": "Say what a play was (record id, or artist+title)",
-    "x-component": "identifier",
-    "x-access": "admin",
-    "responses": {
-     "200": {
-      "description": "OK",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/event.schema.json#/$defs/play_labelled"
-        }
-       }
-      }
-     },
-     "404": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     },
-     "409": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     },
-     "422": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     },
-     "401": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     }
-    },
-    "parameters": [
-     {
-      "name": "id",
-      "in": "path",
-      "required": true,
-      "schema": {
-       "type": "integer",
-       "minimum": 1
-      }
-     }
-    ],
-    "requestBody": {
-     "required": true,
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "../schemas/api.schema.json#/$defs/record_choice"
-       }
-      }
-     }
-    },
-    "security": [
-     {
-      "bearer": []
-     }
-    ]
-   }
-  },
-  "/plays/{id}/restore": {
-   "post": {
-    "operationId": "restorePlay",
-    "summary": "Un-reject a retained play",
-    "x-component": "identifier",
-    "x-access": "admin",
-    "responses": {
-     "200": {
-      "description": "OK",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/event.schema.json#/$defs/play_ref"
-        }
-       }
-      }
-     },
-     "404": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     },
-     "410": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     },
-     "401": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     }
-    },
-    "parameters": [
-     {
-      "name": "id",
-      "in": "path",
-      "required": true,
-      "schema": {
-       "type": "integer",
-       "minimum": 1
-      }
-     }
-    ],
-    "security": [
-     {
-      "bearer": []
-     }
-    ]
-   }
-  },
-  "/catalog.json": {
-   "get": {
-    "operationId": "getCatalog",
-    "summary": "The catalog",
-    "x-component": "catalog",
-    "x-access": "lan",
-    "responses": {
-     "200": {
-      "description": "OK",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/catalog.schema.json"
-        }
-       }
-      }
-     }
-    }
-   }
-  },
-  "/records": {
-   "post": {
-    "operationId": "addRecord",
-    "summary": "Add a record: MusicBrainz/Discogs link, MusicBrainz id, Discogs release id, or artist + title",
-    "x-component": "catalog",
-    "x-access": "admin",
-    "responses": {
-     "201": {
-      "description": "Created",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/event.schema.json#/$defs/record_ref"
-        }
-       }
-      }
-     },
-     "404": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     },
-     "409": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     },
-     "422": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     },
-     "401": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     }
-    },
-    "requestBody": {
-     "required": true,
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "../schemas/api.schema.json#/$defs/add_record"
-       }
-      }
-     }
-    },
-    "security": [
-     {
-      "bearer": []
-     }
-    ]
-   }
-  },
-  "/import/discogs": {
-   "post": {
-    "operationId": "importDiscogs",
-    "summary": "Import a public Discogs collection",
-    "x-component": "catalog",
-    "x-access": "admin",
-    "responses": {
-     "200": {
-      "description": "OK",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/import_result"
-        }
-       }
-      }
-     },
-     "404": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     },
-     "422": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     },
-     "502": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     },
-     "401": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     }
-    },
-    "requestBody": {
-     "required": true,
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "../schemas/api.schema.json#/$defs/import_discogs"
-       }
-      }
-     }
-    },
-    "security": [
-     {
-      "bearer": []
-     }
-    ]
-   }
-  },
-  "/questions": {
-   "get": {
-    "operationId": "listQuestions",
-    "summary": "Open questions",
-    "x-component": "catalog",
-    "x-access": "lan",
-    "responses": {
-     "200": {
-      "description": "OK",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/questions_page"
-        }
-       }
-      }
-     }
-    }
-   }
-  },
-  "/questions/{id}/answer": {
-   "post": {
-    "operationId": "answerQuestion",
-    "summary": "Answer a question",
-    "x-component": "catalog",
-    "x-access": "admin",
-    "responses": {
-     "200": {
-      "description": "OK",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/event.schema.json#/$defs/question_answered"
-        }
-       }
-      }
-     },
-     "404": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     },
-     "409": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     },
-     "422": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     },
-     "401": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     }
-    },
-    "parameters": [
-     {
-      "name": "id",
-      "in": "path",
-      "required": true,
-      "schema": {
-       "type": "string"
-      }
-     }
-    ],
-    "requestBody": {
-     "required": true,
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "../schemas/api.schema.json#/$defs/answer"
-       }
-      }
-     }
-    },
-    "security": [
-     {
-      "bearer": []
-     }
-    ],
-    "description": "Answer flow: the catalog resolves the answer to a record (adding it from a link or artist + title when it isn't in the catalog yet), emits question.answered (and record.added), then calls the identifier's labelPlay. The identifier emits play.labelled. A guest answer labels nothing and marks the play as a guest's record."
-   }
-  },
-  "/records/{id}/undo": {
-   "post": {
-    "operationId": "undoRecord",
-    "summary": "Reverse an automatic commit",
-    "x-component": "catalog",
-    "x-access": "admin",
-    "responses": {
-     "200": {
-      "description": "OK",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/event.schema.json#/$defs/record_ref"
-        }
-       }
-      }
-     },
-     "404": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     },
-     "409": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     },
-     "401": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     }
-    },
-    "parameters": [
-     {
-      "name": "id",
-      "in": "path",
-      "required": true,
-      "schema": {
-       "type": "string"
-      }
-     }
-    ],
-    "security": [
-     {
-      "bearer": []
-     }
-    ]
-   }
-  },
-  "/recent.rss": {
-   "get": {
-    "operationId": "getRecent",
-    "summary": "Recently identified tracks as RSS 2.0 (contract: needlestack.contracts.rss)",
-    "x-component": "web-api",
-    "x-access": "public",
-    "responses": {
-     "200": {
-      "description": "RSS",
-      "content": {
-       "application/rss+xml": {
-        "schema": {
-         "type": "string"
-        }
-       }
-      }
-     }
-    }
-   }
-  },
-  "/plays.json": {
-   "get": {
-    "operationId": "getPlays",
-    "summary": "Per-record play statistics",
-    "x-component": "catalog",
-    "x-access": "public",
-    "responses": {
-     "200": {
-      "description": "OK",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/plays.schema.json"
-        }
-       }
-      }
-     }
-    }
-   }
-  },
-  "/presence": {
-   "post": {
-    "operationId": "postPresence",
-    "summary": "Listener heartbeat (only when presence is on)",
-    "x-component": "web-api",
-    "x-access": "public",
-    "requestBody": {
-     "required": true,
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "../schemas/api.schema.json#/$defs/presence_beat"
-       }
-      }
-     }
-    },
-    "responses": {
-     "204": {
-      "description": "Accepted (also when rate-limited: heartbeats are fire-and-forget)"
-     },
-     "404": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     },
-     "422": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     }
-    }
-   }
-  },
-  "/health": {
-   "get": {
-    "operationId": "getHealth",
-    "summary": "Liveness + feed position",
-    "x-component": "web-api",
-    "x-access": "lan",
-    "responses": {
-     "200": {
-      "description": "OK",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/health"
-        }
-       }
-      }
-     }
-    }
-   }
-  },
-  "/import/musicbrainz": {
-   "post": {
-    "operationId": "importMusicbrainz",
-    "summary": "Import a public MusicBrainz collection",
-    "x-component": "catalog",
-    "x-access": "admin",
-    "security": [
-     {
-      "bearer": []
-     }
-    ],
-    "requestBody": {
-     "required": true,
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "../schemas/api.schema.json#/$defs/import_musicbrainz"
-       }
-      }
-     }
-    },
-    "responses": {
-     "200": {
-      "description": "OK",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/import_result"
-        }
-       }
-      }
-     },
-     "401": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     },
-     "404": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     },
-     "422": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     },
-     "502": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     }
-    }
-   }
-  },
-  "/records/{id}": {
-   "get": {
-    "operationId": "getRecord",
-    "summary": "One record with its track list",
-    "x-component": "catalog",
-    "x-access": "lan",
-    "responses": {
-     "200": {
-      "description": "OK",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/catalog.schema.json#/$defs/album"
-        }
-       }
-      }
-     },
-     "404": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     }
-    },
-    "parameters": [
-     {
-      "name": "id",
-      "in": "path",
-      "required": true,
-      "schema": {
-       "type": "string"
-      }
-     }
-    ]
-   },
-   "patch": {
-    "operationId": "updateRecord",
-    "summary": "Change shelf, format, speed, guest flag, names, or the pressing you own",
-    "x-component": "catalog",
-    "x-access": "admin",
-    "responses": {
-     "200": {
-      "description": "OK",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/catalog.schema.json#/$defs/album"
-        }
-       }
-      }
-     },
-     "404": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     },
-     "409": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     },
-     "422": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     },
-     "401": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     }
-    },
-    "parameters": [
-     {
-      "name": "id",
-      "in": "path",
-      "required": true,
-      "schema": {
-       "type": "string"
-      }
-     }
-    ],
-    "requestBody": {
-     "required": true,
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "../schemas/api.schema.json#/$defs/update_record"
-       }
-      }
-     }
-    },
-    "security": [
-     {
-      "bearer": []
-     }
-    ]
-   },
-   "delete": {
-    "operationId": "deleteRecord",
-    "summary": "Remove a record from the catalog (its plays are detached, kept, and re-attributable)",
-    "x-component": "catalog",
-    "x-access": "admin",
-    "responses": {
-     "200": {
-      "description": "OK",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/event.schema.json#/$defs/record_ref"
-        }
-       }
-      }
-     },
-     "404": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     },
-     "401": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     }
-    },
-    "parameters": [
-     {
-      "name": "id",
-      "in": "path",
-      "required": true,
-      "schema": {
-       "type": "string"
-      }
-     }
-    ],
-    "security": [
-     {
-      "bearer": []
-     }
-    ]
-   }
-  },
-  "/candidates": {
-   "get": {
-    "operationId": "listCandidates",
-    "summary": "Records a recognizer heard that aren't in the catalog (recognizers only)",
-    "x-component": "catalog",
-    "x-access": "lan",
-    "responses": {
-     "200": {
-      "description": "OK",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/candidates_page"
-        }
-       }
-      }
-     }
-    }
-   }
-  },
-  "/candidates/{id}/confirm": {
-   "post": {
-    "operationId": "confirmCandidate",
-    "summary": "It's ours: add it to the catalog",
-    "x-component": "catalog",
-    "x-access": "admin",
-    "responses": {
-     "200": {
-      "description": "OK",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/event.schema.json#/$defs/record_ref"
-        }
-       }
-      }
-     },
-     "404": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     },
-     "409": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     },
-     "401": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     }
-    },
-    "parameters": [
-     {
-      "name": "id",
-      "in": "path",
-      "required": true,
-      "schema": {
-       "type": "string"
-      }
-     }
-    ],
-    "security": [
-     {
-      "bearer": []
-     }
-    ]
-   }
-  },
-  "/candidates/{id}/reject": {
-   "post": {
-    "operationId": "rejectCandidate",
-    "summary": "Not ours / wrong id",
-    "x-component": "catalog",
-    "x-access": "admin",
-    "responses": {
-     "200": {
-      "description": "OK",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/event.schema.json#/$defs/record_ref"
-        }
-       }
-      }
-     },
-     "404": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     },
-     "401": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     }
-    },
-    "parameters": [
-     {
-      "name": "id",
-      "in": "path",
-      "required": true,
-      "schema": {
-       "type": "string"
-      }
-     }
-    ],
-    "security": [
-     {
-      "bearer": []
-     }
-    ]
-   }
-  },
-  "/covers/{file}": {
-   "get": {
-    "operationId": "getCover",
-    "summary": "Cover art served by the catalog",
-    "x-component": "catalog",
-    "x-access": "public",
-    "parameters": [
-     {
-      "name": "file",
-      "in": "path",
-      "required": true,
-      "schema": {
-       "type": "string",
-       "pattern": "^[A-Za-z0-9._-]+\\.(jpg|png|webp)$"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "description": "image",
-      "content": {
-       "image/jpeg": {
-        "schema": {
-         "type": "string",
-         "format": "binary"
-        }
-       },
-       "image/png": {
-        "schema": {
-         "type": "string",
-         "format": "binary"
-        }
-       },
-       "image/webp": {
-        "schema": {
-         "type": "string",
-         "format": "binary"
-        }
-       }
-      }
-     },
-     "404": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     }
-    }
-   }
-  }
- }
 }

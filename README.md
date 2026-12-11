@@ -6,18 +6,22 @@
 fingerprints of your own earlier plays, on your own network, without a recognition service.
 
 > **Status: pre-alpha — not installable yet.** What exists today: the contracts between components (schemas,
-> OpenAPI, fixtures), the web-api (event log, live state, event feed, recently-played RSS), a synthetic-audio test kit
-> and a conformance checker for running installs. Capture, the identifier, the catalog service, the `needlestack` CLI and
-> the web page are being ported from a working prototype. See [ARCHITECTURE.md](ARCHITECTURE.md) for the design and
+> OpenAPI, fixtures), the web-api (event log, live state, event feed, recently-played RSS), the **catalog** service
+> and the **`needlestack` CLI** for it (records from MusicBrainz, Discogs, Apple Music or Wikipedia, covers,
+> collection imports), a synthetic-audio test kit and a conformance checker for running installs. Capture, the
+> identifier and the web page are being ported from a working prototype. See [ARCHITECTURE.md](ARCHITECTURE.md) for the design and
 > [DECISIONS.md](DECISIONS.md) for what's settled.
 
 ## How it works (the default, local-only setup)
 
 A Raspberry Pi with a USB audio interface sits between the turntable and your amplifier.
 
-1. **Fill your catalog from links.** `needlestack add https://musicbrainz.org/release-group/…` (or a Discogs release
-   page), or import a whole collection: `needlestack import https://musicbrainz.org/collection/…` or a Discogs
-   username. Track lists and cover art come from MusicBrainz unless you prefer other sources.
+1. **Fill your catalog.** You can add records in three ways:
+   - by link: `needlestack add https://musicbrainz.org/release-group/…`, or a Discogs, Apple Music or Wikipedia page;
+   - by name: `needlestack add "Joy Division" "Unknown Pleasures"`;
+   - by importing a collection: `needlestack import musicbrainz <collection>` or `needlestack import discogs <username>`.
+
+   Track lists and cover art come from MusicBrainz unless you prefer other sources.
 2. **Play a side.** It streams to your network and is fingerprinted as it plays. The first time, Needlestack doesn't
    know it: `needlestack questions` lists what's waiting.
 3. **Say what it was, once.** `needlestack label 12 rg:… A`.
@@ -41,15 +45,31 @@ by default.
 | [`src/needlestack/`](src/needlestack/) | `contracts` (validation), `webapi`, `catalog`, `testkit` (synthetic sides, fingerprint contract) |
 | [`tests/`](tests/) | contract, provider and consumer tests; fakes; per-engine fingerprint goldens |
 | [`tools/`](tools/) | `ci.sh`, `conformance.py` (check a running install), fixture and golden generators |
-| [`docs/`](docs/) | [events](docs/events.md) · [APIs](docs/api.md) · [config](docs/config.md) · [testing](docs/testing.md) |
+| [`docs/`](docs/) | [events](docs/events.md) · [APIs](docs/api.md) · [config](docs/config.md) · [catalog sources](docs/catalog-sources.md) · [testing](docs/testing.md) |
 | [`needlestack.example.toml`](needlestack.example.toml) | a two-host install with a few options turned on |
+
+## Try the catalog
+
+```sh
+python3 -m venv .venv && .venv/bin/pip install -e .
+export NEEDLESTACK_ADMIN_TOKEN=$(openssl rand -hex 16)
+printf '[urls]\ncatalog = "http://127.0.0.1:8081"\n[catalog]\ndb = "catalog.sqlite3"\ncovers = "covers"\n' > needlestack.toml
+export NEEDLESTACK_CONFIG=$PWD/needlestack.toml
+.venv/bin/python -m needlestack.catalog.server --listen 127.0.0.1:8081 & sleep 1
+.venv/bin/needlestack add "Fleetwood Mac" "Rumours"
+.venv/bin/needlestack list
+```
+
+- **web-api:** without one running, the catalog keeps its events in an outbox and delivers them when one appears.
+- **Discogs:** links and imports need a free token in `NEEDLESTACK_DISCOGS_TOKEN`
+  (see [catalog sources](docs/catalog-sources.md)).
 
 ## Develop
 
 ```sh
 sh tools/ci.sh                 # venv, install, full test suite (needs Python 3.11+)
 .venv/bin/pytest -k webapi     # a subset
-docker build -t needlestack .  # the web-api image
+docker build -t needlestack .  # the components image (web-api by default; catalog: python -m needlestack.catalog.server)
 ```
 
 Needlestack isn't published to PyPI; run it from a clone or from the images built here.

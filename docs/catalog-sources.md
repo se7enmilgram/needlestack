@@ -7,7 +7,7 @@ turns the source's data into a **draft**: the record as that source sees it. Dra
 | Source | Name | Gives | Needs |
 |---|---|---|---|
 | MusicBrainz + Cover Art Archive | `musicbrainz` | release groups, pressings, track lists with lengths, genres, covers, public collections | nothing (the default) |
-| Discogs | `discogs` | releases and masters, track lists, genres and styles, images, public collections | nothing for links and collections; `NEEDLESTACK_DISCOGS_TOKEN` for search by name |
+| Discogs | `discogs` | releases and masters, track lists, genres and styles, images, public collections | `NEEDLESTACK_DISCOGS_TOKEN`, a free personal access token (discogs.com → Settings → Developers). Discogs refuses anonymous requests. Without a token, Discogs links and imports fail with that instruction and searches by name skip Discogs. |
 | Apple Music (iTunes Search API) | `apple` | albums, track lengths, a genre, artwork (600 px); digital editions only, so a match by name is always `review` | nothing |
 | Wikipedia (MediaWiki API) | `wikipedia` | album articles: track listings by side with lengths, release year, genres, the lead image as cover | nothing; `[catalog] wikipedia_lang` (default `en`) for searches |
 
@@ -18,7 +18,7 @@ Any other name in `lookups` or `artwork` is skipped, with a note.
 You give the catalog a link, an id, or an artist and a title (`addRecord`, or `needlestack add`).
 
 - **Identity** (id, pressing, artist, title, track list) comes from the source that named the record. A link's own
-  source always works, whatever the config says: a Discogs link works with the default config. A name goes to the
+  source is used whatever the config says: a Discogs link works with the default config, given a token. A name goes to the
   sources in `[catalog] lookups`, in order, and the first source that finds it names it.
 - **Details** (year, genres, styles, missing track lengths) come from the first source in `lookups` that has them.
 - **The cover** comes from the first source in `[catalog] artwork` that has one. It is saved in the catalog's

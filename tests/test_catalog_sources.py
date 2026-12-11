@@ -212,7 +212,7 @@ def test_discogs_small_parsers():
 
 
 def test_discogs_release_with_headings(http):
-    d = Discogs(http).draft("discogs-release:1674233")
+    d = Discogs(http, token="t").draft("discogs-release:1674233")
     assert d["artist"] == "Joy Division" and d["title"] == "Unknown Pleasures" and d["year"] == "1984"
     assert [t["n"] for t in d["tracks"]] == [f"A{i}" for i in range(1, 6)] + [f"B{i}" for i in range(1, 6)]
     assert d["tracks"][0] == {"n": "A1", "title": "Disorder", "len": 216.0}
@@ -221,20 +221,30 @@ def test_discogs_release_with_headings(http):
 
 
 def test_discogs_master_resolves_its_main_release(http):
-    assert Discogs(http).draft("discogs-master:215489")["id"] == "discogs:2412609"
+    assert Discogs(http, token="t").draft("discogs-master:215489")["id"] == "discogs:2412609"
 
 
 def test_discogs_double_lp(http):
-    d = Discogs(http).draft("discogs-release:2412609")
+    d = Discogs(http, token="t").draft("discogs-release:2412609")
     assert d["tracks"][-1]["n"] == "D4" and len(d["tracks"]) == 14 and d["artist"] == "Kesha"
 
 
 def test_discogs_collection_pages(http):
-    assert list(Discogs(http).collection("someone")) == ["discogs:1674233", "discogs:2412609", "discogs:90010"]
+    assert list(Discogs(http, token="t").collection("someone")) == ["discogs:1674233", "discogs:2412609", "discogs:90010"]
 
 
-def test_discogs_search_needs_a_token(http, net):
-    assert Discogs(http).search("Elton John", "Goodbye Yellow Brick Road") == [] and net.calls == []
+def test_discogs_without_a_token_says_how_to_get_one_and_sends_nothing(http, net):
+    assert Discogs(http).search("Elton John", "Goodbye Yellow Brick Road") == []
+    with pytest.raises(SourceError, match="NEEDLESTACK_DISCOGS_TOKEN"):
+        Discogs(http).draft("discogs-release:2412609")
+    with pytest.raises(SourceError, match="Generate new token"):
+        list(Discogs(http).collection("someone"))
+    assert net.calls == []
+
+
+def test_a_discogs_link_without_a_token_is_an_error_with_the_fix(net, store, tmp_path, clock):
+    r = resolver(net, store, tmp_path, clock).resolve({"discogs": 1674233})
+    assert r["status"] == "error" and "NEEDLESTACK_DISCOGS_TOKEN" in r["reason"]
 
 
 def test_discogs_token_is_sent_but_never_cached(http, net, store):
@@ -253,7 +263,7 @@ def test_default_posture_is_musicbrainz_only(net, store, tmp_path, clock):
 
 
 def test_link_is_trusted_and_identity_comes_from_its_source(net, store, tmp_path, clock):
-    r = resolver(net, store, tmp_path, clock).resolve({"url": "https://www.discogs.com/release/1674233-x"})
+    r = resolver(net, store, tmp_path, clock, token="t").resolve({"url": "https://www.discogs.com/release/1674233-x"})
     assert r["status"] == "found" and r["draft"]["id"] == "discogs:1674233"
     assert r["cover"] is None                           # artwork = [musicbrainz] and MusicBrainz didn't name it
 
@@ -319,7 +329,7 @@ def test_cover_file_names():
                                     {"discogs": 1674233}, {"url": "https://www.discogs.com/master/215489"}])
 def test_resolved_records_go_into_the_store(net, store, tmp_path, clock, choice):
     vc.validate("api#/$defs/add_record", choice)
-    r = resolver(net, store, tmp_path, clock).resolve(choice)
+    r = resolver(net, store, tmp_path, clock, token="t").resolve(choice)
     assert r["status"] == "found", r
     check_draft(r["draft"])
     rec = store.add(to_record(r, shelf="Rock"))
@@ -417,7 +427,7 @@ def test_wikipedia_link_and_missing_article(net, store, tmp_path, clock):
 
 def test_wikipedia_details_fill_a_discogs_record(net, store, tmp_path, clock):
     """Discogs names the pressing you own; Wikipedia, listed first in lookups, supplies the genres."""
-    r = resolver(net, store, tmp_path, clock, lookups=["wikipedia", "musicbrainz"]).resolve({"discogs": 1674233})
+    r = resolver(net, store, tmp_path, clock, token="t", lookups=["wikipedia", "musicbrainz"]).resolve({"discogs": 1674233})
     assert r["draft"]["id"] == "discogs:1674233" and r["draft"]["genres"] == ["Post-punk", "Gothic rock"]
     assert r["draft"]["styles"] == ["New Wave", "Post-Punk"]
 

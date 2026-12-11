@@ -115,7 +115,7 @@ class Resolver:
                     return {"status": "notfound", "draft": None, "cover": None, "reason": None, "notes": notes}
                 hit, primary_name, ref = hits[0], name, hits[0]["ref"]
             else:
-                raw = choice.get("url") or choice.get("musicbrainz") or f"discogs:{choice['discogs']}"
+                raw = choice.get("ref") or choice.get("url") or choice.get("musicbrainz") or f"discogs:{choice['discogs']}"
                 kind, rid = parse_ref(raw)
                 primary_name = source_of(kind)
                 ref = ref_of(kind, rid)

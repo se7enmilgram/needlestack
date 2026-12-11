@@ -1,0 +1,240 @@
+"""needlestack - the command line. A thin client of the components' HTTP APIs: it holds no state.
+
+    needlestack add https://musicbrainz.org/release-group/...     add a record by link or id
+    needlestack add "Mountain" "Twin Peaks"                         ... or by artist and title
+    needlestack import discogs USERNAME | musicbrainz COLLECTION    import a public collection
+    needlestack list [--shelf S] | show ID | edit ID ... | remove ID
+    needlestack candidates | confirm ID | reject ID
+    needlestack now
+
+Config: --config or NEEDLESTACK_CONFIG (for [urls]); admin token: NEEDLESTACK_ADMIN_TOKEN.
+Exit codes: 0 done, 1 refused / not found, 2 usage or not built yet, 3 service unreachable."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+
+import needlestack.contracts as vc
+
+LATER = {"announce": "identifier", "label": "identifier", "plays": "identifier", "restore": "identifier",
+         "questions": "catalog questions", "answer": "catalog questions", "undo": "auto-commit",
+         "party": "web-api requests", "drop": "web-api requests", "calibrate": "capture"}
+
+
+class Unreachable(Exception):
+    pass
+
+
+def call(base, method, path, body=None, token=None, timeout=900):
+    data = json.dumps(body).encode() if body is not None else None
+    h = {"Accept": "application/json", **({"Content-Type": "application/json"} if data else {}),
+         **({"Authorization": f"Bearer {token}"} if token else {})}
+    req = urllib.request.Request(base.rstrip("/") + path, data=data, method=method, headers=h)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.status, json.loads(r.read() or b"null")
+    except urllib.error.HTTPError as e:
+        raw = e.read()
+        try:
+            return e.code, json.loads(raw)
+        except ValueError:
+            return e.code, {"error": raw.decode(errors="replace")[:200] or e.reason}
+    except (urllib.error.URLError, OSError) as e:
+        raise Unreachable(f"{base}: {getattr(e, 'reason', e)}") from None
+
+
+def fail(out, code, body):
+    out.write(f"error: {body.get('error', code)}\n")
+    for d in body.get("details", []):
+        out.write(f"  {d}\n")
+    return 1
+
+
+def fmt_record(a):
+    lines = [f"{a['artist']} - {a['title']} ({a.get('year') or '?'})  [{a['id']}]",
+             f"  {a['kind']} {a['rpm']} rpm" + (f", shelf {a['shelf']}" if a.get("shelf") else "") +
+             (f" #{a['shelf_pos']:g}" if a.get("shelf_pos") is not None else "") + (", a guest's record" if a.get("visitor") else "") +
+             (f", pressing {a['release']}" if a.get("release") else "") + f", played {a.get('plays', 0)}x"]
+    lines += [f"  {t['n']:>5}  {t['title']}" + (f"  ({int(t['len']) // 60}:{int(t['len']) % 60:02d})" if t.get("len") else "")
+              + ("  *" if t.get("heard") else "") for t in a["tracks"]]
+    return "\n".join(lines)
+
+
+def parser():
+    ap = argparse.ArgumentParser(prog="needlestack", description="Needlestack command line")
+    ap.add_argument("--config", default=os.environ.get("NEEDLESTACK_CONFIG"))
+    ap.add_argument("--catalog", help="catalog URL (default: [urls] catalog)")
+    ap.add_argument("--web-api", dest="web_api", help="web-api URL (default: [urls] web_api)")
+    ap.add_argument("--json", action="store_true", help="print the raw JSON")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("add", help="add a record: a link or id, or ARTIST TITLE")
+    p.add_argument("what", nargs="+")
+    p = sub.add_parser("import", help="import a public collection")
+    p.add_argument("source", choices=["discogs", "musicbrainz"])
+    p.add_argument("who", help="Discogs username, or MusicBrainz collection id / URL")
+    p = sub.add_parser("list", help="the catalog")
+    p.add_argument("--shelf")
+    sub.add_parser("show", help="one record").add_argument("id")
+    p = sub.add_parser("edit", help="change what you know about a record")
+    p.add_argument("id")
+    p.add_argument("--shelf")
+    p.add_argument("--pos", type=float, dest="shelf_pos")
+    p.add_argument("--kind")
+    p.add_argument("--rpm", type=int, choices=[33, 45, 78])
+    p.add_argument("--release", help="the pressing you own: a MusicBrainz release / Discogs release (link or mb:/discogs: id)")
+    p.add_argument("--artist")
+    p.add_argument("--title")
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--visitor", action="store_true", default=None, help="a guest's record")
+    g.add_argument("--ours", action="store_false", dest="visitor", help="not a guest's record")
+    p = sub.add_parser("remove", help="remove a record")
+    p.add_argument("id")
+    sub.add_parser("candidates", help="records heard but not in the catalog")
+    sub.add_parser("confirm", help="a candidate is ours: add it").add_argument("id")
+    sub.add_parser("reject", help="a candidate is not ours").add_argument("id")
+    sub.add_parser("now", help="what's playing")
+    for name in LATER:
+        sub.add_parser(name, help=f"(not built yet: {LATER[name]})").add_argument("args", nargs="*")
+    return ap
+
+
+def release_ref(s):
+    """--release accepts a link too: https://musicbrainz.org/release/<id> -> mb:<id>."""
+    from needlestack.catalog.sources import parse_ref
+    kind, rid = parse_ref(s)
+    if kind == "mb-release":
+        return f"mb:{rid}"
+    if kind == "discogs-release":
+        return f"discogs:{rid}"
+    raise ValueError("--release needs a MusicBrainz release or a Discogs release")
+
+
+def main(argv=None, out=None):
+    out = out or sys.stdout
+    a = parser().parse_args(argv)
+    if a.cmd in LATER:
+        out.write(f"needlestack {a.cmd}: not built yet ({LATER[a.cmd]})\n")
+        return 2
+    cfg = vc.load_config(a.config)
+    cat = a.catalog or cfg["urls"]["catalog"]
+    web = a.web_api or cfg["urls"]["web_api"]
+    tok = os.environ.get("NEEDLESTACK_ADMIN_TOKEN") or None
+    show = (lambda body: out.write(json.dumps(body, indent=1, ensure_ascii=False) + "\n")) if a.json else None
+    try:
+        return run(a, cat, web, tok, out, show)
+    except Unreachable as e:
+        out.write(f"error: can't reach {e}\n")
+        return 3
+    except ValueError as e:
+        out.write(f"error: {e}\n")
+        return 2
+
+
+def run(a, cat, web, tok, out, show):
+    if a.cmd == "add":
+        if len(a.what) == 1:
+            w = a.what[0]
+            body = {"url": w} if w.startswith("https://") else {"musicbrainz": w.removeprefix("rg:")} if len(w.removeprefix("rg:")) == 36 \
+                else {"discogs": int(w.removeprefix("discogs:"))} if w.removeprefix("discogs:").isdigit() else None
+            if body is None:
+                raise ValueError("give a MusicBrainz/Discogs/Apple Music/Wikipedia link, a MusicBrainz id, a Discogs release id, or ARTIST TITLE")
+        elif len(a.what) == 2:
+            body = {"artist": a.what[0], "title": a.what[1]}
+        else:
+            raise ValueError('by name it is two arguments: needlestack add "ARTIST" "TITLE"')
+        if not vc.is_valid("api#/$defs/add_record", body):
+            raise ValueError(f"not a link the catalog understands: {a.what[0]}")
+        code, b = call(cat, "POST", "/records", body, tok)
+        if code != 201:
+            return fail(out, code, b)
+        out.write(json.dumps(b) + "\n" if show else f"added {b['artist']} - {b['title']}  [{b['record_id']}]\n")
+        return 0
+    if a.cmd == "import":
+        body = {"username": a.who} if a.source == "discogs" else {"collection": a.who}
+        out.write(f"importing (lookups are rate-limited; a large collection takes a while) ...\n")
+        code, b = call(cat, "POST", f"/import/{a.source}", body, tok, timeout=6 * 3600)
+        if code != 200:
+            return fail(out, code, b)
+        if show:
+            return show(b) and 0
+        out.write(f"added {b['added']}, already had {b['skipped']}, couldn't resolve {len(b['unresolved'])}\n")
+        for u in b["unresolved"]:
+            out.write(f"  {u}\n")
+        return 0
+    if a.cmd == "list":
+        code, b = call(cat, "GET", "/catalog.json")
+        if code != 200:
+            return fail(out, code, b)
+        albums = [x for x in b["albums"] if a.shelf is None or (x.get("shelf") or "") == a.shelf]
+        if show:
+            show(albums)
+            return 0
+        for x in albums:
+            out.write(f"{x['artist']} - {x['title']} ({x.get('year') or '?'})  {x['kind']}  {x.get('shelf') or ''}  [{x['id']}]\n")
+        out.write(f"{len(albums)} record(s)\n")
+        return 0
+    if a.cmd == "show":
+        code, b = call(cat, "GET", f"/records/{a.id}")
+        if code != 200:
+            return fail(out, code, b)
+        out.write((json.dumps(b, indent=1, ensure_ascii=False) if show else fmt_record(b)) + "\n")
+        return 0
+    if a.cmd == "edit":
+        body = {k: getattr(a, k) for k in ("shelf", "shelf_pos", "kind", "rpm", "artist", "title", "visitor") if getattr(a, k) is not None}
+        if a.release:
+            body["release"] = release_ref(a.release)
+        if not body:
+            raise ValueError("nothing to change (see needlestack edit --help)")
+        code, b = call(cat, "PATCH", f"/records/{a.id}", body, tok)
+        if code != 200:
+            return fail(out, code, b)
+        out.write((json.dumps(b, indent=1, ensure_ascii=False) if show else fmt_record(b)) + "\n")
+        return 0
+    if a.cmd == "remove":
+        code, b = call(cat, "DELETE", f"/records/{a.id}", None, tok)
+        if code != 200:
+            return fail(out, code, b)
+        out.write(f"removed {b['artist']} - {b['title']}  [{b['record_id']}]\n")
+        return 0
+    if a.cmd == "candidates":
+        code, b = call(cat, "GET", "/candidates")
+        if code != 200:
+            return fail(out, code, b)
+        if show:
+            show(b)
+            return 0
+        for c in b["candidates"]:
+            out.write(f"{c['artist']} - {c['title']}  [{c['id']}]\n" + "".join(f"    {e}\n" for e in c["evidence"]))
+        out.write(f"{len(b['candidates'])} candidate(s)\n")
+        return 0
+    if a.cmd in ("confirm", "reject"):
+        code, b = call(cat, "POST", f"/candidates/{a.id}/{a.cmd}", None, tok)
+        if code != 200:
+            return fail(out, code, b)
+        out.write(f"{'added' if a.cmd == 'confirm' else 'rejected'} {b['artist']} - {b['title']}  [{b['record_id']}]\n")
+        return 0
+    if a.cmd == "now":
+        code, b = call(web, "GET", "/now")
+        if code != 200:
+            return fail(out, code, b)
+        if show:
+            show(b)
+            return 0
+        t = b.get("playing")
+        if not b.get("live"):
+            out.write("not live\n")
+        elif not t:
+            out.write("live, track not identified yet\n")
+        else:
+            out.write(f"{t.get('artist') or '?'} - {t.get('title') or '?'}" + (f"  ({t['album']}" + (f", {t['n']}" if t.get("n") else "") + ")" if t.get("album") else "")
+                      + (f"  {b['listeners']} listening" if b.get("listeners") else "") + "\n")
+        return 0
+    raise ValueError(f"unknown command {a.cmd}")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

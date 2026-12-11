@@ -4,178 +4,968 @@
   "title": "Event (v1)",
   "description": "Envelope for every event on the web-api feed. 'data' is validated per 'type'. Enums marked x-open-enum may gain values in a minor version; consumers validate in tolerant mode.",
   "type": "object",
-  "required": ["v", "seq", "ts", "type", "source", "data"],
+  "required": [
+    "v",
+    "seq",
+    "ts",
+    "type",
+    "source",
+    "data"
+  ],
   "additionalProperties": false,
   "properties": {
-    "v": {"const": 1},
-    "seq": {"type": "integer", "minimum": 1, "description": "Assigned by web-api on accept; strictly increasing, never reused."},
-    "ts": {"type": "string", "format": "date-time"},
-    "type": {"x-open-enum": true, "enum": [
-      "stream.changed",
-      "play.started", "track.started", "track.identified", "play.ended",
-      "play.labelled", "play.rejected", "play.restored",
-      "question.asked", "question.answered",
-      "record.added", "record.committed", "record.undone", "record.detached", "catalog.updated",
-      "listeners.changed",
-      "party.changed", "request.added", "request.voted", "request.closed"
-    ]},
-    "source": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$",
-               "description": "Component or overlay name: identifier, catalog, web-api, cli, or an overlay such as ha."},
-    "data": {"type": "object"}
+    "v": {
+      "const": 1
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Assigned by web-api on accept; strictly increasing, never reused."
+    },
+    "ts": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "type": {
+      "x-open-enum": true,
+      "enum": [
+        "stream.changed",
+        "play.started",
+        "track.started",
+        "track.identified",
+        "play.ended",
+        "play.labelled",
+        "play.rejected",
+        "play.restored",
+        "question.asked",
+        "question.answered",
+        "record.added",
+        "record.committed",
+        "record.undone",
+        "record.detached",
+        "record.removed",
+        "catalog.updated",
+        "listeners.changed",
+        "party.changed",
+        "request.added",
+        "request.voted",
+        "request.closed"
+      ]
+    },
+    "source": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,31}$",
+      "description": "Component or overlay name: identifier, catalog, web-api, cli, or an overlay such as ha."
+    },
+    "data": {
+      "type": "object"
+    }
   },
   "allOf": [
-    {"if": {"properties": {"type": {"const": "stream.changed"}}},    "then": {"properties": {"data": {"$ref": "#/$defs/stream_changed"}}}},
-    {"if": {"properties": {"type": {"const": "play.started"}}},      "then": {"properties": {"data": {"$ref": "#/$defs/play_started"}}}},
-    {"if": {"properties": {"type": {"const": "track.started"}}},     "then": {"properties": {"data": {"$ref": "#/$defs/track_started"}}}},
-    {"if": {"properties": {"type": {"const": "track.identified"}}},  "then": {"properties": {"data": {"$ref": "#/$defs/track_identified"}}}},
-    {"if": {"properties": {"type": {"const": "play.ended"}}},        "then": {"properties": {"data": {"$ref": "#/$defs/play_ended"}}}},
-    {"if": {"properties": {"type": {"const": "play.labelled"}}},     "then": {"properties": {"data": {"$ref": "#/$defs/play_labelled"}}}},
-    {"if": {"properties": {"type": {"const": "play.rejected"}}},     "then": {"properties": {"data": {"$ref": "#/$defs/play_rejected"}}}},
-    {"if": {"properties": {"type": {"const": "play.restored"}}},     "then": {"properties": {"data": {"$ref": "#/$defs/play_ref"}}}},
-    {"if": {"properties": {"type": {"const": "question.asked"}}},    "then": {"properties": {"data": {"$ref": "#/$defs/question_asked"}}}},
-    {"if": {"properties": {"type": {"const": "question.answered"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/question_answered"}}}},
-    {"if": {"properties": {"type": {"const": "record.added"}}},      "then": {"properties": {"data": {"$ref": "#/$defs/record_ref"}}}},
-    {"if": {"properties": {"type": {"const": "record.committed"}}},  "then": {"properties": {"data": {"$ref": "#/$defs/record_committed"}}}},
-    {"if": {"properties": {"type": {"const": "record.undone"}}},     "then": {"properties": {"data": {"$ref": "#/$defs/record_ref"}}}},
-    {"if": {"properties": {"type": {"const": "record.detached"}}},   "then": {"properties": {"data": {"$ref": "#/$defs/record_detached"}}}},
-    {"if": {"properties": {"type": {"const": "catalog.updated"}}},   "then": {"properties": {"data": {"$ref": "#/$defs/catalog_updated"}}}},
-    {"if": {"properties": {"type": {"const": "listeners.changed"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/listeners_changed"}}}},
-    {"if": {"properties": {"type": {"const": "party.changed"}}},     "then": {"properties": {"data": {"$ref": "#/$defs/party_changed"}}}},
-    {"if": {"properties": {"type": {"const": "request.added"}}},     "then": {"properties": {"data": {"$ref": "#/$defs/request"}}}},
-    {"if": {"properties": {"type": {"const": "request.voted"}}},     "then": {"properties": {"data": {"$ref": "#/$defs/request_voted"}}}},
-    {"if": {"properties": {"type": {"const": "request.closed"}}},    "then": {"properties": {"data": {"$ref": "#/$defs/request_closed"}}}}
-  ],
-  "$defs": {
-    "play_id": {"type": "integer", "minimum": 1},
-    "record_id": {"type": "string", "pattern": "^[a-z][a-z0-9]*:.+$",
-                  "description": "Catalog-owned, '<scheme>:<id>' e.g. rg:<musicbrainz release-group>, single:<hash>, discogs:<id>, local:<n>, unresolved:<n>."},
-    "side": {"type": "string", "pattern": "^([A-Z]{1,2}|\\?[0-9]{1,2})$", "description": "Side letter(s), or '?N' (Nth physical side) for letterless records."},
-    "evidence": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1},
-                 "description": "Human-readable reasons, e.g. '41 matching prints at +0.2% speed', 'shazam: title + album agree'."},
-    "track": {
-      "type": "object", "required": ["title"], "additionalProperties": false,
-      "properties": {
-        "title": {"type": "string", "minLength": 1},
-        "artist": {"type": "string"},
-        "album": {"type": "string"},
-        "image": {"type": "string", "description": "Cover URL or site-relative path."},
-        "record_id": {"$ref": "#/$defs/record_id"},
-        "side": {"$ref": "#/$defs/side"},
-        "n": {"type": "string", "description": "Catalog track position as printed, e.g. A3, 7, ONE 2."}
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "stream.changed"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "$ref": "#/$defs/stream_changed"
+          }
+        }
       }
     },
-    "play_ref": {"type": "object", "required": ["play_id"], "additionalProperties": false,
-                 "properties": {"play_id": {"$ref": "#/$defs/play_id"}}},
-    "stream_changed": {"type": "object", "required": ["live"], "additionalProperties": false,
-                       "properties": {"live": {"type": "boolean", "description": "Music is reaching the stream (not just the encoder running)."}}},
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "play.started"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "$ref": "#/$defs/play_started"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "track.started"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "$ref": "#/$defs/track_started"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "track.identified"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "$ref": "#/$defs/track_identified"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "play.ended"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "$ref": "#/$defs/play_ended"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "play.labelled"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "$ref": "#/$defs/play_labelled"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "play.rejected"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "$ref": "#/$defs/play_rejected"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "play.restored"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "$ref": "#/$defs/play_ref"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "question.asked"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "$ref": "#/$defs/question_asked"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "question.answered"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "$ref": "#/$defs/question_answered"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "record.added"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "$ref": "#/$defs/record_ref"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "record.committed"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "$ref": "#/$defs/record_committed"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "record.undone"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "$ref": "#/$defs/record_ref"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "record.detached"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "$ref": "#/$defs/record_detached"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "catalog.updated"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "$ref": "#/$defs/catalog_updated"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "listeners.changed"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "$ref": "#/$defs/listeners_changed"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "party.changed"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "$ref": "#/$defs/party_changed"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "request.added"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "$ref": "#/$defs/request"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "request.voted"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "$ref": "#/$defs/request_voted"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "request.closed"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "$ref": "#/$defs/request_closed"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "record.removed"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "$ref": "#/$defs/record_ref"
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "play_id": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "record_id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*:.+$",
+      "description": "Catalog-owned, '<scheme>:<id>' e.g. rg:<musicbrainz release-group>, single:<hash>, discogs:<id>, local:<n>, unresolved:<n>."
+    },
+    "side": {
+      "type": "string",
+      "pattern": "^([A-Z]{1,2}|\\?[0-9]{1,2})$",
+      "description": "Side letter(s), or '?N' (Nth physical side) for letterless records."
+    },
+    "evidence": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Human-readable reasons, e.g. '41 matching prints at +0.2% speed', 'shazam: title + album agree'."
+    },
+    "track": {
+      "type": "object",
+      "required": [
+        "title"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "artist": {
+          "type": "string"
+        },
+        "album": {
+          "type": "string"
+        },
+        "image": {
+          "type": "string",
+          "description": "Cover URL or site-relative path."
+        },
+        "record_id": {
+          "$ref": "#/$defs/record_id"
+        },
+        "side": {
+          "$ref": "#/$defs/side"
+        },
+        "n": {
+          "type": "string",
+          "description": "Catalog track position as printed, e.g. A3, 7, ONE 2."
+        }
+      }
+    },
+    "play_ref": {
+      "type": "object",
+      "required": [
+        "play_id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "play_id": {
+          "$ref": "#/$defs/play_id"
+        }
+      }
+    },
+    "stream_changed": {
+      "type": "object",
+      "required": [
+        "live"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "live": {
+          "type": "boolean",
+          "description": "Music is reaching the stream (not just the encoder running)."
+        }
+      }
+    },
     "play_started": {
-      "type": "object", "required": ["play_id"], "additionalProperties": false,
-      "properties": {"play_id": {"$ref": "#/$defs/play_id"},
-                     "announced": {"$ref": "#/$defs/record_ref", "description": "Present if someone said what they put on."}}
+      "type": "object",
+      "required": [
+        "play_id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "play_id": {
+          "$ref": "#/$defs/play_id"
+        },
+        "announced": {
+          "$ref": "#/$defs/record_ref",
+          "description": "Present if someone said what they put on."
+        }
+      }
     },
     "track_started": {
-      "type": "object", "required": ["play_id", "index", "offset_s"], "additionalProperties": false,
-      "properties": {"play_id": {"$ref": "#/$defs/play_id"},
-                     "index": {"type": "integer", "minimum": 0, "description": "0-based track number within the play."},
-                     "offset_s": {"type": "number", "minimum": 0}}
+      "type": "object",
+      "required": [
+        "play_id",
+        "index",
+        "offset_s"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "play_id": {
+          "$ref": "#/$defs/play_id"
+        },
+        "index": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "0-based track number within the play."
+        },
+        "offset_s": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
     },
     "track_identified": {
-      "type": "object", "required": ["play_id", "index", "track", "method", "evidence"], "additionalProperties": false,
-      "properties": {"play_id": {"$ref": "#/$defs/play_id"},
-                     "index": {"type": "integer", "minimum": 0},
-                     "track": {"$ref": "#/$defs/track"},
-                     "method": {"x-open-enum": true, "enum": ["local", "announced", "manual", "recognizer"]},
-                     "recognizer": {"type": "string", "description": "Plugin name when method=recognizer, e.g. shazam."},
-                     "evidence": {"$ref": "#/$defs/evidence"}}
+      "type": "object",
+      "required": [
+        "play_id",
+        "index",
+        "track",
+        "method",
+        "evidence"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "play_id": {
+          "$ref": "#/$defs/play_id"
+        },
+        "index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "track": {
+          "$ref": "#/$defs/track"
+        },
+        "method": {
+          "x-open-enum": true,
+          "enum": [
+            "local",
+            "announced",
+            "manual",
+            "recognizer"
+          ]
+        },
+        "recognizer": {
+          "type": "string",
+          "description": "Plugin name when method=recognizer, e.g. shazam."
+        },
+        "evidence": {
+          "$ref": "#/$defs/evidence"
+        }
+      }
     },
     "play_ended": {
-      "type": "object", "required": ["play_id", "duration_s", "quality"], "additionalProperties": false,
-      "properties": {"play_id": {"$ref": "#/$defs/play_id"},
-                     "duration_s": {"type": "number", "minimum": 0},
-                     "quality": {"enum": ["clean", "partial", "suspect"]},
-                     "status": {"x-open-enum": true, "enum": ["labelled", "provisional", "pending", "rejected"]}}
+      "type": "object",
+      "required": [
+        "play_id",
+        "duration_s",
+        "quality"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "play_id": {
+          "$ref": "#/$defs/play_id"
+        },
+        "duration_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "quality": {
+          "enum": [
+            "clean",
+            "partial",
+            "suspect"
+          ]
+        },
+        "status": {
+          "x-open-enum": true,
+          "enum": [
+            "labelled",
+            "provisional",
+            "pending",
+            "rejected"
+          ]
+        }
+      }
     },
     "play_labelled": {
-      "type": "object", "required": ["play_id", "record_id", "side"], "additionalProperties": false,
-      "properties": {"play_id": {"$ref": "#/$defs/play_id"},
-                     "record_id": {"$ref": "#/$defs/record_id"},
-                     "side": {"$ref": "#/$defs/side"},
-                     "how": {"x-open-enum": true, "enum": ["local", "announced", "manual", "attributed", "recognizer"]}}
+      "type": "object",
+      "required": [
+        "play_id",
+        "record_id",
+        "side"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "play_id": {
+          "$ref": "#/$defs/play_id"
+        },
+        "record_id": {
+          "$ref": "#/$defs/record_id"
+        },
+        "side": {
+          "$ref": "#/$defs/side"
+        },
+        "how": {
+          "x-open-enum": true,
+          "enum": [
+            "local",
+            "announced",
+            "manual",
+            "attributed",
+            "recognizer"
+          ]
+        }
+      }
     },
     "play_rejected": {
-      "type": "object", "required": ["play_id", "reason"], "additionalProperties": false,
-      "properties": {"play_id": {"$ref": "#/$defs/play_id"},
-                     "reason": {"type": "string", "minLength": 1},
-                     "retained_until": {"type": "string", "format": "date-time"}}
+      "type": "object",
+      "required": [
+        "play_id",
+        "reason"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "play_id": {
+          "$ref": "#/$defs/play_id"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        },
+        "retained_until": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
     },
     "question_asked": {
-      "type": "object", "required": ["question_id", "kind", "prompt"], "additionalProperties": false,
-      "properties": {"question_id": {"type": "string", "minLength": 1},
-                     "kind": {"x-open-enum": true, "enum": ["what_record", "confirm_record", "which_release"]},
-                     "prompt": {"type": "string", "minLength": 1},
-                     "play_id": {"$ref": "#/$defs/play_id"},
-                     "candidates": {"type": "array", "items": {"$ref": "#/$defs/record_ref"}}}
+      "type": "object",
+      "required": [
+        "question_id",
+        "kind",
+        "prompt"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "question_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "x-open-enum": true,
+          "enum": [
+            "what_record",
+            "confirm_record",
+            "which_release"
+          ]
+        },
+        "prompt": {
+          "type": "string",
+          "minLength": 1
+        },
+        "play_id": {
+          "$ref": "#/$defs/play_id"
+        },
+        "candidates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/record_ref"
+          }
+        }
+      }
     },
     "question_answered": {
-      "type": "object", "required": ["question_id", "answer"], "additionalProperties": false,
-      "properties": {"question_id": {"type": "string", "minLength": 1},
-                     "answer": {"enum": ["record", "guest", "skip", "undo"]},
-                     "record": {"$ref": "#/$defs/record_ref"}},
-      "if": {"properties": {"answer": {"const": "record"}}}, "then": {"required": ["record"]}
+      "type": "object",
+      "required": [
+        "question_id",
+        "answer"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "question_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "answer": {
+          "enum": [
+            "record",
+            "guest",
+            "skip",
+            "undo"
+          ]
+        },
+        "record": {
+          "$ref": "#/$defs/record_ref"
+        }
+      },
+      "if": {
+        "properties": {
+          "answer": {
+            "const": "record"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "record"
+        ]
+      }
     },
     "record_ref": {
-      "type": "object", "required": ["record_id"], "additionalProperties": false,
-      "properties": {"record_id": {"$ref": "#/$defs/record_id"},
-                     "artist": {"type": "string"}, "title": {"type": "string"},
-                     "side": {"$ref": "#/$defs/side"}}
+      "type": "object",
+      "required": [
+        "record_id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "record_id": {
+          "$ref": "#/$defs/record_id"
+        },
+        "artist": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "side": {
+          "$ref": "#/$defs/side"
+        }
+      }
     },
     "record_committed": {
-      "type": "object", "required": ["record_id", "rule", "evidence"], "additionalProperties": false,
-      "properties": {"record_id": {"$ref": "#/$defs/record_id"},
-                     "artist": {"type": "string"}, "title": {"type": "string"},
-                     "rule": {"x-open-enum": true, "enum": ["whole_side", "handful", "lookup"]},
-                     "evidence": {"$ref": "#/$defs/evidence"}}
+      "type": "object",
+      "required": [
+        "record_id",
+        "rule",
+        "evidence"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "record_id": {
+          "$ref": "#/$defs/record_id"
+        },
+        "artist": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "rule": {
+          "x-open-enum": true,
+          "enum": [
+            "whole_side",
+            "handful",
+            "lookup"
+          ]
+        },
+        "evidence": {
+          "$ref": "#/$defs/evidence"
+        }
+      }
     },
     "record_detached": {
-      "type": "object", "required": ["record_id", "plays", "reason"], "additionalProperties": false,
-      "properties": {"record_id": {"$ref": "#/$defs/record_id"},
-                     "plays": {"type": "integer", "minimum": 0, "description": "Plays returned to unattributed."},
-                     "reason": {"type": "string", "minLength": 1}}
+      "type": "object",
+      "required": [
+        "record_id",
+        "plays",
+        "reason"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "record_id": {
+          "$ref": "#/$defs/record_id"
+        },
+        "plays": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Plays returned to unattributed."
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
     },
     "catalog_updated": {
-      "type": "object", "required": ["count", "etag"], "additionalProperties": false,
-      "properties": {"count": {"type": "integer", "minimum": 0},
-                     "etag": {"type": "string", "minLength": 1, "description": "Opaque; changes whenever catalog.json changes."}}
+      "type": "object",
+      "required": [
+        "count",
+        "etag"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Opaque; changes whenever catalog.json changes."
+        }
+      }
     },
-    "place": {"type": "object", "required": ["place", "n"], "additionalProperties": false,
-              "properties": {"place": {"type": "string", "minLength": 1, "description": "Coarse (city/region), never an address or IP."},
-                             "n": {"type": "integer", "minimum": 1}}},
+    "place": {
+      "type": "object",
+      "required": [
+        "place",
+        "n"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "place": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Coarse (city/region), never an address or IP."
+        },
+        "n": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
     "listeners_changed": {
-      "type": "object", "required": ["count"], "additionalProperties": false,
-      "properties": {"count": {"type": "integer", "minimum": 0},
-                     "where": {"type": "array", "items": {"$ref": "#/$defs/place"}}}
+      "type": "object",
+      "required": [
+        "count"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "where": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/place"
+          }
+        }
+      }
     },
     "party_changed": {
-      "type": "object", "required": ["active", "mode"], "additionalProperties": false,
-      "properties": {"active": {"type": "boolean"},
-                     "mode": {"enum": ["auto", "open", "closed"]},
-                     "party_id": {"type": ["integer", "null"]},
-                     "manual": {"type": "boolean"},
-                     "ends": {"type": ["integer", "null"], "description": "Epoch seconds; null while held open by hand."}}
+      "type": "object",
+      "required": [
+        "active",
+        "mode"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "active": {
+          "type": "boolean"
+        },
+        "mode": {
+          "enum": [
+            "auto",
+            "open",
+            "closed"
+          ]
+        },
+        "party_id": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "manual": {
+          "type": "boolean"
+        },
+        "ends": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Epoch seconds; null while held open by hand."
+        }
+      }
     },
     "request": {
-      "type": "object", "required": ["id", "artist", "title", "at", "votes"], "additionalProperties": false,
-      "properties": {"id": {"type": "string", "minLength": 1},
-                     "artist": {"type": "string"}, "title": {"type": "string", "minLength": 1},
-                     "record_id": {"$ref": "#/$defs/record_id"},
-                     "cover": {"type": ["string", "null"]},
-                     "at": {"type": "number", "description": "Epoch seconds."},
-                     "votes": {"type": "integer", "minimum": 1}}
+      "type": "object",
+      "required": [
+        "id",
+        "artist",
+        "title",
+        "at",
+        "votes"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "artist": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "record_id": {
+          "$ref": "#/$defs/record_id"
+        },
+        "cover": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "at": {
+          "type": "number",
+          "description": "Epoch seconds."
+        },
+        "votes": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
     },
-    "request_voted": {"type": "object", "required": ["id", "votes"], "additionalProperties": false,
-                      "properties": {"id": {"type": "string", "minLength": 1}, "votes": {"type": "integer", "minimum": 1}}},
-    "request_closed": {"type": "object", "required": ["id", "reason"], "additionalProperties": false,
-                       "properties": {"id": {"type": "string", "minLength": 1},
-                                      "reason": {"x-open-enum": true, "enum": ["played", "dropped", "expired", "party_ended"]}}}
+    "request_voted": {
+      "type": "object",
+      "required": [
+        "id",
+        "votes"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "votes": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "request_closed": {
+      "type": "object",
+      "required": [
+        "id",
+        "reason"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reason": {
+          "x-open-enum": true,
+          "enum": [
+            "played",
+            "dropped",
+            "expired",
+            "party_ended"
+          ]
+        }
+      }
+    }
   }
 }

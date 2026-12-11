@@ -1,5 +1,7 @@
-"""Discogs: releases, masters and public collections. A token (NEEDLESTACK_DISCOGS_TOKEN) is optional for releases,
-masters and collections; Discogs requires one for search. Records from Discogs are keyed discogs:<release id>."""
+"""Discogs: releases, masters, search and public collections. Discogs refuses anonymous API requests (checked
+2026-12-11: HTTP 401 "You must authenticate"), so every call needs a personal access token in NEEDLESTACK_DISCOGS_TOKEN
+(free: discogs.com -> Settings -> Developers -> Generate new token). Without one this source answers with that
+instruction and makes no request. Records from Discogs are keyed discogs:<release id>."""
 from __future__ import annotations
 
 import re
@@ -10,6 +12,8 @@ from needlestack.catalog.positions import positions
 from . import SourceError
 
 API = "https://api.discogs.com"
+NEEDS_TOKEN = ("discogs: needs a personal access token in NEEDLESTACK_DISCOGS_TOKEN "
+               "(discogs.com -> Settings -> Developers -> Generate new token)")
 
 
 def artist_name(artists):
@@ -56,15 +60,15 @@ class Discogs:
         self.http, self.token = http, token or None
 
     def _get(self, path, **params):
+        if not self.token:
+            raise SourceError(NEEDS_TOKEN)
         url = f"{API}/{path}" + ("?" + urllib.parse.urlencode(params) if params else "")
-        hdrs = {"Accept": "application/vnd.discogs.v2.discogs+json"}
-        if self.token:
-            hdrs["Authorization"] = f"Discogs token={self.token}"
+        hdrs = {"Accept": "application/vnd.discogs.v2.discogs+json", "Authorization": f"Discogs token={self.token}"}
         return self.http.json(url, headers=hdrs, cache_key=url)           # the token is never part of the key
 
     def search(self, artist, title):
         if not self.token:
-            return []                                                      # Discogs search needs a token
+            return []                                     # by name: quietly skip, the next source in lookups answers
         res = self._get("database/search", type="master", artist=artist, release_title=title, per_page=10) or {}
         return [{"source": self.name, "ref": f"discogs-master:{r['id']}", "artist": r.get("title", "").split(" - ")[0],
                  "title": r.get("title", "").split(" - ", 1)[-1], "year": str(r["year"]) if r.get("year") else None,

@@ -86,4 +86,28 @@ by age (`web_api.retention_days`, default 14); seq is never reused. Implementati
 ## cli
 
 `needlestack now | announce | label | plays | restore | questions | answer | add | import | show | edit | remove | candidates | confirm | reject | undo | party | drop | calibrate`
-- each is one operation above; Home Assistant and the LAN page call the same operations.
+- Each is one operation above. Home Assistant and the LAN page call the same operations.
+- **Built:**
+  - `add`: link, id, or `ARTIST TITLE`;
+  - `import discogs USER` and `import musicbrainz COLLECTION`;
+  - `list [--shelf]`, `show ID`, `edit ID --shelf/--pos/--kind/--rpm/--release/--artist/--title/--visitor/--ours`,
+    `remove ID`;
+  - `candidates`, `confirm ID`, `reject ID`, `now`.
+- **Not built yet:** the rest exit 2 and say so.
+- `--json` prints the raw response.
+- **Exit codes:** 0 done, 1 refused or not found, 2 usage error or not built yet, 3 service unreachable.
+- **Adding by name:** a name that needs a closer look (a loose title, no vinyl release, a late compilation) is refused
+  with 409, and the response says which link to add instead.
+
+### catalog service
+
+`python -m needlestack.catalog.server [--config needlestack.toml] [--listen 0.0.0.0:8081]`
+
+- **Routing:** operations are routed straight from `openapi.json`. A route test fails if one is missing.
+- **Requests:** request bodies are validated against the contract before an operation runs. Admin operations need
+  `NEEDLESTACK_ADMIN_TOKEN`.
+- **Not built yet:** `listQuestions`, `answerQuestion` and `undoRecord` answer 501.
+- **`catalog.json`:** served with an `ETag`; `If-None-Match` gives 304.
+- **Covers:** served from `[catalog] covers` with a one-day cache.
+- **Events:** `record.added`, `record.removed` and `catalog.updated` are written to an outbox in the catalog's
+  database and posted to web-api in order. An event stays queued until web-api accepts it.
