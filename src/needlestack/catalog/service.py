@@ -13,6 +13,7 @@ from pathlib import Path
 
 import needlestack.contracts as vc
 
+from . import commit as rules
 from . import feed as feedmod
 from .build import build_catalog
 from .plays import plays_from_events
@@ -23,7 +24,7 @@ from .text import main_artist, same, title_tier
 
 COVER = re.compile(r"^[0-9a-f]{12}\.(jpg|png|webp)$")
 CTYPE = {"jpg": "image/jpeg", "png": "image/png", "webp": "image/webp"}
-NOT_BUILT = {"undoRecord"}                                          # auto-commit undo: step 6
+NOT_BUILT = set()
 
 
 class Retry(Exception):
@@ -61,11 +62,10 @@ class CatalogService:
     def plays_changed(self):
         """Play stats are part of catalog.json: announce the new etag when they moved it."""
         with self._lock:
-            old = self._doc["etag"] if self._doc else None
             self._doc = None
             doc = self.catalog()
-            if doc["etag"] != old:
-                self.emit("catalog.updated", {"count": doc["count"], "etag": doc["etag"]})
+            if doc["etag"] != self.store.kv_get("announced_etag"):
+                self._announce(doc)
 
     # ---------- the feed ----------
     def on_event(self, ev):
@@ -81,8 +81,12 @@ class CatalogService:
                 q = self.store.question_add("what_record", feedmod.prompt_for(started, ntr, d["duration_s"],
                                                                                 self.cfg["site"]["timezone"]), d["play_id"])
                 self.emit("question.asked", self.question_doc(q))
+        if t == "track.identified" and d.get("method") == "recognizer":
+            self.consider(d["play_id"])
         if t == "play.labelled":
             for q in self.store.questions("open", d["play_id"]):       # the identifier named it after all
+                if q["kind"] != "what_record":
+                    continue
                 try:
                     r = self.store.get(d["record_id"])
                     rec = {**self.ref(r), "side": d["side"]}
@@ -93,10 +97,78 @@ class CatalogService:
                     self.emit("question.answered", {"question_id": q["id"], "answer": "record", "record": rec})
         return t in feedmod.PLAY_STATS
 
-    @staticmethod
-    def question_doc(q):
-        return {"question_id": q["id"], "kind": q["kind"], "prompt": q["prompt"],
-                **({"play_id": q["play_id"]} if q["play_id"] is not None else {})}
+    def question_doc(self, q):
+        doc = {"question_id": q["id"], "kind": q["kind"], "prompt": q["prompt"],
+               **({"play_id": q["play_id"]} if q["play_id"] is not None else {})}
+        if q.get("record_id"):
+            try:
+                doc["candidates"] = [self.ref(self.store.get(q["record_id"]))]
+            except NotFound:
+                pass
+        return doc
+
+    # ---------- automatic commits (opt-in) ----------
+    def consider(self, play_id):
+        """A recognizer named a song: does this play name a record that isn't in the catalog?"""
+        heard = self.store.recognized(play_id)
+        owned = {r["id"] for r in self.store.list()}
+        if not heard or all(rid in owned for *_, rid in heard):
+            return                                                    # every song already named a record you own
+        titles = [h[0] for h in heard]
+        artists = [main_artist(h[1]) for h in heard if h[1]]
+        artist = max(set(artists), key=artists.count) if artists else ""
+        if not artist or rules.owned_fit(self.store.list(), artist, titles):
+            return                                                    # one of yours: the identifier attributes it
+        albums = [re.sub(r"\s*[\(\[][^\)\]]*[\)\]]", "", h[2] or "").strip() for h in heard]
+        named = [a for a in albums if a]
+        if not named:
+            return
+        album = max(set(named), key=named.count)
+        res = self.resolver.resolve({"artist": artist, "title": album}, heard=titles)
+        if res["status"] not in ("found", "review"):
+            return
+        d = res["draft"]
+        try:
+            existing = self.store.get(d["id"])
+        except NotFound:
+            existing = None
+        if existing and existing["status"] in ("confirmed", "rejected"):
+            return                                                    # owned already, or undone before: leave it
+        c = self.cfg["catalog"]
+        rule, evidence = rules.decide(c["commit_rule"], d, titles, albums, c["handful"])
+        if rule and res["status"] == "found":
+            if existing:
+                self.store.update(d["id"], tracks=d["tracks"])
+                r = self.store.set_status(d["id"], "confirmed")
+            else:
+                r = self._add_resolved(res)
+            self.store.mark_committed(r["id"], rule, play_id)
+            q = self.store.question_add("confirm_record", f"Added {r['artist']} - {r['title']} automatically "
+                                        f"({evidence[0]}). Right?", play_id, r["id"])
+            self._changed(("record.committed", {**self.ref(r), "rule": rule, "evidence": evidence}),
+                          ("question.asked", self.question_doc(q)))
+        elif existing:
+            self.store.set_candidate(d["id"], evidence, titles)
+        else:
+            self.store.add({**to_record(res), "evidence": evidence, "heard": titles,
+                            "first_heard": self.store.feed_play(play_id)[0]["ts"]}, status="candidate")
+
+    def undoRecord(self, id, **_):
+        try:
+            r = self.store.get(id)
+        except NotFound:
+            return err(404, f"no record {id}")
+        if not r.get("committed_rule") or r["status"] != "confirmed":
+            return err(409, f"{id} wasn't committed automatically" if not r.get("committed_rule") else f"{id} is already {r['status']}")
+        self.store.set_status(id, "rejected")                         # never committed again
+        out = {"record_id": id, "artist": r["artist"], "title": r["title"]}
+        evs = [("record.undone", out)]
+        for q in self.store.questions("open"):
+            if q.get("record_id") == id:
+                self.store.question_set(q["id"], "answered", {"answer": "undo"})
+                evs.append(("question.answered", {"question_id": q["id"], "answer": "undo"}))
+        self._changed(*evs)
+        return 200, out
 
     def _changed(self, *events):
         """Record events, then catalog.updated with the new etag; all through the outbox."""
@@ -105,7 +177,11 @@ class CatalogService:
             doc = self.catalog()
             for typ, data in events:
                 self.emit(typ, data)
-            self.emit("catalog.updated", {"count": doc["count"], "etag": doc["etag"]})
+            self._announce(doc)
+
+    def _announce(self, doc):
+        self.emit("catalog.updated", {"count": doc["count"], "etag": doc["etag"]})
+        self.store.kv_set("announced_etag", doc["etag"])
 
     # ---------- outbox ----------
     def emit(self, typ, data):
@@ -316,6 +392,8 @@ class CatalogService:
         if q["status"] != "open":
             return err(409, f"{id} is already {q['status']}")
         a = body["answer"]
+        if q["kind"] == "confirm_record":
+            return self._confirm_answer(q, body)
         if a == "undo":
             return err(409, "undo answers questions about automatic commits; this one asks what was playing")
         if a in ("guest", "skip"):
@@ -341,6 +419,35 @@ class CatalogService:
         if q["play_id"] is not None:
             self.store.label_put(q["play_id"], {"record_id": r["id"], "side": side})
         return 200, out
+
+    def _confirm_answer(self, q, body):
+        """Answers to "Added X automatically. Right?": yes (record = it), undo, guest (a guest's record), skip."""
+        a, rid = body["answer"], q["record_id"]
+        if a == "undo":
+            code, b = self.undoRecord(rid)                            # also answers this question
+            return (200, {"question_id": q["id"], "answer": "undo"}) if code == 200 else (code, b)
+        if a in ("guest", "skip"):
+            self.store.question_set(q["id"], "answered", {"answer": a})
+            out = {"question_id": q["id"], "answer": a}
+            if a == "guest":                                          # it's real, it's just not yours
+                self.store.update(rid, visitor=True)
+                self._changed(("question.answered", out))
+            else:
+                self.emit("question.answered", out)
+            return 200, out
+        ch = body["record"]
+        r = self.store.get(rid)
+        if ch.get("record_id", rid) == rid and ("artist" not in ch or (same(ch["artist"], r["artist"]) and same(ch["title"], r["title"]))):
+            rec = {**self.ref(r), **({"side": ch["side"]} if ch.get("side") else {})}
+            self.store.question_set(q["id"], "answered", rec)
+            out = {"question_id": q["id"], "answer": "record", "record": rec}
+            self.emit("question.answered", out)
+            return 200, out
+        # it was something else: undo the commit, then answer as "what was this?"
+        self.store.question_set(q["id"], "closed")
+        self.undoRecord(rid)
+        q2 = self.store.question_add("what_record", q["prompt"], q["play_id"])
+        return self.answerQuestion(q2["id"], body)
 
     def _record_for_answer(self, artist, title, q, side):
         """The zero-setup path: an owned record by that name, else one added by name, else (offline / unknown) a

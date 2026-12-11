@@ -108,7 +108,6 @@ by age (`web_api.retention_days`, default 14); seq is never reused. Implementati
 - **Routing:** operations are routed straight from `openapi.json`. A route test fails if one is missing.
 - **Requests:** request bodies are validated against the contract before an operation runs. Admin operations need
   `NEEDLESTACK_ADMIN_TOKEN`.
-- **Not built yet:** `undoRecord` answers 501 until automatic commits exist.
 - **Following web-api:** the catalog reads web-api's feed every few seconds (`GET /events?since=`).
   - It resumes from a cursor kept in its database.
   - Play events are kept in the catalog's database, so `plays.json` (and the play fields of `catalog.json`) outlive
@@ -120,6 +119,16 @@ by age (`web_api.retention_days`, default 14); seq is never reused. Implementati
   unknown it adds a `local:` record whose tracks come from the play's gaps.
 - **Labelling:** the label call to the identifier (`labelPlay`) is queued and retried while the identifier is down.
   A refusal is logged and dropped.
+- **Automatic commits** (opt-in via `[catalog] commit_rule`, which needs a recognizer):
+  - When a recognizer names songs that no record you own fits, the catalog looks the album up.
+  - `handful` commits on 3+ songs in tracklist order whose album name agrees; `whole_side` only on every track of a
+    side; `never` (the default) only makes a **candidate**.
+  - A commit emits `record.committed` with its evidence, plus a `confirm_record` question: "Added X automatically
+    (…). Right?".
+  - The answers are: yes, `undo`, `guest` (a real record, just not yours), `skip`, or another record. Another record
+    undoes the commit and labels the play with that one.
+  - `undoRecord` (CLI `undo`) works on automatic commits only. An undone record is never committed or suggested
+    again.
 - **`catalog.json`:** served with an `ETag`; `If-None-Match` gives 304.
 - **Covers:** served from `[catalog] covers` with a one-day cache.
 - **Events:** `record.added`, `record.removed` and `catalog.updated` are written to an outbox in the catalog's

@@ -72,6 +72,12 @@ MIGRATIONS = [
     CREATE TABLE label_outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, play_id INTEGER NOT NULL, body TEXT NOT NULL,
                                created TEXT NOT NULL);
     """,
+    # 4: automatic commits (which rule, from which play) and the record a confirm_record question is about
+    """
+    ALTER TABLE records ADD COLUMN committed_rule TEXT;
+    ALTER TABLE records ADD COLUMN committed_play INTEGER;
+    ALTER TABLE questions ADD COLUMN record_id TEXT;
+    """,
 ]
 
 FIELDS = ("kind", "rpm", "artist", "title", "year", "release", "cover", "shelf", "shelf_pos", "genre", "genres",
@@ -263,11 +269,11 @@ class CatalogStore:
         return [json.loads(r["body"]) for r in self.db.execute("SELECT body FROM feed WHERE play_id = ? ORDER BY seq", (play_id,))]
 
     # ---------- questions ----------
-    def question_add(self, kind, prompt, play_id=None):
+    def question_add(self, kind, prompt, play_id=None, record_id=None):
         n = self.db.execute("SELECT COUNT(*) FROM questions").fetchone()[0] + 1
         qid, now = f"q-{n}", _iso(self.clock())
-        self.db.execute("INSERT INTO questions(id, kind, play_id, prompt, status, created, updated) VALUES (?,?,?,?,'open',?,?)",
-                        (qid, kind, play_id, prompt, now, now))
+        self.db.execute("INSERT INTO questions(id, kind, play_id, prompt, status, created, updated, record_id) "
+                        "VALUES (?,?,?,?,'open',?,?,?)", (qid, kind, play_id, prompt, now, now, record_id))
         return self.question(qid)
 
     def question(self, qid):
@@ -285,6 +291,23 @@ class CatalogStore:
     def question_set(self, qid, status, answer=None):
         self.db.execute("UPDATE questions SET status = ?, answer = ?, updated = ? WHERE id = ?",
                         (status, json.dumps(answer) if answer is not None else None, _iso(self.clock()), qid))
+
+    def mark_committed(self, rid, rule, play_id):
+        self.db.execute("UPDATE records SET committed_rule = ?, committed_play = ? WHERE id = ?", (rule, play_id, rid))
+
+    def set_candidate(self, rid, evidence, heard):
+        self.db.execute("UPDATE records SET evidence = ?, heard = ?, updated = ? WHERE id = ?",
+                        (json.dumps(evidence), json.dumps(heard), _iso(self.clock()), rid))
+
+    def recognized(self, play_id):
+        """What a recognizer heard during a play, in track order: [(title, artist, album, record_id)]."""
+        out = {}
+        for ev in self.feed_play(play_id):
+            d = ev["data"]
+            if ev["type"] == "track.identified" and d.get("method") == "recognizer":
+                t = d["track"]
+                out[d["index"]] = (t["title"], t.get("artist", ""), t.get("album"), t.get("record_id"))
+        return [out[i] for i in sorted(out)]
 
     def next_local_id(self):
         ns = [int(r["id"].split(":", 1)[1]) for r in self.db.execute("SELECT id FROM records WHERE id LIKE 'local:%'")

@@ -92,8 +92,8 @@ def test_every_catalog_operation_is_routed():
     assert all(hasattr(CatalogService, o) for o in set(OPS) - NOT_BUILT)
 
 
-def test_not_built_operations_answer_501(rig):
-    assert rig.call("POST", "/records/rg:x/undo")[0] == 501
+def test_every_operation_is_built():
+    assert NOT_BUILT == set()
 
 
 def test_questions_over_http(rig):
