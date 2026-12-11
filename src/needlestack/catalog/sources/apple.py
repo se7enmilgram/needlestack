@@ -19,7 +19,7 @@ SINGLE = re.compile(r"\s+-\s+(single|ep)$", re.I)
 
 
 def clean(title):
-    """'X (40th Anniversary) [2020 Digital Master]' -> 'X'; 'Triumph - Single' -> 'Triumph'; 'Tearz (feat. RZA)' ->
+    """'Unknown Pleasures (2019 Digital Master)' -> 'Unknown Pleasures'; 'Triumph - Single' -> 'Triumph'; 'Tearz (feat. RZA)' ->
     'Tearz'. Keeps '(36 Chambers)', '(Live)', '(Radio Edit)' and other parts of the real title."""
     t = FEAT.sub("", SINGLE.sub("", title or ""))
     while True:

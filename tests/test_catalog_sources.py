@@ -335,7 +335,7 @@ WU = "apple:1746566237"
 
 @pytest.mark.parametrize("raw,want", [
     ("Enter the Wu-Tang (36 Chambers)", "Enter the Wu-Tang (36 Chambers)"),
-    ("Closer (40th Anniversary) [2020 Digital Master]", "Closer"),
+    ("Unknown Pleasures (2019 Digital Master)", "Unknown Pleasures"),
     ("Triumph - Single", "Triumph"),
     ("Tearz (feat. RZA & Ghostface Killah)", "Tearz"),
     ("Can It Be All So Simple (Radio Edit)", "Can It Be All So Simple (Radio Edit)"),
