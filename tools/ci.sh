@@ -3,4 +3,4 @@
 set -eu
 python3 -m venv .venv
 .venv/bin/pip install -q -e '.[test]'
-.venv/bin/pytest -q
+.venv/bin/pytest -rfEs
