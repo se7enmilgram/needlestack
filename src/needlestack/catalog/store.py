@@ -5,8 +5,10 @@ Every write is checked against the catalog contract before it commits: a record 
 invalid (bad kind, duplicate track position, ...) is refused with a ContractError and nothing changes."""
 from __future__ import annotations
 
+import functools
 import json
 import sqlite3
+import threading
 import time
 from datetime import datetime, timezone
 
@@ -102,6 +104,7 @@ def _iso(t):
 class CatalogStore:
     def __init__(self, path=":memory:", clock=time.time):
         self.clock = clock
+        self._lock = threading.RLock()                  # one connection, shared by the HTTP threads and the feed follower
         self.db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA foreign_keys = ON")
@@ -356,3 +359,18 @@ def album_doc(r, play=None):
     if r.get("genres") is not None:
         out["genres"] = r["genres"]
     return out
+
+
+def _serialised(fn):
+    @functools.wraps(fn)
+    def locked(self, *a, **kw):
+        with self._lock:
+            return fn(self, *a, **kw)
+    return locked
+
+
+# Every store operation holds the store's lock (re-entrant: operations call each other), so a read never sees
+# another thread's half-finished transaction and two transactions never overlap on the one connection.
+for _name, _fn in list(vars(CatalogStore).items()):
+    if callable(_fn) and not _name.startswith("__"):
+        setattr(CatalogStore, _name, _serialised(_fn))
