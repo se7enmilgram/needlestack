@@ -22,7 +22,6 @@ import urllib.request
 import needlestack.contracts as vc
 
 LATER = {"announce": "identifier", "label": "identifier", "plays": "identifier", "restore": "identifier",
-         "undo": "auto-commit",
          "party": "web-api requests", "drop": "web-api requests", "calibrate": "capture"}
 
 
@@ -97,6 +96,7 @@ def parser():
     sub.add_parser("candidates", help="records heard but not in the catalog")
     sub.add_parser("confirm", help="a candidate is ours: add it").add_argument("id")
     sub.add_parser("reject", help="a candidate is not ours").add_argument("id")
+    sub.add_parser("undo", help="reverse an automatic commit").add_argument("id")
     sub.add_parser("questions", help="plays waiting for a name")
     p = sub.add_parser("answer", help='say what a play was: a link or id, "ARTIST" "TITLE", guest, or skip')
     p.add_argument("question")
@@ -268,6 +268,12 @@ def run(a, cat, web, tok, out, show):
         for c in b["candidates"]:
             out.write(f"{c['artist']} - {c['title']}  [{c['id']}]\n" + "".join(f"    {e}\n" for e in c["evidence"]))
         out.write(f"{len(b['candidates'])} candidate(s)\n")
+        return 0
+    if a.cmd == "undo":
+        code, b = call(cat, "POST", f"/records/{a.id}/undo", None, tok)
+        if code != 200:
+            return fail(out, code, b)
+        out.write(f"undone {b['artist']} - {b['title']}  [{b['record_id']}]\n")
         return 0
     if a.cmd in ("confirm", "reject"):
         code, b = call(cat, "POST", f"/candidates/{a.id}/{a.cmd}", None, tok)

@@ -17,6 +17,23 @@ def norm(n):
     return n.upper() if isinstance(n, str) and _LOWER_SIDE.fullmatch(n) else n
 
 
+def requalify(tracks):
+    """A track list whose plain numbers restart (1..8, 1..9: discs numbered separately, as older catalogs stored them)
+    -> disc-qualified (1-1..1-8, 2-1..2-9). Lists that are already unique, or that restart in any other way, come back
+    unchanged (the catalog contract then says what's wrong)."""
+    ns = [t["n"] for t in tracks]
+    if len(set(ns)) == len(ns) or not all(n.isdigit() for n in ns):
+        return tracks
+    disc, prev, out = 1, 0, []
+    for t in tracks:
+        k = int(t["n"])
+        if k <= prev:
+            disc += 1
+        prev = k
+        out.append({**t, "n": f"{disc}-{k}"})
+    return out if len({t["n"] for t in out}) == len(out) else tracks
+
+
 def positions(media):
     """media: [{"tracks": [{"number": "A1" | "3" | None, "position": 3, "title": ..., "length_s": ...}]}, ...]
     (in disc order) -> [{"n", "title", "len"}] with unique positions."""

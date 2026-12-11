@@ -196,3 +196,21 @@ def test_undo_over_http(tmp_path):
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_cli_undo(tmp_path, monkeypatch):
+    import io, threading
+    from needlestack import cli
+    from needlestack.catalog.server import serve
+    rig = Rig(tmp_path)
+    rig.play(7, SIDE_A[:3])
+    srv = serve(rig.svc, "127.0.0.1:0", "tok")
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    monkeypatch.setenv("NEEDLESTACK_ADMIN_TOKEN", "tok")
+    try:
+        out = io.StringIO()
+        assert cli.main(["--catalog", f"http://127.0.0.1:{srv.server_address[1]}", "undo", RUMOURS], out=out) == 0
+        assert out.getvalue().startswith("undone Fleetwood Mac - Rumours")
+    finally:
+        srv.shutdown()
+        srv.server_close()
