@@ -2,7 +2,7 @@
 
 Common components (Home Assistant, Tailscale Funnel, Fastly, Loki, MQTT...) are fine by name;
 local details are not. Private words live OUTSIDE the repo, one per line, in
-~/.config/vinyl-core/private-words (or $VINYL_PRIVATE_WORDS) - the test skips that part if absent."""
+~/.config/needlestack/private-words (or $NEEDLESTACK_PRIVATE_WORDS) - the test skips that part if absent."""
 import os
 import re
 from pathlib import Path
@@ -38,7 +38,7 @@ def test_no_private_addresses():
 
 
 def test_no_private_words():
-    f = Path(os.environ.get("VINYL_PRIVATE_WORDS", Path.home() / ".config" / "vinyl-core" / "private-words"))
+    f = Path(os.environ.get("NEEDLESTACK_PRIVATE_WORDS", Path.home() / ".config" / "needlestack" / "private-words"))
     if not f.exists():
         pytest.skip(f"no {f}")
     words = [w.strip() for w in f.read_text().splitlines() if w.strip() and not w.startswith("#")]

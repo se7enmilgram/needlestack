@@ -11,9 +11,9 @@ sides. Run: `sh tools/ci.sh` (or `.venv/bin/pytest`).
 | `contracts/schemas/` | JSON Schema 2020-12: `event`, `now`, `catalog`, `config`, `api` (bodies) |
 | `contracts/api/openapi.json` | every operation: component, access (lan/public/admin), bodies, errors |
 | `contracts/examples/<kind>/` + `invalid/` | fixtures; `api/<operationId>/request*.json`, `response*.json` |
-| `src/vinyl_contracts` | validate (strict/tolerant), `receive_event`, `load_config`, `operations`, `fold_now` |
-| `src/vinyl_testkit` | synthetic sides, fingerprinter interface + property contract, scaffold scenarios |
-| `src/vinyl_webapi` | components as they get built (event log so far) |
+| `src/needlestack.contracts` | validate (strict/tolerant), `receive_event`, `load_config`, `operations`, `fold_now` |
+| `src/needlestack.testkit` | synthetic sides, fingerprinter interface + property contract, scaffold scenarios |
+| `src/needlestack.webapi` | components as they get built (event log so far) |
 | `tests/contract/` | the contracts and every implementation of them |
 | `tests/fakes/` | in-memory implementations, run through the same contract tests as the real ones |
 | `tests/golden/` | "this synthetic audio produced these prints", per fingerprint engine |
@@ -25,7 +25,7 @@ Producers validate **strict** (closed objects and enums). Consumers validate **t
 
 ## Synthetic data, no recordings
 
-Tests use **synthetic** sides from `vinyl_testkit.synth`, never recordings (copyright, size, privacy). They are tuned to
+Tests use **synthetic** sides from `needlestack.testkit.synth`, never recordings (copyright, size, privacy). They are tuned to
 the levels a real turntable produces (table in `synth.py`: music level, gaps, quiet intros, surface noise and clicks,
 run-out groove, speed error, skids) and `test_synth.py` checks that they stay that way. Each synthetic side comes
 with ground truth (where songs, gaps, run-out, and skids are), so replay tests can assert exact expected events.
@@ -33,7 +33,7 @@ with ground truth (where songs, gaps, run-out, and skids are), so replay tests c
 ## Fingerprints: properties, not mechanisms
 
 Nothing outside the identifier knows what a fingerprint is. The identifier talks to an engine through
-`vinyl_testkit.fingerprint.Fingerprinter` (`prints(pcm) -> [(t, hash)]`), and every engine adapter must pass the
+`needlestack.testkit.fingerprint.Fingerprinter` (`prints(pcm) -> [(t, hash)]`), and every engine adapter must pass the
 **property contract** on synthetic audio: deterministic, repeatable across plays, discriminative between songs, quiet
 on noise, correctly timed - with thresholds the adapter declares. `tests/golden/prints-<engine>.json` records what
 each synthetic spec produced ("this audio produced this fingerprint"), compared by Jaccard ≥ 0.97 to absorb float
@@ -52,7 +52,7 @@ identifier is ported. Regenerate goldens only on purpose: `tools/regen_golden.py
 
 ## Scaffold data
 
-`vinyl_testkit.scenario.evening()` is a whole evening as events (plays, an unknown record answered by name, an
+`needlestack.testkit.scenario.evening()` is a whole evening as events (plays, an unknown record answered by name, an
 auto-commit and its undo, a party with requests, listeners). The feed and `fold_now` tests replay it; components use it
 as their first consumer input.
 
@@ -64,4 +64,4 @@ except the runner label (a test enforces it); the install's `[stack] ci` says wh
 ## Hygiene
 
 `tests/test_hygiene.py`: no private IP addresses in tracked files, and none of the words listed (outside the repo) in
-`~/.config/vinyl-core/private-words`. Common component names (Home Assistant, Funnel, Fastly, Loki) are fine.
+`~/.config/needlestack/private-words`. Common component names (Home Assistant, Funnel, Fastly, Loki) are fine.

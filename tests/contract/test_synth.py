@@ -1,9 +1,9 @@
-"""Synthetic sides are comparable to real ones (levels table in vinyl_testkit/synth.py)."""
+"""Synthetic sides are comparable to real ones (levels table in needlestack.testkit/synth.py)."""
 import numpy as np
 import pytest
 
-from vinyl_testkit import synth
-from vinyl_testkit.synth import Gap, LeadIn, RunOut, Side, Skid, Song, levels, rms_db
+from needlestack.testkit import synth
+from needlestack.testkit.synth import Gap, LeadIn, RunOut, Side, Skid, Song, levels, rms_db
 
 SR = synth.SR
 

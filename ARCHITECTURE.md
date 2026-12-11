@@ -1,6 +1,6 @@
-# vinyl-core — architecture (draft v0)
+# Needlestack — architecture (draft v0)
 
-> Status: **design draft; contracts + test kit + web-api event log built, components not yet.** Working name. Decisions so far: [DECISIONS.md](DECISIONS.md).
+> Status: **design draft; contracts + test kit + web-api event log built, components not yet.** Decisions so far: [DECISIONS.md](DECISIONS.md).
 
 Play a record → it is **streamed** on your network, **identified** track by track, **logged**, matched to your
 **catalog**, and shown on a **web page** (now playing, player, the collection). Everything else is an optional output.
@@ -34,7 +34,7 @@ Audience: someone with a Raspberry Pi, a USB audio interface and a turntable, wh
 | **web-api** | anywhere (near the stream for the relay) | live state, event log, requests/presence state | core |
 | **catalog** | anywhere | `catalog.db`, `catalog.json` | core |
 | **site** | GitHub Pages or web-api (LAN mode) | static assets only | core |
-| **cli** (`vinyl`) | anywhere | nothing — a thin client of the admin APIs | core |
+| **cli** (`needlestack`) | anywhere | nothing — a thin client of the admin APIs | core |
 | outputs/* | anywhere | their own state, if any | optional |
 | exposure/* | wherever web-api is | — | optional |
 
@@ -75,8 +75,8 @@ quiet intros must not end a side; run-out-groove / hum must not start one; a pla
 
 ## The default path (nothing configured)
 
-Empty `vinyl.toml`, one host. Play a side → it's fingerprinted and waits as a question. Answer with just
-*artist + title* (`vinyl label 12 "Mountain" "Twin Peaks"`, or the LAN page). The catalog adds the record by name
+Empty `needlestack.toml`, one host. Play a side → it's fingerprinted and waits as a question. Answer with just
+*artist + title* (`needlestack label 12 "Mountain" "Twin Peaks"`, or the LAN page). The catalog adds the record by name
 (MusicBrainz if online, else a `local:` record from the play's gaps), the identifier labels the play, and every later
 play of that side is named locally. The catalog/identifier split costs the user nothing here; it's what lets a
 site later add Discogs import, recognizers or a second host without touching code.
@@ -107,9 +107,9 @@ docker compose --profile server up -d                # web-api, catalog (or both
 docker compose --profile shazam --profile hls ...    # optional recognizers / outputs
 ```
 
-One `vinyl.toml` ([docs/config.md](docs/config.md)), a section per component; secrets in an env file. Image registry
+One `needlestack.toml` ([docs/config.md](docs/config.md)), a section per component; secrets in an env file. Image registry
 and CI forge (GitHub or Forgejo) are stack-level settings (`[stack]`), not requirements.
-`vinyl calibrate` measures the turntable's levels (music vs. silence vs. surface noise) on first setup.
+`needlestack calibrate` measures the turntable's levels (music vs. silence vs. surface noise) on first setup.
 
 ## Not in core (overlay examples)
 

@@ -1,12 +1,12 @@
-"""In-memory stand-in for web-api's event log (same interface as vinyl_webapi.eventlog.EventLog).
+"""In-memory stand-in for web-api's event log (same interface as needlestack.webapi.eventlog.EventLog).
 
 The feed contract tests run against both, so this fake cannot drift from the real thing."""
 from __future__ import annotations
 
 import time
 
-from vinyl_contracts import validate
-from vinyl_webapi.eventlog import epoch_of, iso
+from needlestack.contracts import validate
+from needlestack.webapi.eventlog import epoch_of, iso
 
 
 class FakeFeed:

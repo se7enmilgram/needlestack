@@ -1,9 +1,9 @@
-"""vinyl.toml: an empty file is a working install; every documented key exists."""
+"""needlestack.toml: an empty file is a working install; every documented key exists."""
 from pathlib import Path
 
 import pytest
 
-import vinyl_contracts as vc
+import needlestack.contracts as vc
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -19,7 +19,7 @@ def test_empty_config_is_the_zero_setup_default():
 
 
 def test_example_toml_loads():
-    c = vc.load_config(ROOT / "vinyl.example.toml")
+    c = vc.load_config(ROOT / "needlestack.example.toml")
     assert c["identifier"]["recognizers"] == ["shazam"] and c["catalog"]["handful"] == 3
 
 

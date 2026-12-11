@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://vinyl-core.local/schemas/now.schema.json",
+  "$id": "https://needlestack.local/schemas/now.schema.json",
   "title": "GET /now (web-api)",
   "description": "Live state for the page. Equal to fold_now(event feed) - see tests/contract/test_now_fold.py. Shape follows the existing now.json plus v/seq.",
   "type": "object",

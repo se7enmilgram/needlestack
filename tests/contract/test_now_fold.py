@@ -1,8 +1,8 @@
 """GET /now is a pure function of the event feed (fold_now). web-api must agree with it."""
 import pytest
 
-import vinyl_contracts as vc
-from vinyl_testkit import scenario
+import needlestack.contracts as vc
+from needlestack.testkit import scenario
 
 E = vc.examples("event")
 

@@ -1,13 +1,13 @@
 {
  "openapi": "3.1.0",
  "info": {
-  "title": "vinyl-core component APIs",
+  "title": "needlestack component APIs",
   "version": "1.0.0-draft",
   "license": {
    "name": "AGPL-3.0-or-later",
    "identifier": "AGPL-3.0-or-later"
   },
-  "description": "One document for all components; x-component says which serves a path, x-access is lan (open on the LAN, never exposed), public (may be exposed, see config exposure.public_operations) or admin (bearer token, never exposed). Paths are relative to that component's URL from [urls] in vinyl.toml."
+  "description": "One document for all components; x-component says which serves a path, x-access is lan (open on the LAN, never exposed), public (may be exposed, see config exposure.public_operations) or admin (bearer token, never exposed). Paths are relative to that component's URL from [urls] in needlestack.toml."
  },
  "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
  "components": {

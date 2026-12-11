@@ -10,7 +10,7 @@ import threading
 import time
 from datetime import datetime, timezone
 
-from vinyl_contracts import validate
+from needlestack.contracts import validate
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS events (

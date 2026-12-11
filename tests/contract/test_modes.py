@@ -3,7 +3,7 @@ import copy
 
 import pytest
 
-import vinyl_contracts as vc
+import needlestack.contracts as vc
 
 E = vc.examples("event")
 

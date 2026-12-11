@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 from jsonschema import Draft202012Validator
 
-import vinyl_contracts as vc
+import needlestack.contracts as vc
 
 ROOT = Path(__file__).resolve().parents[2]
 VALID = [(k, n) for k in vc.kinds() for n in vc.examples(k)]

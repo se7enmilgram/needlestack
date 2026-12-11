@@ -7,7 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 from contract.test_fingerprint_contract import ENGINES, SPECS  # noqa: E402
-from vinyl_testkit import synth  # noqa: E402
+from needlestack.testkit import synth  # noqa: E402
 
 (ROOT / "tests" / "golden").mkdir(exist_ok=True)
 for eng in ENGINES:

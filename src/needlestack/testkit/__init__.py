@@ -1,4 +1,4 @@
-"""vinyl_testkit - synthetic data for tests. No recordings, no real fingerprints.
+"""needlestack.testkit - synthetic data for tests. No recordings, no real fingerprints.
 
 * ``synth``        - render synthetic record sides (songs, gaps, surface noise, quiet intros,
                      run-out groove, skids, speed error) with ground truth.

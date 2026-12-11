@@ -1,4 +1,4 @@
-"""vinyl_contracts - the shared, testable contracts between vinyl-core components.
+"""needlestack.contracts - the shared, testable contracts between needlestack components.
 
 Components depend on this package and on nothing of each other's code.
 
@@ -21,12 +21,12 @@ from pathlib import Path
 from jsonschema import Draft202012Validator, FormatChecker
 from referencing import Registry, Resource
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).resolve().parents[3]
 CONTRACTS = REPO / "contracts"
 SCHEMAS = CONTRACTS / "schemas"
 EXAMPLES = CONTRACTS / "examples"
 OPENAPI = CONTRACTS / "api" / "openapi.json"
-BASE = "https://vinyl-core.local/schemas/"
+BASE = "https://needlestack.local/schemas/"
 MODES = ("strict", "tolerant")
 
 
@@ -160,7 +160,7 @@ def _merge(base, over):
 
 
 def load_config(obj_or_path=None):
-    """vinyl.toml (path, or an already-parsed dict, or None) -> full config with every default filled."""
+    """needlestack.toml (path, or an already-parsed dict, or None) -> full config with every default filled."""
     if obj_or_path is None:
         raw = {}
     elif isinstance(obj_or_path, dict):

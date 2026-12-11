@@ -13,7 +13,7 @@ Contract: [`contracts/schemas/event.schema.json`](../contracts/schemas/event.sch
   after retention purges. Consumers resume with `GET /events?since=<seq>`; if `since < oldest_seq - 1` they missed
   events and refetch `GET /now`.
 - `source` is a component (`identifier`, `catalog`, `web-api`, `cli`) or an overlay name (e.g. `ha`).
-- Producers send **strict** events (closed objects). Consumers read **tolerantly** (`vinyl_contracts.receive_event`):
+- Producers send **strict** events (closed objects). Consumers read **tolerantly** (`needlestack.contracts.receive_event`):
   unknown fields ignored, unknown types skipped, `x-open-enum` values accepted.
 - Compatibility: a new optional field, a new type, or a new value in an `x-open-enum` is a minor change.
   Removing/renaming/retyping anything, or adding a required field, bumps `v`.

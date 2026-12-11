@@ -1,10 +1,10 @@
 """The event-feed contract (docs/api.md#feed), run against every implementation of it."""
 import pytest
 
-import vinyl_contracts as vc
+import needlestack.contracts as vc
 from fakes.feed import FakeFeed
-from vinyl_testkit import scenario
-from vinyl_webapi.eventlog import EventLog, epoch_of
+from needlestack.testkit import scenario
+from needlestack.webapi.eventlog import EventLog, epoch_of
 
 DAY = 86400
 T0 = epoch_of("2026-12-10T19:00:00Z")

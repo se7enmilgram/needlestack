@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://vinyl-core.local/schemas/config.schema.json",
-  "title": "vinyl.toml",
-  "description": "One file, a section per component. Every key has a default: an empty file is a working single-host install (local identification, manual labels, LAN page, no exposure, no outputs). Secrets come from VINYL_* env vars, never this file.",
+  "$id": "https://needlestack.local/schemas/config.schema.json",
+  "title": "needlestack.toml",
+  "description": "One file, a section per component. Every key has a default: an empty file is a working single-host install (local identification, manual labels, LAN page, no exposure, no outputs). Secrets come from NEEDLESTACK_* env vars, never this file.",
   "type": "object",
   "additionalProperties": false,
   "default": {},
@@ -66,7 +66,7 @@
     "stack": {"type": "object", "additionalProperties": false, "default": {},
       "description": "Where this install's images and CI live. A stack-level choice, not code.",
       "properties": {
-        "registry": {"type": "string", "default": "ghcr.io/vinyl-core", "description": "Image prefix; any OCI registry (GHCR, Forgejo, Docker Hub, local)."},
+        "registry": {"type": "string", "default": "ghcr.io/needlestack", "description": "Image prefix; any OCI registry (GHCR, Forgejo, Docker Hub, local)."},
         "tag":      {"type": "string", "default": "latest"},
         "ci":       {"enum": ["github", "forgejo", "none"], "default": "github"}}}
   }

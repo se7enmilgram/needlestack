@@ -26,10 +26,10 @@
 | 22 | 2026-12-10 | Feed contract built from scaffold data now (SQLite log + fake, same tests). API schemas iterate until publishable. |
 | 23 | 2026-12-10 | Public tree: no local names/addresses (hygiene test + private word list outside the repo); common components by name are fine; real album names fine; git author identity acceptable. |
 | 24 | 2026-12-10 | Existing file shapes are the starting contract: `catalog.json` and `now.json` keep their current fields (now + `v`, `seq`). |
+| 25 | 2026-12-10 | Name: **Needlestack** (the needle in the haystack). Package `needlestack`, CLI `needlestack`, config `needlestack.toml`, env `NEEDLESTACK_*`. |
 
 ## Open
 
-- Project name (`vinyl-core` is a working name).
 - Capture encoder: keep darkice, or ffmpeg only.
 - Whether `site-publish` pushes `catalog.json` to the Pages repo (current behaviour) or the page fetches it from the catalog when exposed.
 - Whether `catalog.json` keeps per-install play state (`plays`, `last_played`, `heard`) or that moves to a separate file.

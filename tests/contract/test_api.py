@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-import vinyl_contracts as vc
+import needlestack.contracts as vc
 
 ROOT = Path(__file__).resolve().parents[2]
 OPS = vc.operations()

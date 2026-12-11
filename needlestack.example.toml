@@ -1,4 +1,4 @@
-# vinyl.toml - every key is optional; this shows a two-host install with Shazam and MQTT turned on.
+# needlestack.toml - every key is optional; this shows a two-host install with Shazam and MQTT turned on.
 [site]
 title = "Our Records"
 
@@ -23,8 +23,8 @@ kind = "tailscale-funnel"
 
 [outputs.events]
 enabled = true
-mqtt = "mqtt://broker.local:1883/vinyl"
+mqtt = "mqtt://broker.local:1883/needlestack"
 
 [stack]
-registry = "ghcr.io/vinyl-core"
+registry = "ghcr.io/needlestack"
 ci = "github"

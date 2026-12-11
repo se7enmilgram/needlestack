@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from vinyl_testkit import fingerprint as fpk
-from vinyl_testkit import synth
+from needlestack.testkit import fingerprint as fpk
+from needlestack.testkit import synth
 
 GOLDEN = Path(__file__).resolve().parents[1] / "golden"
 ENGINES = [fpk.ToyFingerprinter()]

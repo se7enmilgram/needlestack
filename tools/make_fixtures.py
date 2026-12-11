@@ -7,7 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from vinyl_testkit import scenario  # noqa: E402
+from needlestack.testkit import scenario  # noqa: E402
 
 out = ROOT / "contracts" / "examples" / "event"
 out.mkdir(parents=True, exist_ok=True)

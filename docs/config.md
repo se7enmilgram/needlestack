@@ -1,10 +1,10 @@
-# vinyl.toml
+# needlestack.toml
 
 Contract: [`contracts/schemas/config.schema.json`](../contracts/schemas/config.schema.json) - every key and its
-default. Example: [`vinyl.example.toml`](../vinyl.example.toml). Load with `vinyl_contracts.load_config()`.
+default. Example: [`needlestack.example.toml`](../needlestack.example.toml). Load with `needlestack.contracts.load_config()`.
 
 **An empty file is a working install:** one host, local fingerprints + manual labels, the page on the LAN, nothing
-exposed, no outputs, 14 days of events. Secrets (`VINYL_ADMIN_TOKEN`, recognizer keys, forge tokens) come from the
+exposed, no outputs, 14 days of events. Secrets (`NEEDLESTACK_ADMIN_TOKEN`, recognizer keys, forge tokens) come from the
 environment, never from this file.
 
 | Section | What |
@@ -18,3 +18,4 @@ environment, never from this file.
 | `[exposure]` | `none` / `tailscale-funnel` / `proxy`, which public operations, CORS origins |
 | `[outputs]` | `site_publish` (GitHub or Forgejo Pages repo), `events` (MQTT / webhooks), `hls` - all off |
 | `[stack]` | image `registry` + `tag`, `ci` (`github` / `forgejo` / `none`) - per-install choices, no forge is required |
+chombo

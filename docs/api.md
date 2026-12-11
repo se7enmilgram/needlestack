@@ -7,9 +7,9 @@ Contract: [`contracts/api/openapi.json`](../contracts/api/openapi.json) (OpenAPI
 ## Access
 
 - **lan** - open on the LAN, never exposed.
-- **public** - open, and *may* be exposed; what is actually exposed is `exposure.public_operations` in `vinyl.toml`
+- **public** - open, and *may* be exposed; what is actually exposed is `exposure.public_operations` in `needlestack.toml`
   (default: `getNow`, `getEvents`, `getStream`, `addRequest`, `voteRequest`). Rate-limited; CORS from `exposure.cors_origins`.
-- **admin** - `Authorization: Bearer $VINYL_ADMIN_TOKEN`; can never be listed in `public_operations` (load-time error).
+- **admin** - `Authorization: Bearer $NEEDLESTACK_ADMIN_TOKEN`; can never be listed in `public_operations` (load-time error).
 
 Errors are `{"error": "...", "details": [...]}` with the status codes listed per operation. No path prefix:
 versions live in the bodies (`v`).
@@ -61,10 +61,10 @@ side is identified locally.
 
 `GET /events?since=N&limit=L` returns `{events, last_seq, oldest_seq}` with events seq > N, oldest first.
 With `Accept: text/event-stream` the same events stream as SSE (`id:` = seq, `Last-Event-ID` resumes). Retention is
-by age (`web_api.retention_days`, default 14); seq is never reused. Implementations: `vinyl_webapi.eventlog.EventLog`
+by age (`web_api.retention_days`, default 14); seq is never reused. Implementations: `needlestack.webapi.eventlog.EventLog`
 (SQLite) and `tests/fakes/feed.py`, both run through `tests/contract/test_feed_contract.py`.
 
 ## cli
 
-`vinyl now | announce | label | plays | restore | questions | answer | add | import discogs | undo | party | drop | calibrate`
+`needlestack now | announce | label | plays | restore | questions | answer | add | import discogs | undo | party | drop | calibrate`
 - each is one operation above; Home Assistant and the LAN page call the same operations.

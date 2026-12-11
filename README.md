@@ -1,4 +1,4 @@
-# vinyl-core (working name)
+# Needlestack
 
 Turntable → LAN stream → track-by-track identification from your own plays → catalog → web page.
 Design stage: see [ARCHITECTURE.md](ARCHITECTURE.md), [DECISIONS.md](DECISIONS.md), [docs/testing.md](docs/testing.md).
