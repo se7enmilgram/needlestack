@@ -34,3 +34,4 @@
 - Whether `site-publish` pushes `catalog.json` to the Pages repo (current behaviour) or the page fetches it from the catalog when exposed.
 - Whether `catalog.json` keeps per-install play state (`plays`, `last_played`, `heard`) or that moves to a separate file.
 - Forgejo Actions runner for this repo (none installed yet).
+- Public endpoints the prototype exposes that the API contract doesn't cover yet: recently-played RSS (`/recent.rss`), the plays history (`/plays.json`) and the presence beacon (`/presence`). Found by the conformance check 2026-12-10.
