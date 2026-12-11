@@ -31,6 +31,7 @@
 | 27 | 2026-12-10 | Shadow mode first: the new web-api runs beside the prototype, fed by a bridge in the site overlay, with live parity checks before anything is switched. |
 | 28 | 2026-12-10 | Default posture = **local only**: fingerprints from your own plays, records attributed by hand (CLI / LAN page), catalog filled from MusicBrainz/Discogs links or collection imports, `commit_rule = never`, no recognizer, nothing exposed, images built locally, no CI. Everything else is opt-in. |
 | 29 | 2026-12-10 | Default interactions are **entirely CLI** (add, import, label, answer, undo); the LAN page displays. Record details and artwork come from MusicBrainz first; `[catalog] lookups` / `artwork` are ordered preference lists a site can reorder (Discogs, Apple, Wikipedia). |
+| 30 | 2026-12-10 | Not published to PyPI. Install from a clone (`pip install -e .`, what `tools/ci.sh` does) or use the container images built from the repo. |
 
 ## Open
 

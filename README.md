@@ -50,6 +50,8 @@ sh tools/ci.sh                 # venv, install, full test suite (needs Python 3.
 docker build -t needlestack .  # the web-api image
 ```
 
+Needlestack isn't published to PyPI; run it from a clone or from the images built here.
+
 Rule of the house: nothing crosses a component boundary without a contract test — see
 [docs/testing.md](docs/testing.md). Tests use synthetic audio only; no recordings live in this repository.
 
