@@ -1,41 +1,70 @@
 # Component APIs (v1 draft)
 
-All JSON over HTTP. Bodies that have a schema are validated in tests (`contracts/schemas/*`). Admin calls need
-`Authorization: Bearer <token>` (per-site token from the env file); reads are open on the LAN.
+Contract: [`contracts/api/openapi.json`](../contracts/api/openapi.json) (OpenAPI 3.1; bodies in
+`contracts/schemas/api.schema.json` and the document schemas). Fixtures: `contracts/examples/api/<operationId>/`.
+`tests/contract/test_api.py` fails if an operation is undocumented here, lacks fixtures, or breaks the access rules.
+
+## Access
+
+- **lan** - open on the LAN, never exposed.
+- **public** - open, and *may* be exposed; what is actually exposed is `exposure.public_operations` in `vinyl.toml`
+  (default: `getNow`, `getEvents`, `getStream`, `addRequest`, `voteRequest`). Rate-limited; CORS from `exposure.cors_origins`.
+- **admin** - `Authorization: Bearer $VINYL_ADMIN_TOKEN`; can never be listed in `public_operations` (load-time error).
+
+Errors are `{"error": "...", "details": [...]}` with the status codes listed per operation. No path prefix:
+versions live in the bodies (`v`).
+
+## The zero-setup path
+
+`labelPlay`, `announce` and `answerQuestion` accept **artist + title** instead of a `record_id`. With an empty
+catalog and no recognizers that is enough: the catalog adds the record by name (MusicBrainz lookup when online,
+otherwise a `local:` record whose tracks come from the play's gaps), the play is labelled, and the next play of that
+side is identified locally.
 
 ## web-api
 
-| Call | Contract |
-|---|---|
-| `GET /now` | `now.schema.json`; must equal `fold_now(events)` (tested) |
-| `GET /events` (SSE) | each `data:` line is an `event`; `id:` = seq; `Last-Event-ID` resumes |
-| `GET /events?since=N` | JSON array of `event`, seq > N, oldest first <a id="feed"></a> |
-| `POST /events` (admin) | body = event without `seq`; 202 + assigned event, 422 + errors if invalid |
-| `GET /live.mp3` | relay of the Icecast stream |
-| `GET /` | the site bundle (LAN mode) |
+| operationId | call | access | purpose |
+|---|---|---|---|
+| `getNow` | `GET /now` | public | Live state (fold of the event feed) |
+| `getEvents` | `GET /events` | public | Event feed: JSON page after ?since=N, or SSE when Accept: text/event-stream (id = seq; Last-Event-ID resumes) |
+| `postEvent` | `POST /events` | admin | Publish an event (components, CLI, overlays) |
+| `getStream` | `GET /live.mp3` | public | Stream relay |
+| `getSite` | `GET /` | lan | The site bundle (LAN mode) |
+| `addRequest` | `POST /requests` | public | Request a record (party mode only) |
+| `voteRequest` | `POST /requests/{id}/vote` | public | +1 a request (once per listener) |
+| `dropRequest` | `DELETE /requests/{id}` | admin | Drop a request |
+| `setParty` | `POST /party` | admin | Hold requests open / closed / automatic |
 
 ## identifier
 
-| Call | Purpose |
-|---|---|
-| `GET /state` | current play/track/levels (diagnostics) |
-| `POST /announce` `{record_id, side}` | "I'm putting this on" — labels the current/next play |
-| `POST /plays/{id}/label` `{record_id, side}` | manual label |
-| `GET /plays?status=pending` | plays waiting for an answer |
-| `POST /plays/{id}/restore` | un-reject a retained play |
+| operationId | call | access | purpose |
+|---|---|---|---|
+| `getState` | `GET /state` | lan | Levels, current play, outbox depth (diagnostics) |
+| `announce` | `POST /announce` | admin | 'I'm putting this on' - labels the current or next play |
+| `listPlays` | `GET /plays` | lan | Stored plays, filterable by status |
+| `labelPlay` | `POST /plays/{id}/label` | admin | Say what a play was (record id, or artist+title) |
+| `restorePlay` | `POST /plays/{id}/restore` | admin | Un-reject a retained play |
 
 ## catalog
 
-| Call | Purpose |
-|---|---|
-| `GET /catalog.json` | `catalog.schema.json` |
-| `POST /records` `{artist, title}` / `{musicbrainz}` | add by name / id |
-| `POST /import/discogs` `{username}` | collection import |
-| `GET /questions` | open questions |
-| `POST /questions/{id}/answer` | `{answer, record?}` |
-| `POST /records/{id}/undo` | reverse an auto-commit |
+| operationId | call | access | purpose |
+|---|---|---|---|
+| `getCatalog` | `GET /catalog.json` | lan | The catalog |
+| `addRecord` | `POST /records` | admin | Add by name, MusicBrainz id or Discogs release |
+| `importDiscogs` | `POST /import/discogs` | admin | Import a public Discogs collection |
+| `listQuestions` | `GET /questions` | lan | Open questions |
+| `answerQuestion` | `POST /questions/{id}/answer` | admin | Answer a question |
+| `undoRecord` | `POST /records/{id}/undo` | admin | Reverse an automatic commit |
+
+<a id="feed"></a>
+## Feed semantics
+
+`GET /events?since=N&limit=L` returns `{events, last_seq, oldest_seq}` with events seq > N, oldest first.
+With `Accept: text/event-stream` the same events stream as SSE (`id:` = seq, `Last-Event-ID` resumes). Retention is
+by age (`web_api.retention_days`, default 14); seq is never reused. Implementations: `vinyl_webapi.eventlog.EventLog`
+(SQLite) and `tests/fakes/feed.py`, both run through `tests/contract/test_feed_contract.py`.
 
 ## cli
 
-`vinyl now | announce | label | questions | answer | add | import discogs | undo | restore | calibrate` — each maps
-1:1 onto a call above; HA and the LAN page use the same calls.
+`vinyl now | announce | label | plays | restore | questions | answer | add | import discogs | undo | party | drop | calibrate`
+- each is one operation above; Home Assistant and the LAN page call the same operations.

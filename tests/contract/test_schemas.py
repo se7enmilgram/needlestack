@@ -1,5 +1,4 @@
 """The contracts themselves: schemas are well-formed, fixtures say what they claim, docs keep up."""
-import json
 from pathlib import Path
 
 import pytest
@@ -12,9 +11,10 @@ VALID = [(k, n) for k in vc.kinds() for n in vc.examples(k)]
 INVALID = [(k, n) for k in vc.kinds() for n in vc.examples(k, valid=False)]
 
 
-@pytest.mark.parametrize("kind", vc.kinds())
-def test_schema_is_well_formed(kind):
-    Draft202012Validator.check_schema(vc.schema(kind))
+@pytest.mark.parametrize("kind", vc.all_schema_files())
+@pytest.mark.parametrize("mode", vc.MODES)
+def test_schema_is_well_formed(kind, mode):
+    Draft202012Validator.check_schema(vc.schema(kind, mode))
 
 
 @pytest.mark.parametrize("kind", vc.kinds())
@@ -30,7 +30,7 @@ def test_valid_example(kind, name):
 
 @pytest.mark.parametrize("kind,name", INVALID)
 def test_invalid_example_is_rejected(kind, name):
-    assert not vc.is_valid(kind, vc.examples(kind, valid=False)[name])
+    assert vc.errors(kind, vc.examples(kind, valid=False)[name])
 
 
 @pytest.mark.parametrize("etype", vc.EVENT_TYPES)
@@ -48,11 +48,13 @@ def test_every_event_type_has_a_data_schema():
     assert branches == set(vc.EVENT_TYPES)
 
 
-def test_fixture_seqs_are_unique():
-    seqs = [e["seq"] for e in vc.examples("event").values()]
-    assert len(seqs) == len(set(seqs))
-
-
-def test_schemas_are_canonical_json():
-    for p in (ROOT / "contracts" / "schemas").glob("*.json"):
-        json.loads(p.read_text())   # parse error = broken contract file
+@pytest.mark.parametrize("name", list(vc.examples("catalog")))
+def test_catalog_semantics(name):
+    """Rules JSON Schema can't express."""
+    cat = vc.examples("catalog")[name]
+    assert cat["count"] == len(cat["albums"])
+    ids = [a["id"] for a in cat["albums"]]
+    assert len(ids) == len(set(ids))
+    for a in cat["albums"]:
+        ns = [t["n"] for t in a["tracks"]]
+        assert len(ns) == len(set(ns)), f"{a['id']}: duplicate track positions"

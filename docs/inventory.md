@@ -1,17 +1,17 @@
-# What exists today → where it goes
+# Existing prototype → components
 
-The current install (one person's) mapped onto the components. "Overlay" = private site repo, not core.
+How the prototype this project grew out of maps onto the components. "Overlay" = a site's private repo, not core.
 
-| Today | Component | Notes |
+| Prototype piece | Component | Notes |
 |---|---|---|
-| Pi darkice + Icecast | capture, icecast | core |
-| Pi vinyl-id (sides, gaps, Olaf fpstore, Shazam) | identifier (+ shazam plugin) | split recognizer out; emit events instead of direct calls |
-| Pi vinyl-web (now.json, requests, presence) | web-api | requests/presence off by default |
-| chombo vinyl.py / lookup.py (catalog build, commit rules) | catalog | generalise sources; Discogs import |
-| chombo answer.py + HA webhook automations | cli/admin API + **overlay** (HA) | HA calls the admin API |
-| GitHub Pages repo + app.js | site | config.json instead of hardcoded URLs |
-| Funnel on chombo | exposure/tailscale-funnel | optional |
-| HLS via Fastly | outputs/hls + **overlay** (CDN) | |
+| darkice + Icecast on the Pi | capture, icecast | core |
+| identifier service (sides, gaps, Olaf store, Shazam) | identifier (+ `shazam` plugin) | recognizer split out; events instead of direct calls |
+| Pi web service (now.json, requests, presence) | web-api | requests/presence off by default; now.json shape kept (+ `v`, `seq`) |
+| catalog builder (MusicBrainz/Discogs lookups, commit rules) | catalog | catalog.json shape kept; Discogs import added |
+| answer handler + Home Assistant webhooks | admin API + **overlay** (HA) | HA calls the admin API |
+| GitHub Pages site | site | `config.json` instead of hardcoded URLs |
+| Tailscale Funnel | exposure/tailscale-funnel | optional |
+| HLS behind a CDN (e.g. Fastly) | outputs/hls + **overlay** (CDN) | |
 | HA sensor, phone push, shelf light, Discord | outputs/events + **overlay** | |
-| Loki beacon / dashboards | **overlay** | |
-| 45s intake (Claude label reading) | **overlay** | not core |
+| Loki visitor beacon / Grafana dashboards | **overlay** | |
+| 7" singles intake from label photos | **overlay** | |

@@ -1,1 +1,1 @@
-{"v":1,"seq":102,"ts":"2026-12-10T20:01:00Z","type":"play.started","source":"identifier","data":{"play_id":121,"announced":{"record_id":"r-abbey-road","artist":"The Beatles","title":"Abbey Road","side":"B"}}}
+{"v":1,"seq":900,"ts":"2026-12-10T21:00:00Z","type":"play.started","source":"identifier","data":{"play_id":9,"announced":{"record_id":"rg:0d78f9b4-0000-4000-8000-000000000003","artist":"The Beatles","title":"Abbey Road","side":"B"}}}

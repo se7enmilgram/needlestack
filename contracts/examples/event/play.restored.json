@@ -1,0 +1,10 @@
+{
+ "v": 1,
+ "seq": 47,
+ "ts": "2026-12-10T19:17:30Z",
+ "type": "play.restored",
+ "source": "cli",
+ "data": {
+  "play_id": 3
+ }
+}

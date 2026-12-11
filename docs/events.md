@@ -1,6 +1,6 @@
 # Events (v1)
 
-Machine-readable contract: [`contracts/schemas/event.schema.json`](../contracts/schemas/event.schema.json); fixtures in
+Contract: [`contracts/schemas/event.schema.json`](../contracts/schemas/event.schema.json); fixtures in
 `contracts/examples/event/`. **The schema wins** if this page disagrees; `tests/contract` fails if a type is undocumented.
 
 ## Envelope
@@ -9,24 +9,37 @@ Machine-readable contract: [`contracts/schemas/event.schema.json`](../contracts/
 {"v": 1, "seq": 104, "ts": "2026-12-10T20:01:15Z", "type": "track.identified", "source": "identifier", "data": {}}
 ```
 
-- `seq` is assigned by **web-api** when it accepts the event (strictly increasing; consumers resume with `?since=`).
-- `data` is closed (`additionalProperties: false`): new fields mean a schema change + fixture, not an ad-hoc key.
-- Compatibility: adding an **optional** field or a **new type** is a minor change (consumers must ignore unknown
-  types). Removing/renaming/retyping anything bumps `v`.
+- `seq` is assigned by **web-api** when it accepts the event (`POST /events`): strictly increasing, never reused, even
+  after retention purges. Consumers resume with `GET /events?since=<seq>`; if `since < oldest_seq - 1` they missed
+  events and refetch `GET /now`.
+- `source` is a component (`identifier`, `catalog`, `web-api`, `cli`) or an overlay name (e.g. `ha`).
+- Producers send **strict** events (closed objects). Consumers read **tolerantly** (`vinyl_contracts.receive_event`):
+  unknown fields ignored, unknown types skipped, `x-open-enum` values accepted.
+- Compatibility: a new optional field, a new type, or a new value in an `x-open-enum` is a minor change.
+  Removing/renaming/retyping anything, or adding a required field, bumps `v`.
+- Producers that can't reach web-api queue events locally (identifier: `outbox_max`) and send them in order later.
 
 ## Types
 
 | Type | From | Meaning |
 |---|---|---|
+| `stream.changed` | identifier | Music is / isn't reaching the stream (`live`). |
 | `play.started` | identifier | A side began. `announced` present if someone said what it is. |
 | `track.started` | identifier | A new track within the play (after a gap). Title unknown yet. |
-| `track.identified` | identifier | The current track has a name. `method`: local / announced / manual / recognizer. |
+| `track.identified` | identifier | The current track has a name. `method` local / announced / manual / recognizer, with `evidence`. |
 | `play.ended` | identifier | The side ended. `quality` clean/partial/suspect; `status` how it was stored. |
 | `play.labelled` | identifier | A stored play now belongs to a record side (immediately, or later by attribution). |
+| `play.rejected` | identifier | A play was set aside (kept until `retained_until`, can be restored). |
+| `play.restored` | identifier, cli | A rejected play is back. |
 | `question.asked` | catalog | Needs a human: what was this / is this the right record / which release. |
 | `question.answered` | catalog, cli | Answer received (record, guest, skip, undo). |
-| `record.added` | catalog | Record entered the catalog by hand / import. |
+| `record.added` | catalog | Record entered the catalog by hand / import / an answer. |
 | `record.committed` | catalog | Record auto-committed by rule; `evidence` explains why. Comes with an Undo path. |
-| `record.undone` | catalog, cli | An auto-commit was reversed; its plays get re-attributed. |
-| `catalog.updated` | catalog | `catalog.json` changed (new `version`). |
-| `listeners.changed` | web-api | Stream listener count changed. |
+| `record.undone` | catalog, cli | An auto-commit was reversed. |
+| `record.detached` | identifier | Plays of a record that left the catalog returned to unattributed. |
+| `catalog.updated` | catalog | `catalog.json` changed (new `etag`). |
+| `listeners.changed` | web-api | Listener count, and coarse places if presence is on. |
+| `party.changed` | web-api | Requests open/closed, automatic or held by hand. |
+| `request.added` | web-api | Someone requested a record. |
+| `request.voted` | web-api | A request's vote count changed. |
+| `request.closed` | web-api, cli | Request played, dropped, expired, or the party ended. |

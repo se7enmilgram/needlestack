@@ -1,1 +1,24 @@
-{"v":1,"seq":105,"ts":"2026-12-10T20:05:40Z","type":"track.identified","source":"identifier","data":{"play_id":120,"index":1,"method":"recognizer","recognizer":"shazam","confidence":0.8,"track":{"title":"Day of the Lords","artist":"Joy Division"}}}
+{
+ "v": 1,
+ "seq": 33,
+ "ts": "2026-12-10T19:13:36Z",
+ "type": "track.identified",
+ "source": "identifier",
+ "data": {
+  "play_id": 3,
+  "index": 0,
+  "method": "recognizer",
+  "recognizer": "shazam",
+  "evidence": [
+   "recognizer: title agrees"
+  ],
+  "track": {
+   "title": "Run Wild",
+   "artist": "GRiZ",
+   "album": "Mad Liberation",
+   "record_id": "rg:0d78f9b4-0000-4000-8000-000000000002",
+   "side": "A",
+   "n": "A1"
+  }
+ }
+}

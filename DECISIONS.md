@@ -15,11 +15,22 @@
 | 11 | 2026-12-10 | Requests/party and listener presence: in the public repo, off by default. HLS/CDN: documented optional output. Site specifics (HA automations, shelf light, Fastly, Loki, network layout) live in a private overlay repo. |
 | 12 | 2026-12-10 | Repo stays local (Forgejo, private) until ready to publish. |
 | 13 | 2026-12-10 | Unit-test architecture for everything built: contracts (JSON Schema + fixtures) between components are tested from both sides; see docs/testing.md. |
+| 14 | 2026-12-10 | web-api is the broker: SQLite event log, **14-day** retention by default (`web_api.retention_days`); seq never reused; producers keep a local outbox. |
+| 15 | 2026-12-10 | Labelling split: catalog decides what records exist, identifier decides which play belongs to which. Required: a zero-config default that works (label by artist + title). |
+| 16 | 2026-12-10 | Stack: Python, SQLite, JSON Schema 2020-12 + OpenAPI 3.1; site tests validate the same schemas in JS when the site is ported. |
+| 17 | 2026-12-10 | Exposure publishes only `public` operations (default getNow, getEvents, getStream, addRequest, voteRequest); admin operations can never be exposed (load-time error); CORS + rate limits. |
+| 18 | 2026-12-10 | Shazam = opt-in plugin, documented as unofficial / personal use. Olaf licence checked: AGPL-3.0. |
+| 19 | 2026-12-10 | Image registry is a stack-level setting (`[stack] registry`); no forge is required. |
+| 20 | 2026-12-10 | Tests use synthetic audio tuned to real-world levels, never recordings. Fingerprints are tested by engine-agnostic properties plus per-engine goldens ("this audio produced these prints"). |
+| 21 | 2026-12-10 | CI: GitHub Actions or Forgejo Actions, chosen per install (`[stack] ci`); both run `tools/ci.sh`. |
+| 22 | 2026-12-10 | Feed contract built from scaffold data now (SQLite log + fake, same tests). API schemas iterate until publishable. |
+| 23 | 2026-12-10 | Public tree: no local names/addresses (hygiene test + private word list outside the repo); common components by name are fine; real album names fine; git author identity acceptable. |
+| 24 | 2026-12-10 | Existing file shapes are the starting contract: `catalog.json` and `now.json` keep their current fields (now + `v`, `seq`). |
 
 ## Open
 
 - Project name (`vinyl-core` is a working name).
-- Event log retention in web-api (default proposal: 30 days).
-- Capture encoder: keep darkice, or ffmpeg only (one fewer dependency; darkice is GPL, separate process either way).
-- Whether `site-publish` pushes `catalog.json` to the Pages repo (current behaviour) or the page fetches it from the
-  catalog service when exposed.
+- Capture encoder: keep darkice, or ffmpeg only.
+- Whether `site-publish` pushes `catalog.json` to the Pages repo (current behaviour) or the page fetches it from the catalog when exposed.
+- Whether `catalog.json` keeps per-install play state (`plays`, `last_played`, `heard`) or that moves to a separate file.
+- Forgejo Actions runner for this repo (none installed yet).

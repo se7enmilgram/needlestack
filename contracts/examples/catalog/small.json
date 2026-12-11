@@ -1,8 +1,17 @@
-{"v":1,"version":"b507a824f3","generated":"2026-12-10T21:02:05Z","records":[
- {"record_id":"r-unknown-pleasures","artist":"Joy Division","title":"Unknown Pleasures","year":1979,"format":"LP","speed":"33",
-  "sources":{"musicbrainz":"0d1a1a0b-0000-0000-0000-000000000000","discogs":1234},
-  "sides":[{"side":"A","tracks":[{"title":"Disorder","length_s":209},{"title":"Day of the Lords","length_s":288}]},
-           {"side":"B","tracks":[{"title":"Shadowplay","length_s":233}]}]},
- {"record_id":"r-letterless","artist":"Someone","title":"No Side Letters","format":"LP",
-  "sides":[{"side":"?1","tracks":[{"title":"One"}]},{"side":"?2","tracks":[{"title":"Two"}]}]}
+{"version":1,"generated":"2026-12-10","etag":"c0ffee01","count":4,"albums":[
+ {"id":"rg:0d78f9b4-0000-4000-8000-000000000001","kind":"LP","rpm":33,"artist":"Joy Division","title":"Unknown Pleasures","year":"1979",
+  "cover":"covers/0d78f9b4-0000-4000-8000-000000000001.jpg","added":"2026-10-28T17:57:34Z","last_played":"2026-12-10","plays":6,
+  "shelf":"Post-punk","shelf_pos":12.0,"genre":"Rock","genres":["Rock"],"styles":["Post-Punk"],
+  "musicbrainz":"https://musicbrainz.org/release-group/0d78f9b4-0000-4000-8000-000000000001",
+  "tracks":[{"n":"A1","title":"Disorder","len":209.4,"heard":true},{"n":"A2","title":"Day of the Lords","len":288.0,"heard":true},
+            {"n":"B1","title":"Shadowplay","len":233.1,"heard":false}]},
+ {"id":"single:1c8f248d04a9","kind":"7\"","rpm":45,"artist":"Bee Gees","title":"Stayin' Alive","year":"1977","cover":"covers/45-1c8f248d04a9.jpg",
+  "added":"2026-11-30T20:00:00Z","last_played":null,"plays":0,"shelf":"45s crate","shelf_pos":3.0,"genre":"Disco","styles":null,"musicbrainz":null,
+  "tracks":[{"n":"A","title":"Stayin' Alive","len":null,"heard":false},{"n":"B","title":"If I Can't Have You","heard":false}]},
+ {"id":"local:7","kind":"LP","rpm":33,"artist":"Mountain","title":"Twin Peaks","year":null,"cover":null,"added":"2026-12-10T19:12:00Z",
+  "last_played":"2026-12-10","plays":1,"shelf":null,"shelf_pos":null,"genre":null,"styles":null,"musicbrainz":null,
+  "tracks":[{"n":"1","title":"Never in My Life","heard":true},{"n":"2","title":"Theme for an Imaginary Western","heard":true}]},
+ {"id":"discogs:123456","kind":"LP","rpm":33,"artist":"Various","title":"Double Album","year":"1970","cover":null,"added":"2026-11-01T00:00:00Z",
+  "last_played":null,"plays":0,"shelf":null,"shelf_pos":null,"genre":"Rock","styles":[],"musicbrainz":null,
+  "tracks":[{"n":"ONE 1","title":"First","len":180.0,"heard":false},{"n":"TWO 1","title":"Second","len":200.0,"heard":false}]}
 ]}

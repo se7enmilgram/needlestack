@@ -1,1 +1,16 @@
-{"v":1,"seq":118,"ts":"2026-12-10T21:03:00Z","type":"listeners.changed","source":"web-api","data":{"count":2}}
+{
+ "v": 1,
+ "seq": 2,
+ "ts": "2026-12-10T19:00:05Z",
+ "type": "listeners.changed",
+ "source": "web-api",
+ "data": {
+  "count": 2,
+  "where": [
+   {
+    "place": "Springfield",
+    "n": 2
+   }
+  ]
+ }
+}

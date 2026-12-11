@@ -1,6 +1,6 @@
 # vinyl-core — architecture (draft v0)
 
-> Status: **design draft, nothing built against it yet.** Working name. Decisions so far: [DECISIONS.md](DECISIONS.md).
+> Status: **design draft; contracts + test kit + web-api event log built, components not yet.** Working name. Decisions so far: [DECISIONS.md](DECISIONS.md).
 
 Play a record → it is **streamed** on your network, **identified** track by track, **logged**, matched to your
 **catalog**, and shown on a **web page** (now playing, player, the collection). Everything else is an optional output.
@@ -42,17 +42,18 @@ Audience: someone with a Raspberry Pi, a USB audio interface and a turntable, wh
 
 1. **Components talk HTTP to configured URLs.** No shared files, no shared databases, no broker required.
    A single-host install puts everything in one Compose project; a split install changes URLs, not code.
-2. **One event vocabulary** ([docs/events.md](docs/events.md)). web-api keeps the event log and serves it as SSE
-   (live) and `?since=<seq>` (catch-up after downtime). The catalog and every output read that feed.
-   MQTT / webhooks are just one optional output that republishes it.
-3. **Every action is a CLI command over an admin API** ([docs/api.md](docs/api.md)). Home Assistant, a phone, or the
+2. **One event vocabulary** ([docs/events.md](docs/events.md)). web-api is the broker: a SQLite event log (14 days by
+   default) served as SSE (live) and `?since=<seq>` (catch-up). Producers queue locally while it's down. The catalog
+   and every output read that feed; MQTT / webhooks are just one optional output that republishes it.
+3. **Every action is a CLI command over an admin API** ([docs/api.md](docs/api.md), `contracts/api/openapi.json`). Home Assistant, a phone, or the
    LAN page are other clients of the same API — never a separate code path.
 4. **Each component owns its data.** Others ask its API. Schema changes are numbered migrations.
 5. **Site-specific setup is configuration or an overlay**, never core code ([docs/inventory.md](docs/inventory.md)).
 6. **Outputs are isolated**: each has its own config section, its own failure domain, and can be off. The core
    works with all of them off.
 7. **Every contract is tested** ([docs/testing.md](docs/testing.md)): schema + valid/invalid fixtures in
-   `contracts/`, provider and consumer tests per component, fakes instead of live peers.
+   `contracts/`, provider (strict) and consumer (tolerant) tests per component, fakes run through the same contract
+   tests as the real thing, synthetic audio instead of recordings, fingerprint engines judged by properties.
 
 ## Identification (default: local fingerprints + manual)
 
@@ -71,6 +72,14 @@ between them), fingerprinting every play as it streams. A play is matched agains
 Robustness lessons already learned (kept as configurable behaviour, regression-tested by replay fixtures):
 quiet intros must not end a side; run-out-groove / hum must not start one; a play with partial coverage is stored
 "provisional" when it's the only play of its side; letterless track numbering gets one side per physical side.
+
+## The default path (nothing configured)
+
+Empty `vinyl.toml`, one host. Play a side → it's fingerprinted and waits as a question. Answer with just
+*artist + title* (`vinyl label 12 "Mountain" "Twin Peaks"`, or the LAN page). The catalog adds the record by name
+(MusicBrainz if online, else a `local:` record from the play's gaps), the identifier labels the play, and every later
+play of that side is named locally. The catalog/identifier split costs the user nothing here; it's what lets a
+site later add Discogs import, recognizers or a second host without touching code.
 
 ## Catalog
 
@@ -98,7 +107,8 @@ docker compose --profile server up -d                # web-api, catalog (or both
 docker compose --profile shazam --profile hls ...    # optional recognizers / outputs
 ```
 
-One `vinyl.toml` ([docs/config.md](docs/config.md)), a section per component; secrets in an env file.
+One `vinyl.toml` ([docs/config.md](docs/config.md)), a section per component; secrets in an env file. Image registry
+and CI forge (GitHub or Forgejo) are stack-level settings (`[stack]`), not requirements.
 `vinyl calibrate` measures the turntable's levels (music vs. silence vs. surface noise) on first setup.
 
 ## Not in core (overlay examples)

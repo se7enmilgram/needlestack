@@ -1,1 +1,23 @@
-{"v":1,"seq":104,"ts":"2026-12-10T20:01:15Z","type":"track.identified","source":"identifier","data":{"play_id":120,"index":0,"method":"local","confidence":0.97,"track":{"title":"Disorder","artist":"Joy Division","album":"Unknown Pleasures","record_id":"r-unknown-pleasures","side":"A","position":1}}}
+{
+ "v": 1,
+ "seq": 5,
+ "ts": "2026-12-10T19:00:26Z",
+ "type": "track.identified",
+ "source": "identifier",
+ "data": {
+  "play_id": 1,
+  "index": 0,
+  "method": "local",
+  "evidence": [
+   "38 matching prints at +0.1% speed"
+  ],
+  "track": {
+   "title": "Disorder",
+   "artist": "Joy Division",
+   "album": "Unknown Pleasures",
+   "record_id": "rg:0d78f9b4-0000-4000-8000-000000000001",
+   "side": "A",
+   "n": "A1"
+  }
+ }
+}

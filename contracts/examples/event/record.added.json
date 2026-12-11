@@ -1,1 +1,12 @@
-{"v":1,"seq":114,"ts":"2026-12-10T20:22:01Z","type":"record.added","source":"catalog","data":{"record_id":"r-twin-peaks","artist":"Mountain","title":"Twin Peaks"}}
+{
+ "v": 1,
+ "seq": 24,
+ "ts": "2026-12-10T19:11:41Z",
+ "type": "record.added",
+ "source": "catalog",
+ "data": {
+  "record_id": "local:7",
+  "artist": "Mountain",
+  "title": "Twin Peaks"
+ }
+}

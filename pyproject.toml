@@ -1,16 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
 [project]
-name = "vinyl-contracts"
+name = "vinyl-core"
 version = "0.1.0"
-description = "Shared contracts (schemas, fixtures, reference reducer) for vinyl-core components"
+description = "Turntable -> stream -> identification -> catalog -> web page (contracts, test kit, components)"
 license = "AGPL-3.0-or-later"
 requires-python = ">=3.11"
 dependencies = ["jsonschema>=4.18", "referencing>=0.30"]
 
 [project.optional-dependencies]
-test = ["pytest>=8"]
+test = ["pytest>=8", "numpy>=1.26"]
 
 [tool.setuptools.packages.find]
-where = ["contracts/python"]
+where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

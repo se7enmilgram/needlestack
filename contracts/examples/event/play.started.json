@@ -1,1 +1,10 @@
-{"v":1,"seq":101,"ts":"2026-12-10T20:01:00Z","type":"play.started","source":"identifier","data":{"play_id":120}}
+{
+ "v": 1,
+ "seq": 3,
+ "ts": "2026-12-10T19:00:10Z",
+ "type": "play.started",
+ "source": "identifier",
+ "data": {
+  "play_id": 1
+ }
+}

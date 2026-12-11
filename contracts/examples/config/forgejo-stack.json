@@ -1,0 +1,1 @@
+{"stack":{"registry":"forge.example.net/me","ci":"forgejo"},"outputs":{"site_publish":{"enabled":true,"forge":"forgejo","repo":"me/records"}}}

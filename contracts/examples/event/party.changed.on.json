@@ -1,0 +1,14 @@
+{
+ "v": 1,
+ "seq": 27,
+ "ts": "2026-12-10T19:12:50Z",
+ "type": "party.changed",
+ "source": "web-api",
+ "data": {
+  "active": true,
+  "mode": "auto",
+  "party_id": 1796946180,
+  "manual": false,
+  "ends": 1796954633
+ }
+}

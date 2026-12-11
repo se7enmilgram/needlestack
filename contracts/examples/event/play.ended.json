@@ -1,1 +1,13 @@
-{"v":1,"seq":110,"ts":"2026-12-10T20:19:30Z","type":"play.ended","source":"identifier","data":{"play_id":120,"duration_s":1110.5,"quality":"clean","status":"labelled"}}
+{
+ "v": 1,
+ "seq": 14,
+ "ts": "2026-12-10T19:04:03.999819Z",
+ "type": "play.ended",
+ "source": "identifier",
+ "data": {
+  "play_id": 1,
+  "duration_s": 234.0,
+  "quality": "clean",
+  "status": "labelled"
+ }
+}

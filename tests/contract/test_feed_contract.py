@@ -1,49 +1,102 @@
-"""The event-feed contract (docs/api.md#feed). Runs against FakeFeed today; the real web-api gets
-an adapter with the same three methods and this module is parametrised over both."""
+"""The event-feed contract (docs/api.md#feed), run against every implementation of it."""
 import pytest
 
 import vinyl_contracts as vc
 from fakes.feed import FakeFeed
+from vinyl_testkit import scenario
+from vinyl_webapi.eventlog import EventLog, epoch_of
+
+DAY = 86400
+T0 = epoch_of("2026-12-10T19:00:00Z")
 
 
-@pytest.fixture(params=["fake"])
-def feed(request):
-    return FakeFeed(retain=5)
+@pytest.fixture(params=["fake", "sqlite"])
+def make(request, tmp_path):
+    made = []
+
+    def _make(**kw):
+        kw.setdefault("clock", lambda: T0)
+        f = FakeFeed(**kw) if request.param == "fake" else EventLog(str(tmp_path / "events.sqlite3"), **kw)
+        made.append(f)
+        return f
+    yield _make
+    for f in made:
+        f.close()
 
 
-def test_seq_strictly_increases(feed):
-    a = feed.publish("play.started", "identifier", {"play_id": 1})
-    b = feed.publish("listeners.changed", "web-api", {"count": 1})
-    assert b["seq"] > a["seq"]
+def ev(type="listeners.changed", data=None, ts=None):
+    return {"v": 1, "type": type, "source": "web-api", "data": data if data is not None else {"count": 1},
+            **({"ts": ts} if ts else {})}
 
 
-def test_published_events_are_valid(feed):
-    vc.validate("event", feed.publish("play.started", "identifier", {"play_id": 1}))
+def test_default_retention_is_14_days(make):
+    assert make().retention_days == 14 == vc.load_config()["web_api"]["retention_days"]
 
 
-def test_invalid_publish_is_rejected_and_burns_no_seq(feed):
+def test_scaffold_evening_round_trips(make):
+    f = make()
+    out = [f.publish(e) for e in scenario.evening()]
+    assert [e["seq"] for e in out] == list(range(1, len(out) + 1))
+    page = f.since(0, limit=1000)
+    vc.validate("api#/$defs/events_page", page)
+    assert page["events"] == out and page["last_seq"] == len(out)
+
+
+def test_published_events_are_valid_and_stamped(make):
+    e = make().publish(ev())
+    vc.validate("event", e)
+    assert e["ts"].endswith("Z")
+
+
+def test_invalid_publish_is_rejected_and_burns_no_seq(make):
+    f = make()
     with pytest.raises(vc.ContractError):
-        feed.publish("play.started", "identifier", {"play_id": 1, "shelf_light": "on"})
-    assert feed.publish("play.started", "identifier", {"play_id": 1})["seq"] == 1
+        f.publish(ev("play.started", {"play_id": 1, "shelf_light": "on"}))
+    with pytest.raises(vc.ContractError):
+        f.publish({**ev(), "seq": 7})                 # seq is web-api's to assign
+    assert f.publish(ev())["seq"] == 1
 
 
-def test_since_returns_only_newer_events(feed):
-    for i in range(1, 4):
-        feed.publish("listeners.changed", "web-api", {"count": i})
-    assert [e["seq"] for e in feed.since(1)] == [2, 3]
-    assert feed.since(3) == []
+def test_since_and_limit(make):
+    f = make()
+    for i in range(5):
+        f.publish(ev(data={"count": i}))
+    assert [e["seq"] for e in f.since(1, limit=2)["events"]] == [2, 3]
+    assert f.since(5)["events"] == [] and f.since(5)["last_seq"] == 5
 
 
-def test_catch_up_equals_live(feed):
+def test_catch_up_equals_live(make):
+    f = make()
     live = []
-    feed.subscribe(live.append)
-    feed.publish("play.started", "identifier", {"play_id": 7})
-    feed.publish("play.ended", "identifier", {"play_id": 7, "duration_s": 60, "quality": "clean"})
-    assert live == feed.since(0)
-    assert vc.fold_now(live) == vc.fold_now(feed.since(0))
+    f.subscribe(live.append)
+    for e in scenario.evening():
+        f.publish(e)
+    assert live == f.since(0, limit=1000)["events"]
+    assert vc.fold_now(live) == vc.fold_now(f.since(0, limit=1000)["events"])
 
 
-def test_retention_keeps_newest(feed):
-    for i in range(8):
-        feed.publish("listeners.changed", "web-api", {"count": i})
-    assert [e["seq"] for e in feed.since(0)] == [4, 5, 6, 7, 8]
+def test_purge_by_age_and_seq_never_reused(make):
+    f = make()
+    f.publish(ev(ts="2026-11-20T00:00:00Z"))          # 20 days old
+    f.publish(ev(ts="2026-12-01T00:00:00Z"))          # 9 days old
+    assert f.purge(now=T0) == 1
+    page = f.since(0)
+    assert [e["seq"] for e in page["events"]] == [2] and page["oldest_seq"] == 2
+    assert f.publish(ev())["seq"] == 3
+
+
+def test_retention_is_configurable(make):
+    f = make(retention_days=30)
+    f.publish(ev(ts="2026-11-20T00:00:00Z"))
+    assert f.purge(now=T0) == 0
+
+
+def test_sqlite_survives_restart(tmp_path):
+    p = str(tmp_path / "e.sqlite3")
+    a = EventLog(p)
+    a.publish(ev())
+    a.publish(ev())
+    a.close()
+    b = EventLog(p)
+    assert b.since(0)["last_seq"] == 2 and b.publish(ev())["seq"] == 3
+    b.close()

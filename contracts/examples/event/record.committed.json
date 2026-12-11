@@ -1,1 +1,17 @@
-{"v":1,"seq":115,"ts":"2026-12-10T21:00:00Z","type":"record.committed","source":"catalog","data":{"record_id":"r-mad-liberation","artist":"GRiZ","title":"Mad Liberation","rule":"handful","evidence":["3 songs in tracklist order","album name agrees on 3/3"]}}
+{
+ "v": 1,
+ "seq": 42,
+ "ts": "2026-12-10T19:16:40Z",
+ "type": "record.committed",
+ "source": "catalog",
+ "data": {
+  "record_id": "rg:0d78f9b4-0000-4000-8000-000000000002",
+  "artist": "GRiZ",
+  "title": "Mad Liberation",
+  "rule": "handful",
+  "evidence": [
+   "3 songs in tracklist order",
+   "album name agrees on 3/3"
+  ]
+ }
+}

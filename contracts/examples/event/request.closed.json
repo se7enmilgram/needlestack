@@ -1,0 +1,11 @@
+{
+ "v": 1,
+ "seq": 45,
+ "ts": "2026-12-10T19:17:10Z",
+ "type": "request.closed",
+ "source": "cli",
+ "data": {
+  "id": "r1",
+  "reason": "dropped"
+ }
+}

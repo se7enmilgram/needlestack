@@ -1,1 +1,10 @@
-{"v":1,"seq":116,"ts":"2026-12-10T21:02:00Z","type":"record.undone","source":"cli","data":{"record_id":"r-mad-liberation"}}
+{
+ "v": 1,
+ "seq": 43,
+ "ts": "2026-12-10T19:16:50Z",
+ "type": "record.undone",
+ "source": "cli",
+ "data": {
+  "record_id": "rg:0d78f9b4-0000-4000-8000-000000000002"
+ }
+}

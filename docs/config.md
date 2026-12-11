@@ -1,17 +1,20 @@
-# vinyl.toml (draft)
+# vinyl.toml
 
-One file, a section per component; each component reads only its own section plus `[urls]`. Secrets come from
-the environment (`VINYL_*`), never the file. A JSON Schema + example-config test will be added with the first
-component that reads it (see testing.md: no config key without a test).
+Contract: [`contracts/schemas/config.schema.json`](../contracts/schemas/config.schema.json) - every key and its
+default. Example: [`vinyl.example.toml`](../vinyl.example.toml). Load with `vinyl_contracts.load_config()`.
 
-```toml
-[site]      title = "Our Records"
-[urls]      web_api = "http://pi.local:8080"   catalog = "http://pi.local:8081"   identifier = "http://pi.local:8082"
-[capture]   device = "hw:1,0"   bitrate = 192
-[identifier] retain_days = 180   pending_days = 365   recognizers = []        # e.g. ["shazam"]
-[catalog]   commit_rule = "handful"   handful = 3
-[outputs.site_publish] enabled = false
-[outputs.events]       enabled = false   mqtt = ""   webhooks = []
-[outputs.hls]          enabled = false
-[exposure]  kind = "none"     # none | tailscale-funnel | proxy
-```
+**An empty file is a working install:** one host, local fingerprints + manual labels, the page on the LAN, nothing
+exposed, no outputs, 14 days of events. Secrets (`VINYL_ADMIN_TOKEN`, recognizer keys, forge tokens) come from the
+environment, never from this file.
+
+| Section | What |
+|---|---|
+| `[site]` | page title |
+| `[urls]` | where each component is reachable; defaults = one Compose project. Split hosts by changing these. |
+| `[capture]` | ALSA device, bitrate |
+| `[identifier]` | retention of rejected / unlabelled plays, opt-in `recognizers`, outbox size |
+| `[catalog]` | auto-commit rule (`handful` of N songs, `whole_side`, `never`), metadata lookups |
+| `[web_api]` | event DB path, `retention_days` (14), requests and presence (both off) |
+| `[exposure]` | `none` / `tailscale-funnel` / `proxy`, which public operations, CORS origins |
+| `[outputs]` | `site_publish` (GitHub or Forgejo Pages repo), `events` (MQTT / webhooks), `hls` - all off |
+| `[stack]` | image `registry` + `tag`, `ci` (`github` / `forgejo` / `none`) - per-install choices, no forge is required |

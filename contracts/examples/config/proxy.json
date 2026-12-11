@@ -1,0 +1,1 @@
+{"web_api":{"retention_days":30},"exposure":{"kind":"proxy","cors_origins":["https://example.github.io"]}}

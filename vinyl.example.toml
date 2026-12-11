@@ -1,0 +1,30 @@
+# vinyl.toml - every key is optional; this shows a two-host install with Shazam and MQTT turned on.
+[site]
+title = "Our Records"
+
+[urls]                       # the Pi runs capture/icecast/identifier, a small server runs the rest
+web_api    = "http://server.local:8080"
+catalog    = "http://server.local:8081"
+identifier = "http://turntable.local:8082"
+stream     = "http://turntable.local:8000/live.mp3"
+
+[capture]
+device = "hw:1,0"
+
+[identifier]
+recognizers = ["shazam"]     # opt-in; personal use
+
+[web_api]
+retention_days = 14
+requests = true
+
+[exposure]
+kind = "tailscale-funnel"
+
+[outputs.events]
+enabled = true
+mqtt = "mqtt://broker.local:1883/vinyl"
+
+[stack]
+registry = "ghcr.io/vinyl-core"
+ci = "github"

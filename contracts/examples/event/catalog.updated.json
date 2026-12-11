@@ -1,1 +1,11 @@
-{"v":1,"seq":117,"ts":"2026-12-10T21:02:05Z","type":"catalog.updated","source":"catalog","data":{"records":412,"version":"b507a824f3"}}
+{
+ "v": 1,
+ "seq": 26,
+ "ts": "2026-12-10T19:11:43Z",
+ "type": "catalog.updated",
+ "source": "catalog",
+ "data": {
+  "count": 289,
+  "etag": "c0ffee01"
+ }
+}

@@ -2,20 +2,29 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://vinyl-core.local/schemas/now.schema.json",
   "title": "GET /now (web-api)",
-  "description": "Live state for the page and for clients that do not want the feed.",
+  "description": "Live state for the page. Equal to fold_now(event feed) - see tests/contract/test_now_fold.py. Shape follows the existing now.json plus v/seq.",
   "type": "object",
-  "required": ["v", "playing", "seq"],
+  "required": ["v", "seq", "live", "playing", "listeners", "where", "party", "party_id", "party_manual", "requests_mode", "party_ends", "requests"],
   "additionalProperties": false,
   "properties": {
     "v": {"const": 1},
     "seq": {"type": "integer", "minimum": 0, "description": "Last event seq folded into this state."},
-    "playing": {"type": "boolean"},
-    "play_id": {"type": "integer", "minimum": 1},
-    "track": {"$ref": "event.schema.json#/$defs/track"},
-    "since": {"type": "string", "format": "date-time"},
+    "live": {"type": "boolean"},
+    "playing": {"oneOf": [{"type": "null"}, {"$ref": "event.schema.json#/$defs/track"}],
+                "description": "Current track; null when not live or not yet identified."},
+    "play_id": {"$ref": "event.schema.json#/$defs/play_id"},
     "listeners": {"type": "integer", "minimum": 0},
-    "stream_url": {"type": "string"}
+    "where": {"type": "array", "items": {"$ref": "event.schema.json#/$defs/place"}},
+    "party": {"type": "boolean"},
+    "party_id": {"type": ["integer", "null"]},
+    "party_manual": {"type": "boolean"},
+    "requests_mode": {"enum": ["auto", "open", "closed"]},
+    "party_ends": {"type": ["integer", "null"]},
+    "requests": {"type": "array", "items": {"$ref": "event.schema.json#/$defs/request"},
+                 "description": "Open requests, most votes first then oldest; empty unless party."}
   },
-  "if": {"properties": {"playing": {"const": true}}},
-  "then": {"required": ["play_id"]}
+  "allOf": [
+    {"if": {"properties": {"live": {"const": false}}}, "then": {"properties": {"playing": {"type": "null"}}}},
+    {"if": {"properties": {"party": {"const": false}}}, "then": {"properties": {"requests": {"maxItems": 0}, "party_id": {"type": "null"}}}}
+  ]
 }

@@ -1,0 +1,13 @@
+# Contract + unit tests. Same file for GitHub and Forgejo except the runner label.
+# Which one runs is the stack choice in vinyl.toml [stack] ci; the other copy is simply ignored.
+name: test
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: sh tools/ci.sh

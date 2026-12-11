@@ -1,1 +1,17 @@
-{"v":1,"seq":113,"ts":"2026-12-10T20:22:00Z","type":"question.answered","source":"cli","data":{"question_id":"q-31","answer":"record","record":{"record_id":"r-twin-peaks","artist":"Mountain","title":"Twin Peaks","side":"A"}}}
+{
+ "v": 1,
+ "seq": 23,
+ "ts": "2026-12-10T19:11:40Z",
+ "type": "question.answered",
+ "source": "cli",
+ "data": {
+  "question_id": "q-1",
+  "answer": "record",
+  "record": {
+   "record_id": "local:7",
+   "artist": "Mountain",
+   "title": "Twin Peaks",
+   "side": "A"
+  }
+ }
+}

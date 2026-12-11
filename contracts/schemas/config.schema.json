@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vinyl-core.local/schemas/config.schema.json",
+  "title": "vinyl.toml",
+  "description": "One file, a section per component. Every key has a default: an empty file is a working single-host install (local identification, manual labels, LAN page, no exposure, no outputs). Secrets come from VINYL_* env vars, never this file.",
+  "type": "object",
+  "additionalProperties": false,
+  "default": {},
+  "properties": {
+    "site": {"type": "object", "additionalProperties": false, "default": {},
+      "properties": {"title": {"type": "string", "default": "Now spinning"}}},
+    "urls": {"type": "object", "additionalProperties": false, "default": {},
+      "description": "Where each component is reachable from the others. Defaults = one Compose project.",
+      "properties": {
+        "web_api":    {"type": "string", "format": "uri", "default": "http://web-api:8080"},
+        "catalog":    {"type": "string", "format": "uri", "default": "http://catalog:8081"},
+        "identifier": {"type": "string", "format": "uri", "default": "http://identifier:8082"},
+        "stream":     {"type": "string", "format": "uri", "default": "http://icecast:8000/live.mp3"}}},
+    "capture": {"type": "object", "additionalProperties": false, "default": {},
+      "properties": {
+        "device":  {"type": "string", "default": "default", "description": "ALSA device, e.g. hw:1,0."},
+        "bitrate": {"type": "integer", "enum": [128, 160, 192, 256, 320], "default": 192}}},
+    "identifier": {"type": "object", "additionalProperties": false, "default": {},
+      "properties": {
+        "retain_days":  {"type": "integer", "minimum": 1, "default": 180, "description": "Keep rejected plays this long."},
+        "pending_days": {"type": "integer", "minimum": 1, "default": 365, "description": "Keep unlabelled plays this long."},
+        "recognizers":  {"type": "array", "uniqueItems": true, "default": [],
+                         "items": {"x-open-enum": true, "enum": ["shazam", "acoustid"]},
+                         "description": "Opt-in. shazam uses an unofficial API: personal use only."},
+        "outbox_max":   {"type": "integer", "minimum": 100, "default": 100000,
+                         "description": "Events queued locally while web-api is unreachable."}}},
+    "catalog": {"type": "object", "additionalProperties": false, "default": {},
+      "properties": {
+        "commit_rule": {"enum": ["handful", "whole_side", "never"], "default": "handful"},
+        "handful":     {"type": "integer", "minimum": 2, "maximum": 10, "default": 3},
+        "lookups":     {"type": "array", "uniqueItems": true, "default": ["musicbrainz"],
+                        "items": {"x-open-enum": true, "enum": ["musicbrainz", "discogs", "apple", "wikipedia"]}}}},
+    "web_api": {"type": "object", "additionalProperties": false, "default": {},
+      "properties": {
+        "db":             {"type": "string", "default": "/data/events.sqlite3"},
+        "retention_days": {"type": "integer", "minimum": 1, "default": 14},
+        "requests":       {"type": "boolean", "default": false, "description": "Party requests (off by default)."},
+        "presence":       {"type": "boolean", "default": false, "description": "Listener places (off by default)."}}},
+    "exposure": {"type": "object", "additionalProperties": false, "default": {},
+      "properties": {
+        "kind": {"enum": ["none", "tailscale-funnel", "proxy"], "default": "none"},
+        "public_operations": {"type": "array", "uniqueItems": true,
+          "default": ["getNow", "getEvents", "getStream", "addRequest", "voteRequest"],
+          "items": {"type": "string"},
+          "description": "operationIds reachable from the internet. Must be a subset of x-access=public in openapi.json (tested). Admin operations can never be listed."},
+        "cors_origins": {"type": "array", "items": {"type": "string"}, "default": []}}},
+    "outputs": {"type": "object", "additionalProperties": false, "default": {},
+      "properties": {
+        "site_publish": {"type": "object", "additionalProperties": false, "default": {},
+          "properties": {"enabled": {"type": "boolean", "default": false},
+                         "forge": {"enum": ["github", "forgejo"], "default": "github"},
+                         "repo": {"type": "string", "default": ""}}},
+        "events": {"type": "object", "additionalProperties": false, "default": {},
+          "properties": {"enabled": {"type": "boolean", "default": false},
+                         "mqtt": {"type": "string", "default": "", "description": "mqtt://host:1883/prefix; empty = off."},
+                         "webhooks": {"type": "array", "items": {"type": "string", "format": "uri"}, "default": []},
+                         "types": {"type": "array", "items": {"type": "string"}, "default": ["*"]}}},
+        "hls": {"type": "object", "additionalProperties": false, "default": {},
+          "properties": {"enabled": {"type": "boolean", "default": false},
+                         "segment_s": {"type": "integer", "minimum": 2, "maximum": 10, "default": 6}}}}},
+    "stack": {"type": "object", "additionalProperties": false, "default": {},
+      "description": "Where this install's images and CI live. A stack-level choice, not code.",
+      "properties": {
+        "registry": {"type": "string", "default": "ghcr.io/vinyl-core", "description": "Image prefix; any OCI registry (GHCR, Forgejo, Docker Hub, local)."},
+        "tag":      {"type": "string", "default": "latest"},
+        "ci":       {"enum": ["github", "forgejo", "none"], "default": "github"}}}
+  }
+}
