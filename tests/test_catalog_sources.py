@@ -277,9 +277,9 @@ def test_cover_falls_back_to_the_release_group(net, store, tmp_path, clock):
     assert r["cover"].endswith(".png")                 # release front 404 -> release-group front
 
 
-def test_unimplemented_sources_are_noted_not_fatal(net, store, tmp_path, clock):
-    r = resolver(net, store, tmp_path, clock, lookups=["apple", "musicbrainz"]).resolve({"musicbrainz": GYBR})
-    assert r["status"] == "found" and "apple: not available yet" in r["notes"]
+def test_unknown_sources_are_noted_not_fatal(net, store, tmp_path, clock):
+    r = resolver(net, store, tmp_path, clock, lookups=["bandcamp", "musicbrainz"]).resolve({"musicbrainz": GYBR})
+    assert r["status"] == "found" and "bandcamp: not available yet" in r["notes"]
 
 
 def test_offline_is_an_error_result_not_a_crash(store, tmp_path, clock):
@@ -324,3 +324,113 @@ def test_resolved_records_go_into_the_store(net, store, tmp_path, clock, choice)
     check_draft(r["draft"])
     rec = store.add(to_record(r, shelf="Rock"))
     assert rec["tracks"] and rec["shelf"] == "Rock"
+
+
+# ---------- Apple Music ----------
+from needlestack.catalog.sources.apple import Apple, clean
+from needlestack.catalog.sources.wikipedia import Wikipedia, plain, tracklists
+
+WU = "apple:1746566237"
+
+
+@pytest.mark.parametrize("raw,want", [
+    ("Enter the Wu-Tang (36 Chambers)", "Enter the Wu-Tang (36 Chambers)"),
+    ("Closer (40th Anniversary) [2020 Digital Master]", "Closer"),
+    ("Triumph - Single", "Triumph"),
+    ("Tearz (feat. RZA & Ghostface Killah)", "Tearz"),
+    ("Can It Be All So Simple (Radio Edit)", "Can It Be All So Simple (Radio Edit)"),
+    ("Dead Souls (Live)", "Dead Souls (Live)"),
+])
+def test_apple_titles(raw, want):
+    assert clean(raw) == want
+
+
+def test_apple_search_finds_the_album_not_the_compilations(http):
+    hits = Apple(http).search("Wu-Tang Clan", "Enter the Wu-Tang (36 Chambers)")
+    assert hits[0]["ref"] == WU and hits[0]["year"] == "1993"
+    assert all("Essential" not in h["title"] for h in hits)
+
+
+def test_apple_draft(http):
+    d = Apple(http).draft(WU)
+    assert d["artist"] == "Wu-Tang Clan" and d["title"] == "Enter the Wu-Tang (36 Chambers)" and not d["vinyl"]
+    assert [t["n"] for t in d["tracks"]] == [str(i) for i in range(1, 10)]
+    assert d["tracks"][-1]["title"] == "Tearz" and all(t["len"] for t in d["tracks"])
+    assert d["covers"][0].endswith("600x600bb.jpg")
+    check_draft(d)
+
+
+def test_apple_is_digital_so_a_name_match_is_review(net, store, tmp_path, clock):
+    r = resolver(net, store, tmp_path, clock, lookups=["apple"], artwork=["apple"]).resolve(
+        {"artist": "Wu-Tang Clan", "title": "Enter the Wu-Tang (36 Chambers)"})
+    assert r["status"] == "review" and "vinyl" in r["reason"] and r["cover"]
+
+
+def test_apple_link(net, store, tmp_path, clock):
+    r = resolver(net, store, tmp_path, clock).resolve({"url": "https://music.apple.com/us/album/enter-the-wu-tang-36-chambers/1746566237"})
+    assert r["status"] == "found" and r["draft"]["id"] == WU
+
+
+# ---------- Wikipedia ----------
+
+def test_wikitext_plain():
+    assert plain("[[Shadowplay (Joy Division song)|Shadowplay]]<ref>x</ref>") == "Shadowplay"
+    assert plain("'''\"New Dawn Fades\"'''") == "New Dawn Fades"
+
+
+def test_tracklists_by_side_and_by_disc():
+    text = ("{{Track listing\n| headline = Disc one\n| title1 = One\n| length1 = 1:00\n| title2 = Two\n}}\n"
+            "{{Track listing\n| headline = Disc two\n| title1 = Three\n}}")
+    assert tracklists(text) == [{"side": None, "tracks": [(1, "One", 60.0), (2, "Two", None)]},
+                                {"side": None, "tracks": [(1, "Three", None)]}]
+
+
+def test_wikipedia_draft_with_sides(http):
+    d = Wikipedia(http).draft("wikipedia:en:50001")
+    assert d["artist"] == "Joy Division" and d["year"] == "1979" and d["genres"] == ["Post-punk", "Gothic rock"]
+    assert [t["n"] for t in d["tracks"]] == [f"A{i}" for i in range(1, 6)] + [f"B{i}" for i in range(1, 6)]
+    assert d["tracks"][1] == {"n": "A2", "title": "Day of the Lords", "len": 288.0}
+    assert d["tracks"][6]["title"] == "Shadowplay"
+    check_draft(d)
+
+
+def test_wikipedia_numbered_straight_through_restarts_per_side(http):
+    """Articles often number 1..17 across four sides: side two's first track is still B1."""
+    d = Wikipedia(http).draft("wikipedia:en:Goodbye_Yellow_Brick_Road")
+    ns = [t["n"] for t in d["tracks"]]
+    assert ns[:4] == ["A1", "A2", "A3", "B1"] and ns[-1] == "D5" and len(ns) == 17
+    assert d["genres"] == ["Pop rock", "Glam rock"] and d["year"] == "1973"
+
+
+def test_wikipedia_search_skips_a_tribute_of_the_same_name(net, store, tmp_path, clock):
+    r = resolver(net, store, tmp_path, clock, lookups=["wikipedia"], artwork=["wikipedia"]).resolve(
+        {"artist": "Joy Division", "title": "Unknown Pleasures"})
+    assert r["status"] == "found" and r["draft"]["id"] == "wikipedia:en:50001" and r["cover"]
+    assert any("prop=pageimages" in u for u, _ in net.calls)
+
+
+def test_wikipedia_link_and_missing_article(net, store, tmp_path, clock):
+    res = resolver(net, store, tmp_path, clock)
+    assert res.resolve({"url": "https://en.wikipedia.org/wiki/Unknown_Pleasures_(nope)"})["status"] == "error"
+    assert parse_ref("https://en.wikipedia.org/wiki/Unknown_Pleasures") == ("wikipedia-page", "en:Unknown_Pleasures")
+
+
+def test_wikipedia_details_fill_a_discogs_record(net, store, tmp_path, clock):
+    """Discogs names the pressing you own; Wikipedia, listed first in lookups, supplies the genres."""
+    r = resolver(net, store, tmp_path, clock, lookups=["wikipedia", "musicbrainz"]).resolve({"discogs": 1674233})
+    assert r["draft"]["id"] == "discogs:1674233" and r["draft"]["genres"] == ["Post-punk", "Gothic rock"]
+    assert r["draft"]["styles"] == ["New Wave", "Post-Punk"]
+
+
+def test_no_source_is_unavailable_any_more(net, store, tmp_path, clock):
+    r = resolver(net, store, tmp_path, clock, lookups=["apple", "wikipedia", "discogs", "musicbrainz"]).resolve({"musicbrainz": GYBR})
+    assert not any("not available" in n for n in r["notes"])
+
+
+@pytest.mark.parametrize("choice", [{"url": "https://music.apple.com/us/album/enter-the-wu-tang-36-chambers/1746566237"},
+                                    {"url": "https://en.wikipedia.org/wiki/Goodbye_Yellow_Brick_Road"}])
+def test_apple_and_wikipedia_records_go_into_the_store(net, store, tmp_path, clock, choice):
+    vc.validate("api#/$defs/add_record", choice)
+    r = resolver(net, store, tmp_path, clock).resolve(choice)
+    assert r["status"] == "found", r
+    assert store.add(to_record(r))["tracks"]

@@ -12,7 +12,8 @@ import urllib.request
 
 from needlestack import __version__
 
-GAPS = {"musicbrainz.org": 1.1, "api.discogs.com": 2.5, "coverartarchive.org": 0.0}   # seconds between requests
+GAPS = {"musicbrainz.org": 1.1, "api.discogs.com": 2.5, "coverartarchive.org": 0.0, "itunes.apple.com": 3.0,
+        "en.wikipedia.org": 1.0, "upload.wikimedia.org": 0.0}   # seconds between requests
 RETRY = (429, 500, 502, 503, 504)
 CACHE_S = 30 * 86400
 

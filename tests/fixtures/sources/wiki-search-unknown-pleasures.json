@@ -1,0 +1,17 @@
+{
+ "batchcomplete": true,
+ "query": {
+  "search": [
+   {
+    "ns": 0,
+    "title": "Unknown Pleasures",
+    "pageid": 50001
+   },
+   {
+    "ns": 0,
+    "title": "Unknown Pleasures (tribute album)",
+    "pageid": 50002
+   }
+  ]
+ }
+}

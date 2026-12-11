@@ -40,6 +40,7 @@
 | 36 | 2026-12-11 | Catalog sources are adapters that produce **drafts** (`catalog#/$defs/draft`). Identity comes from the source that named the record; details follow `[catalog] lookups`, covers follow `[catalog] artwork`. A link's own source always works, whatever the config. Apple and Wikipedia stay listed but are unimplemented (skipped with a note). |
 | 37 | 2026-12-11 | Choosing the pressing: songs heard and their order first, then vinyl, the most common vinyl track count, side letters, earliest. A match by name can come back as `review`; links are trusted. |
 | 38 | 2026-12-11 | Polite HTTP is core: a User-Agent with `[catalog] contact`, per-host gaps (MusicBrainz 1.1 s, Discogs 2.5 s), retries honouring Retry-After, a 30-day cache in the catalog database, and tokens never in cache keys. Tests serve trimmed real-shape fixtures by URL and fail on any unrouted URL. |
+| 39 | 2026-12-11 | Apple Music (iTunes Search API) and Wikipedia (MediaWiki API) are sources too; neither needs a key. Apple is digital-only, so a match by name is always `review`. Wikipedia counts only album articles whose infobox artist matches, and its covers are the article's lead image. Wikipedia fixtures are synthetic, so no CC BY-SA text is in the repo. |
 
 ## Open
 

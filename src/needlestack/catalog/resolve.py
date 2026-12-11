@@ -14,9 +14,11 @@ from pathlib import Path
 import needlestack.contracts as vc
 
 from .http import Http, SourceError
-from .sources import parse_ref, source_of
+from .sources import parse_ref, ref_of, source_of
+from .sources.apple import Apple
 from .sources.discogs import Discogs
 from .sources.musicbrainz import MusicBrainz
+from .sources.wikipedia import Wikipedia
 from .text import main_artist, same, title_tier
 
 DETAIL_FIELDS = ("year", "genres", "styles", "genre")
@@ -26,7 +28,8 @@ def make_sources(cfg, http, discogs_token=None):
     """Instances of every source the config names (lookups + artwork). Names without an implementation yet are
     reported, not fatal."""
     wanted = list(dict.fromkeys([*cfg.get("lookups", ["musicbrainz"]), *cfg.get("artwork", ["musicbrainz"]), "musicbrainz"]))
-    impl = {"musicbrainz": lambda: MusicBrainz(http), "discogs": lambda: Discogs(http, discogs_token)}
+    impl = {"musicbrainz": lambda: MusicBrainz(http), "discogs": lambda: Discogs(http, discogs_token),
+            "apple": lambda: Apple(http), "wikipedia": lambda: Wikipedia(http, cfg.get("wikipedia_lang", "en"))}
     # every implemented source is available for links (a Discogs link works with the default config); only the
     # configured ones are consulted for names, details and covers
     return {n: f() for n, f in impl.items()}, [n for n in wanted if n not in impl]
@@ -115,8 +118,13 @@ class Resolver:
                 raw = choice.get("url") or choice.get("musicbrainz") or f"discogs:{choice['discogs']}"
                 kind, rid = parse_ref(raw)
                 primary_name = source_of(kind)
-                ref = {"mb-rg": f"rg:{rid}", "mb-release": f"mb:{rid}"}.get(kind, f"{kind}:{rid}")
+                ref = ref_of(kind, rid)
             primary = self.sources[primary_name].draft(ref, heard)
+            if hit and not same(main_artist(primary["artist"]), main_artist(choice["artist"])):
+                alt = next((h for h in hits[1:] if h["source"] == primary_name), None)
+                if alt is None:
+                    return {"status": "notfound", "draft": None, "cover": None, "reason": None, "notes": notes}
+                hit, primary = alt, self.sources[primary_name].draft(alt["ref"], heard)
         except SourceError as e:
             return {"status": "error", "draft": None, "cover": None, "reason": str(e), "notes": notes}
         drafts = {primary_name: primary}
@@ -137,9 +145,12 @@ class Resolver:
         return {"status": "review" if review else "found", "draft": merged, "cover": cover, "reason": review, "notes": notes}
 
     def _match(self, src, primary, heard):
+        artist = main_artist(primary["artist"])
         for h in src.search(primary["artist"], primary["title"]):
-            if title_tier(h["title"], primary["title"]) == 2 and same(main_artist(h["artist"]), main_artist(primary["artist"])):
-                return src.draft(h["ref"], heard)
+            if title_tier(h["title"], primary["title"]) == 2 and same(main_artist(h["artist"]), artist):
+                d = src.draft(h["ref"], heard)
+                if same(main_artist(d["artist"]), artist):         # e.g. a tribute album of the same name
+                    return d
         return None
 
     def _cover(self, rid, drafts, notes):

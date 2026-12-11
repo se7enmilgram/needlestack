@@ -1,0 +1,15 @@
+{
+ "query": {
+  "pages": [
+   {
+    "pageid": 50001,
+    "title": "Unknown Pleasures",
+    "thumbnail": {
+     "source": "https://upload.wikimedia.org/wikipedia/en/thumb/example/500px-UnknownPleasures.jpg",
+     "width": 500,
+     "height": 500
+    }
+   }
+  ]
+ }
+}

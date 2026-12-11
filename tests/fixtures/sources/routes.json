@@ -114,5 +114,61 @@
  [
   "//i\\.discogs\\.com/",
   "cover.jpg"
+ ],
+ [
+  "itunes\\.apple\\.com/search\\?.*Wu-Tang",
+  "apple-search-wu-tang.json"
+ ],
+ [
+  "itunes\\.apple\\.com/search",
+  "apple-search-empty.json"
+ ],
+ [
+  "itunes\\.apple\\.com/lookup\\?id=1746566237",
+  "apple-lookup-1746566237.json"
+ ],
+ [
+  "itunes\\.apple\\.com/lookup",
+  "apple-search-empty.json"
+ ],
+ [
+  "//is[0-9]-ssl\\.mzstatic\\.com/",
+  "cover.jpg"
+ ],
+ [
+  "wikipedia\\.org/w/api\\.php\\?.*list=search.*Unknown\\+Pleasures",
+  "wiki-search-unknown-pleasures.json"
+ ],
+ [
+  "wikipedia\\.org/w/api\\.php\\?.*list=search",
+  "wiki-search-empty.json"
+ ],
+ [
+  "wikipedia\\.org/w/api\\.php\\?.*action=parse.*pageid=50001",
+  "wiki-parse-50001.json"
+ ],
+ [
+  "wikipedia\\.org/w/api\\.php\\?.*action=parse.*pageid=50002",
+  "wiki-parse-50002.json"
+ ],
+ [
+  "wikipedia\\.org/w/api\\.php\\?.*action=parse.*page=Goodbye\\+Yellow\\+Brick\\+Road",
+  "wiki-parse-gybr.json"
+ ],
+ [
+  "wikipedia\\.org/w/api\\.php\\?.*action=parse",
+  "wiki-parse-missing.json"
+ ],
+ [
+  "wikipedia\\.org/w/api\\.php\\?.*prop=pageimages.*pageids=50001",
+  "wiki-pageimages-50001.json"
+ ],
+ [
+  "wikipedia\\.org/w/api\\.php\\?.*prop=pageimages",
+  "wiki-search-empty.json"
+ ],
+ [
+  "//upload\\.wikimedia\\.org/",
+  "cover.jpg"
  ]
 ]

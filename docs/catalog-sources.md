@@ -8,7 +8,10 @@ turns the source's data into a **draft**: the record as that source sees it. Dra
 |---|---|---|---|
 | MusicBrainz + Cover Art Archive | `musicbrainz` | release groups, pressings, track lists with lengths, genres, covers, public collections | nothing (the default) |
 | Discogs | `discogs` | releases and masters, track lists, genres and styles, images, public collections | nothing for links and collections; `NEEDLESTACK_DISCOGS_TOKEN` for search by name |
-| Apple Music, Wikipedia | `apple`, `wikipedia` | not implemented yet: listed in `lookups` they are skipped, with a note | |
+| Apple Music (iTunes Search API) | `apple` | albums, track lengths, a genre, artwork (600 px); digital editions only, so a match by name is always `review` | nothing |
+| Wikipedia (MediaWiki API) | `wikipedia` | album articles: track listings by side with lengths, release year, genres, the lead image as cover | nothing; `[catalog] wikipedia_lang` (default `en`) for searches |
+
+Any other name in `lookups` or `artwork` is skipped, with a note.
 
 ## How a record is resolved
 
@@ -24,6 +27,13 @@ You give the catalog a link, an id, or an artist and a title (`addRecord`, or `n
   - A MusicBrainz record is `rg:<release group>`: the album, whatever the pressing. Its `release` field is the
     pressing whose track list is used (`mb:<release>`).
   - A Discogs record is `discogs:<release>`. A Discogs master resolves to its main release.
+  - An Apple record is `apple:<album id>`; a Wikipedia record is `wikipedia:<lang>:<page id>`.
+- **Apple:** among editions of an album, the one with the fewest tracks wins: the plain album, not the collector's
+  edition with a bonus disc. Edition tags ("[2020 Digital Master]", "(Deluxe)") and "(feat. ...)" credits are
+  removed; "(Live)", "(Radio Edit)" and parts of the real title such as "(36 Chambers)" stay.
+- **Wikipedia:** an article counts only if it has `{{Infobox album}}` and the infobox artist matches, which rules
+  out tribute albums of the same name. "Side one" headlines become side letters and every side restarts at 1, even
+  when the article numbers straight through the album. Other blocks (discs) are numbered per block.
 - **Choosing the pressing:** when you link a release group rather than a pressing, the catalog picks one. It prefers
   a pressing that contains the songs you've heard, in the order you heard them. After that it prefers vinyl, then
   the most common vinyl track count (not a bonus-track reissue or one disc of a set), then side-lettered numbering,
@@ -38,8 +48,8 @@ You give the catalog a link, an id, or an artist and a title (`addRecord`, or `n
 
 - **User-Agent:** every request carries `Needlestack/<version> ( <[catalog] contact> )`. MusicBrainz and Discogs
   require a contact. The default is the project URL; set your own so they can reach you.
-- **Rate limits:** requests to one host are at least 1.1 s apart for MusicBrainz and 2.5 s for Discogs; the Cover
-  Art Archive has no gap. Responses 429 and 5xx are retried, honouring `Retry-After`. Other errors are not retried.
+- **Rate limits:** requests to one host are at least 1.1 s apart for MusicBrainz, 2.5 s for Discogs, 3 s for
+  Apple and 1 s for Wikipedia; image hosts have no gap. Responses 429 and 5xx are retried, honouring `Retry-After`. Other errors are not retried.
 - **Cache:** responses are cached in the catalog's database for 30 days, 404s included. A Discogs token is sent as
   a header and is never part of a cache key.
 - **Offline:** a source that can't answer gives a `SourceError`. The catalog notes it and carries on with the next
