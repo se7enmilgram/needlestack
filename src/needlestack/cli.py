@@ -22,7 +22,7 @@ import urllib.request
 import needlestack.contracts as vc
 
 LATER = {"announce": "identifier", "label": "identifier", "plays": "identifier", "restore": "identifier",
-         "party": "web-api requests", "drop": "web-api requests", "calibrate": "capture"}
+         "party": "web-api requests", "drop": "web-api requests", "calibrate": "capture", "relay": "streaming (on | off | status)"}
 
 
 class Unreachable(Exception):

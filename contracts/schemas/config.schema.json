@@ -368,6 +368,59 @@
               "default": 6
             }
           }
+        },
+        "relay": {
+          "type": "object",
+          "additionalProperties": false,
+          "default": {},
+          "description": "Relay the turntable to an external Icecast mount while a record plays. Off by default. The source password comes from NEEDLESTACK_RELAY_PASSWORD, never from the URL.",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false
+            },
+            "url": {
+              "anyOf": [
+                {
+                  "const": ""
+                },
+                {
+                  "type": "string",
+                  "pattern": "^icecasts?://[^:@/\\s]+@[^/:@\\s]+(:[0-9]{1,5})?/[^\\s]+$",
+                  "description": "icecast://user@host:port/mount (no password)"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^env:[A-Z][A-Z0-9_]*$"
+                }
+              ],
+              "default": ""
+            },
+            "format": {
+              "enum": [
+                "mp3",
+                "ogg"
+              ],
+              "default": "mp3",
+              "description": "mp3 passes the local stream through as is; ogg re-encodes to Vorbis."
+            },
+            "name": {
+              "type": "string",
+              "default": "Needlestack"
+            },
+            "precedence": {
+              "type": "string",
+              "pattern": "^(/[^\\s]+)?$",
+              "default": "",
+              "description": "A mount on the same server that takes precedence over this one (a live mount whose fallback is ours); shown in status."
+            },
+            "idle_s": {
+              "type": "integer",
+              "minimum": 30,
+              "default": 300,
+              "description": "Disconnect after this long without music."
+            }
+          }
         }
       }
     },

@@ -17,6 +17,7 @@ It doesn't print them.
 | `NEEDLESTACK_ADMIN_TOKEN` | the CLI and admin API | generated on the machine | `services` (automatic) | |
 | `NEEDLESTACK_DISCOGS_TOKEN` | Discogs links, imports, lookups | discogs.com → Settings → Developers → *Generate new token* | `discogs` | asking Discogs whose token it is |
 | `NEEDLESTACK_MQTT_PASSWORD` (+ user in `outputs.events.mqtt`) | events → MQTT | a new broker user that may publish under one prefix (see below) | `outputs` | an MQTT login (CONNECT/DISCONNECT): nothing is published |
+| `NEEDLESTACK_RELAY_PASSWORD` (+ user in `outputs.relay.url`) | relay to an external Icecast mount | the server's operator: a source user, password and mount for you | `relay` | not checked: a source connection goes on air |
 | `NEEDLESTACK_WEBHOOK_<n>` | events → webhooks | e.g. a Home Assistant automation with a *Webhook* trigger | `outputs` | shape only: a test POST would fire the webhook |
 
 ## An MQTT user

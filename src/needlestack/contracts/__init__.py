@@ -174,6 +174,8 @@ def load_config(obj_or_path=None):
     bad = set(cfg["exposure"]["public_operations"]) - {o["id"] for o in operations() if o["access"] == "public"}
     if bad:
         raise ContractError("config", [f"exposure.public_operations: not public operations: {sorted(bad)}"])
+    if cfg["outputs"]["relay"]["enabled"] and not cfg["outputs"]["relay"]["url"]:
+        raise ContractError("config", ["outputs.relay: enabled without a url"])
     return cfg
 
 

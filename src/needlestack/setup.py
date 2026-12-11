@@ -131,10 +131,14 @@ def config_from_state(st, data_dir):
         cfg["catalog"]["contact"] = st["contact"]
     if st.get("recognizers"):
         cfg["identifier"] = {"recognizers": st["recognizers"]}
+    if st.get("relay_url"):                             # kept when switched off, so `./setup.sh relay` is a toggle
+        cfg.setdefault("outputs", {})["relay"] = {"enabled": bool(st.get("relay")), "url": st["relay_url"],
+                                                  "format": st.get("relay_format", "mp3"),
+                                                  "precedence": st.get("relay_precedence", "")}
     if st.get("events"):                                # values that are credentials stay in secrets.env
         n = int(st.get("webhooks", 0))
-        cfg["outputs"] = {"events": {"enabled": True, "mqtt": st.get("mqtt", ""),
-                                 "webhooks": [f"env:NEEDLESTACK_WEBHOOK_{i}" for i in range(1, n + 1)]}}
+        cfg.setdefault("outputs", {})["events"] = {"enabled": True, "mqtt": st.get("mqtt", ""),
+                                 "webhooks": [f"env:NEEDLESTACK_WEBHOOK_{i}" for i in range(1, n + 1)]}
     return cfg
 
 

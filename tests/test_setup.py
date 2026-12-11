@@ -276,6 +276,33 @@ def test_outputs_keep_credentials_in_secrets_only(box):
     assert vc.load_config(str(conf / "needlestack.toml"))["outputs"]["events"]["enabled"] is False
 
 
+def test_relay_toggles_and_keeps_the_password_in_secrets(box):
+    r = box(["relay"], answers("y", "radio.example.org", "", "autoplay", "dj", "/live", "", "pw-s3cret"))
+    assert r.returncode == 0, r.stdout + r.stderr
+    conf = box.conf
+    rel = vc.load_config(str(conf / "needlestack.toml"))["outputs"]["relay"]
+    assert rel == {"enabled": True, "url": "icecast://dj@radio.example.org:8000/autoplay", "format": "mp3",
+                   "precedence": "/live", "name": "Needlestack", "idle_s": 300}
+    assert "NEEDLESTACK_RELAY_PASSWORD=pw-s3cret" in (conf / "secrets.env").read_text()
+    for f in ("needlestack.toml", "setup.state"):
+        assert "pw-s3cret" not in (conf / f).read_text()
+    assert "pw-s3cret" not in r.stdout and "not test-connected" in r.stdout
+
+    box(["relay"], answers("n"))                                   # off: settings and password kept
+    rel = vc.load_config(str(conf / "needlestack.toml"))["outputs"]["relay"]
+    assert rel["enabled"] is False and rel["url"].endswith("/autoplay")
+    assert "NEEDLESTACK_RELAY_PASSWORD" in (conf / "secrets.env").read_text()
+    box(["relay"], answers("y", "", "", "", "", "", "", ""))      # back on with every answer kept
+    assert vc.load_config(str(conf / "needlestack.toml"))["outputs"]["relay"]["enabled"] is True
+
+
+def test_relay_needs_a_password(box):
+    r = box(["relay"], answers("y", "radio.example.org", "", "", "", "", "", ""))
+    assert "needs a host and a password" in r.stdout
+    assert "relay" not in vc.load_config(str(box.conf / "needlestack.toml"))["outputs"] or \
+        vc.load_config(str(box.conf / "needlestack.toml"))["outputs"]["relay"]["enabled"] is False
+
+
 def test_status_lists_credentials_without_values(box):
     box(["discogs"], answers("tok-s3cret", "n"))
     r = box(["status"])
@@ -286,3 +313,8 @@ def test_status_lists_credentials_without_values(box):
 def test_help():
     r = subprocess.run(["bash", str(ROOT / "setup.sh"), "--help"], capture_output=True, text=True)
     assert r.returncode == 0 and "./setup.sh discogs" in r.stdout and "./setup.sh outputs" in r.stdout
+
+
+def test_relay_enabled_without_a_url_is_refused():
+    with pytest.raises(vc.ContractError, match="enabled without a url"):
+        vc.load_config({"outputs": {"relay": {"enabled": True}}})

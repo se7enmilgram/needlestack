@@ -5,6 +5,7 @@
 #   ./setup.sh audio          choose the audio input again (and test the level)
 #   ./setup.sh discogs        add or replace a Discogs token
 #   ./setup.sh outputs        publish events to MQTT / webhooks (e.g. Home Assistant)
+#   ./setup.sh relay          relay the turntable to an external Icecast server (on / off / change)
 #   ./setup.sh site | catalog | features | install | services | status
 #
 #   --yes       accept the current/default answer to every question
@@ -29,8 +30,8 @@ for arg in "$@"; do
   case $arg in
     --yes|-y) YES=1 ;;
     --dry-run) DRY=1 ;;
-    -h|--help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    all|site|audio|catalog|discogs|features|outputs|install|services|status) STEPS+=("$arg") ;;
+    -h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    all|site|audio|catalog|discogs|features|outputs|relay|install|services|status) STEPS+=("$arg") ;;
     *) echo "unknown option: $arg (see ./setup.sh --help)" >&2; exit 2 ;;
   esac
 done
@@ -279,6 +280,38 @@ step_outputs() {
   done_step outputs
 }
 
+step_relay() {
+  say "Relay to an external Icecast server (optional, off by default)"
+  note "While a record plays, the turntable is also streamed to a mount on someone's Icecast server (a shared"
+  note "station, a friend's radio). Ask its operator for a source user, password and mount made for you."
+  note "If the server falls back from a live mount to yours, name the live one: it takes precedence."
+  note "Capture and streaming are still being ported: this version saves the relay in your config."
+  local cur host port mount user prec fmt pw
+  cur=$(get relay_url "")
+  if ! yesno "Relay on?" "$( [ "$(get relay false)" = true ] && echo y || echo n)"; then
+    put relay false; [ -n "$cur" ] && note "off (settings kept: ./setup.sh relay turns it back on)"; done_step relay; return 0
+  fi
+  ask host "Server host" "$(get relay_host "")"
+  ask port "Port" "$(get relay_port 8000)"
+  ask mount "Mount" "$(get relay_mount /needlestack)"
+  ask user "Source user" "$(get relay_user source)"
+  ask prec "Mount that takes precedence over yours (Enter for none)" "$(get relay_precedence "")"
+  ask fmt "Format: mp3 (as is) or ogg" "$(get relay_format mp3)"
+  [ -n "$(secret_get NEEDLESTACK_RELAY_PASSWORD)" ] && note "a password is set; press Enter to keep it"
+  ask_secret pw "Source password"
+  [ -z "$pw" ] && pw=$(secret_get NEEDLESTACK_RELAY_PASSWORD)
+  case $mount in /*) ;; *) mount="/$mount" ;; esac
+  case $prec in ""|/*) ;; *) prec="/$prec" ;; esac
+  case $fmt in mp3|ogg) ;; *) fmt=mp3 ;; esac
+  if [ -z "$host" ] || [ -z "$pw" ]; then warn "needs a host and a password: relay left as it was"; return 0; fi
+  note "not test-connected: a source connection would go on air on that mount."
+  put relay_host "$host"; put relay_port "$port"; put relay_mount "$mount"; put relay_user "$user"
+  put relay_precedence "$prec"; put relay_format "$fmt"; put relay_url "icecast://$user@$host:$port$mount"; put relay true
+  secret_set NEEDLESTACK_RELAY_PASSWORD "$pw"
+  note "saved: $user@$host:$port$mount${prec:+ ($prec takes precedence)}"
+  done_step relay
+}
+
 write_config() {
   helper render "$STATE" "$DATA" > "$TOML.new"
   if [ -x "$VENV/bin/python" ]; then                       # full contract check once installed
@@ -351,6 +384,7 @@ step_status() {
     note "  MQTT:        $([ -n "$(get mqtt "")" ] && echo "$(get mqtt_user) at $(get mqtt_host):$(get mqtt_port)" || echo "off")"
     note "  webhooks:    $(get webhooks 0)"
   else note "  outputs:     off  (./setup.sh outputs)"; fi
+  note "  relay:       $([ "$(get relay false)" = true ] && echo "on: $(get relay_url)" || echo "off  (./setup.sh relay)")"
   python3 - "$RESULT" "$ok" "$DRY" "$TOML" <<'P'
 import json, sys, datetime
 path, ok, dry, toml = sys.argv[1], sys.argv[2] == "1", sys.argv[3] == "1", sys.argv[4]
@@ -363,7 +397,7 @@ P
     note "Add records:   needlestack add https://musicbrainz.org/release-group/...   or   needlestack add \"Artist\" \"Album\""
     [ -n "$(get discogs_user '')" ] && note "Import:        needlestack import discogs $(get discogs_user)"
     note "Your catalog:  http://$(hostname -I 2>/dev/null | awk '{print $1}'):8081/catalog.json"
-    note "Change something later: ./setup.sh audio | discogs | outputs | catalog | features | site"
+    note "Change something later: ./setup.sh audio | discogs | outputs | relay | catalog | features | site"
   else
     warn "something isn't running: journalctl -u needlestack-web-api -u needlestack-catalog -n 50"
     return 1
@@ -376,9 +410,9 @@ mkdir -p "$CONF"
 [ -f "$STATE" ] && note "using your earlier answers from $STATE"
 for s in "${STEPS[@]}"; do
   case $s in
-    all) step_preflight; step_install; step_site; step_audio; step_catalog; step_features; step_outputs; step_services; step_status ;;
+    all) step_preflight; step_install; step_site; step_audio; step_catalog; step_features; step_outputs; step_relay; step_services; step_status ;;
     install) step_preflight; step_install ;;
-    site|audio|catalog|discogs|features|outputs)
+    site|audio|catalog|discogs|features|outputs|relay)
       "step_$s"
       if [ -n "$(get done_services "")" ]; then step_services; step_status; else write_config; fi ;;
     services) step_services; step_status ;;
