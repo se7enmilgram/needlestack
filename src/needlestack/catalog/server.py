@@ -13,13 +13,15 @@ import os
 import re
 import threading
 import time
+import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlsplit
 
 import needlestack.contracts as vc
 
-from .service import NOT_BUILT, CatalogService, err
+from .feed import FeedFollower, http_fetch
+from .service import NOT_BUILT, CatalogService, Retry, err
 
 MAX_BODY = 64 * 1024
 
@@ -140,6 +142,23 @@ def http_sender(web_api, token):
     return send
 
 
+def http_labeller(identifier, token):
+    """Label calls: POST /plays/{id}/label on the identifier. 5xx / unreachable = try again later."""
+    def send(play_id, body):
+        req = urllib.request.Request(f"{identifier.rstrip('/')}/plays/{play_id}/label", data=json.dumps(body).encode(),
+                                     method="POST", headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"})
+        try:
+            with urllib.request.urlopen(req, timeout=10):
+                return
+        except urllib.error.HTTPError as e:
+            if e.code >= 500 or e.code == 501:
+                raise Retry(f"identifier answered {e.code}") from None
+            raise RuntimeError(f"identifier answered {e.code}") from None
+        except OSError as e:
+            raise Retry(str(e)) from None
+    return send
+
+
 def main():
     ap = argparse.ArgumentParser(description="Needlestack catalog")
     ap.add_argument("--config", default=os.environ.get("NEEDLESTACK_CONFIG"))
@@ -147,12 +166,24 @@ def main():
     a = ap.parse_args()
     cfg = vc.load_config(a.config)
     token = os.environ.get("NEEDLESTACK_ADMIN_TOKEN") or None
-    svc = CatalogService(cfg, outbox_send=http_sender(cfg["urls"]["web_api"], token) if token else None)
+    svc = CatalogService(cfg, outbox_send=http_sender(cfg["urls"]["web_api"], token) if token else None,
+                         label_send=http_labeller(cfg["urls"]["identifier"], token) if token else None)
+    follower = FeedFollower(svc, http_fetch(cfg["urls"]["web_api"]))
 
     def deliver():
+        down = False
         while True:
+            try:
+                follower.step()
+                if down:
+                    print("catalog: following web-api again", flush=True)
+                down = False
+            except Exception as e:                      # web-api down: keep serving, try again
+                if not down:
+                    print(f"catalog: can't read web-api's feed ({e}); retrying", flush=True)
+                down = True
             svc.flush()
-            time.sleep(5)
+            time.sleep(3)
     threading.Thread(target=deliver, daemon=True).start()
     srv = serve(svc, a.listen, token)
     print(f"catalog on {a.listen}, db {cfg['catalog']['db']}, {svc.catalog()['count']} records, "

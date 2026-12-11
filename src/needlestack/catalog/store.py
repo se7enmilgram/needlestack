@@ -54,6 +54,24 @@ MIGRATIONS = [
     CREATE TABLE outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL, created TEXT NOT NULL);
     CREATE INDEX records_release ON records(release);
     """,
+    # 3: following web-api's feed (cursor, play events kept past web-api's retention), questions, label calls
+    """
+    CREATE TABLE kv (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+    CREATE TABLE feed (seq INTEGER PRIMARY KEY, type TEXT NOT NULL, play_id INTEGER, body TEXT NOT NULL);
+    CREATE INDEX feed_play ON feed(play_id);
+    CREATE TABLE questions (
+      id      TEXT PRIMARY KEY,
+      kind    TEXT NOT NULL,
+      play_id INTEGER,
+      prompt  TEXT NOT NULL,
+      status  TEXT NOT NULL CHECK (status IN ('open', 'answered', 'closed')),
+      answer  TEXT,
+      created TEXT NOT NULL,
+      updated TEXT NOT NULL
+    );
+    CREATE TABLE label_outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, play_id INTEGER NOT NULL, body TEXT NOT NULL,
+                               created TEXT NOT NULL);
+    """,
 ]
 
 FIELDS = ("kind", "rpm", "artist", "title", "year", "release", "cover", "shelf", "shelf_pos", "genre", "genres",
@@ -225,6 +243,64 @@ class CatalogStore:
 
     def outbox_done(self, oid):
         self.db.execute("DELETE FROM outbox WHERE id = ?", (oid,))
+
+    # ---------- feed ----------
+    def kv_get(self, k, default=None):
+        r = self.db.execute("SELECT v FROM kv WHERE k = ?", (k,)).fetchone()
+        return r["v"] if r else default
+
+    def kv_set(self, k, v):
+        self.db.execute("INSERT OR REPLACE INTO kv(k, v) VALUES (?, ?)", (k, v))
+
+    def feed_put(self, ev):
+        self.db.execute("INSERT OR IGNORE INTO feed(seq, type, play_id, body) VALUES (?,?,?,?)",
+                        (ev["seq"], ev["type"], ev["data"].get("play_id"), json.dumps(ev)))
+
+    def feed_all(self):
+        return [json.loads(r["body"]) for r in self.db.execute("SELECT body FROM feed ORDER BY seq")]
+
+    def feed_play(self, play_id):
+        return [json.loads(r["body"]) for r in self.db.execute("SELECT body FROM feed WHERE play_id = ? ORDER BY seq", (play_id,))]
+
+    # ---------- questions ----------
+    def question_add(self, kind, prompt, play_id=None):
+        n = self.db.execute("SELECT COUNT(*) FROM questions").fetchone()[0] + 1
+        qid, now = f"q-{n}", _iso(self.clock())
+        self.db.execute("INSERT INTO questions(id, kind, play_id, prompt, status, created, updated) VALUES (?,?,?,?,'open',?,?)",
+                        (qid, kind, play_id, prompt, now, now))
+        return self.question(qid)
+
+    def question(self, qid):
+        r = self.db.execute("SELECT * FROM questions WHERE id = ?", (qid,)).fetchone()
+        if r is None:
+            raise NotFound(qid)
+        return {k: r[k] for k in r.keys()}
+
+    def questions(self, status="open", play_id=None):
+        q, args = "SELECT * FROM questions WHERE status = ?", [status]
+        if play_id is not None:
+            q, args = q + " AND play_id = ?", args + [play_id]
+        return [{k: r[k] for k in r.keys()} for r in self.db.execute(q + " ORDER BY created, id", args)]
+
+    def question_set(self, qid, status, answer=None):
+        self.db.execute("UPDATE questions SET status = ?, answer = ?, updated = ? WHERE id = ?",
+                        (status, json.dumps(answer) if answer is not None else None, _iso(self.clock()), qid))
+
+    def next_local_id(self):
+        ns = [int(r["id"].split(":", 1)[1]) for r in self.db.execute("SELECT id FROM records WHERE id LIKE 'local:%'")
+              if r["id"].split(":", 1)[1].isdigit()]
+        return f"local:{max(ns, default=0) + 1}"
+
+    # ---------- label calls to the identifier ----------
+    def label_put(self, play_id, body):
+        self.db.execute("INSERT INTO label_outbox(play_id, body, created) VALUES (?,?,?)",
+                        (play_id, json.dumps(body), _iso(self.clock())))
+
+    def label_peek(self):
+        return [(r["id"], r["play_id"], json.loads(r["body"])) for r in self.db.execute("SELECT * FROM label_outbox ORDER BY id")]
+
+    def label_done(self, oid):
+        self.db.execute("DELETE FROM label_outbox WHERE id = ?", (oid,))
 
     # ---------- lookup cache ----------
     def cache_get(self, url, max_age_s=None):

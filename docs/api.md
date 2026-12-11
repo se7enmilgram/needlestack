@@ -92,7 +92,9 @@ by age (`web_api.retention_days`, default 14); seq is never reused. Implementati
   - `import discogs USER` and `import musicbrainz COLLECTION`;
   - `list [--shelf]`, `show ID`, `edit ID --shelf/--pos/--kind/--rpm/--release/--artist/--title/--visitor/--ours`,
     `remove ID`;
-  - `candidates`, `confirm ID`, `reject ID`, `now`.
+  - `candidates`, `confirm ID`, `reject ID`, `now`;
+  - `questions`, `answer Q <link | id | ARTIST TITLE | guest | skip> [--side B]`. A link is added first, or
+    reused if you already own it.
 - **Not built yet:** the rest exit 2 and say so.
 - `--json` prints the raw response.
 - **Exit codes:** 0 done, 1 refused or not found, 2 usage error or not built yet, 3 service unreachable.
@@ -106,7 +108,18 @@ by age (`web_api.retention_days`, default 14); seq is never reused. Implementati
 - **Routing:** operations are routed straight from `openapi.json`. A route test fails if one is missing.
 - **Requests:** request bodies are validated against the contract before an operation runs. Admin operations need
   `NEEDLESTACK_ADMIN_TOKEN`.
-- **Not built yet:** `listQuestions`, `answerQuestion` and `undoRecord` answer 501.
+- **Not built yet:** `undoRecord` answers 501 until automatic commits exist.
+- **Following web-api:** the catalog reads web-api's feed every few seconds (`GET /events?since=`).
+  - It resumes from a cursor kept in its database.
+  - Play events are kept in the catalog's database, so `plays.json` (and the play fields of `catalog.json`) outlive
+    web-api's retention.
+  - Events web-api purged before the catalog read them are counted and logged as a gap.
+- **Questions:** a side that ends unlabelled (`play.ended`, status `pending`) becomes a `what_record` question. A
+  later `play.labelled` for that play answers it.
+- **Answering by name:** the catalog uses a record you own by that name, else adds one by name. When offline or
+  unknown it adds a `local:` record whose tracks come from the play's gaps.
+- **Labelling:** the label call to the identifier (`labelPlay`) is queued and retried while the identifier is down.
+  A refusal is logged and dropped.
 - **`catalog.json`:** served with an `ETag`; `If-None-Match` gives 304.
 - **Covers:** served from `[catalog] covers` with a one-day cache.
 - **Events:** `record.added`, `record.removed` and `catalog.updated` are written to an outbox in the catalog's

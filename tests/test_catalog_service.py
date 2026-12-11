@@ -93,8 +93,16 @@ def test_every_catalog_operation_is_routed():
 
 
 def test_not_built_operations_answer_501(rig):
-    assert rig.call("GET", "/questions")[0] == 501
     assert rig.call("POST", "/records/rg:x/undo")[0] == 501
+
+
+def test_questions_over_http(rig):
+    code, _, page = rig.call("GET", "/questions", token=None, op="listQuestions")
+    assert code == 200 and page == {"questions": []}
+    assert rig.call("POST", "/questions/q-1/answer", {"answer": "skip"}, op="answerQuestion")[0] == 404
+    assert rig.call("POST", "/questions/q-1/answer", {"answer": "skip"}, token=None, op="answerQuestion")[0] == 401
+    for name, bad in vc.examples("api/answerQuestion", valid=False).items():
+        assert rig.call("POST", "/questions/q-1/answer", bad, op="answerQuestion")[0] == 422, name
 
 
 def test_unknown_path_and_wrong_method(rig):
@@ -308,7 +316,7 @@ def test_cli_ids(rig):
 def test_cli_errors(rig, monkeypatch):
     assert rig.cli("show", "rg:none")[0] == 1
     assert rig.cli("edit", "rg:none")[0] == 2                       # nothing to change
-    assert rig.cli("label", "12", "x")[0] == 2                      # not built yet
+    assert rig.cli("label", "12", "x")[0] == 2                      # not built yet (identifier)
     monkeypatch.delenv("NEEDLESTACK_ADMIN_TOKEN")
     code, out = rig.cli("add", GYBR)
     assert code == 1 and "admin token" in out
@@ -334,3 +342,47 @@ def test_cli_now(rig, tmp_path):
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+# ---------- CLI: questions and answers ----------
+
+def ask(rig):
+    """Put the scaffold's unlabelled side into the rig's catalog through its feed."""
+    from needlestack.catalog.feed import FeedFollower
+    from needlestack.testkit import scenario
+    f = FakeFeed()
+    for e in scenario.evening():
+        if e["source"] != "catalog" and not (e["type"] == "play.labelled" and e["data"]["play_id"] == 2):
+            f.publish(e)
+    FeedFollower(rig.svc, f.since).step()
+
+
+def test_cli_questions_and_answer_by_link(rig):
+    ask(rig)
+    code, out = rig.cli("questions")
+    assert code == 0 and "q-1  What was playing at 19:06? (4 tracks, 3 min)" in out and "needlestack answer q-1" in out
+    code, out = rig.cli("answer", "q-1", "https://musicbrainz.org/release-group/17c86f9c-f12d-4c45-a9e7-cd7331fb0602", "--side", "c")
+    assert code == 0 and "added Mountain - Twin Peaks" in out and "q-1: Mountain - Twin Peaks, side C" in out
+    assert rig.svc.store.label_peek()[0][2] == {"record_id": "rg:17c86f9c-f12d-4c45-a9e7-cd7331fb0602", "side": "C"}
+    assert rig.cli("answer", "q-1", "skip")[0] == 1                       # already answered
+
+
+def test_cli_answer_with_an_owned_record_and_by_name(rig):
+    rig.cli("add", "Fleetwood Mac", "Rumours")
+    ask(rig)
+    code, out = rig.cli("answer", "q-1", "rg:416bb5e5-c7d1-3977-8fd7-7c9daf6c2be6")
+    assert code == 0 and "Rumours, side A" in out and "added" not in out
+
+
+def test_cli_answer_by_name_and_guest(rig):
+    ask(rig)
+    assert "Twin Peaks" in rig.cli("answer", "q-1", "Mountain", "Twin Peaks")[1]
+    rig.svc.store.question_add("what_record", "What was playing at 20:00? (3 tracks, 12 min)", 9)
+    assert rig.cli("answer", "q-2", "guest") == (0, "q-2: guest\n")
+
+
+def test_cli_answer_a_link_already_owned_reuses_it(rig):
+    rig.cli("add", "https://musicbrainz.org/release-group/17c86f9c-f12d-4c45-a9e7-cd7331fb0602")
+    ask(rig)
+    code, out = rig.cli("answer", "q-1", "https://musicbrainz.org/release-group/17c86f9c-f12d-4c45-a9e7-cd7331fb0602")
+    assert code == 0 and "added" not in out and "Twin Peaks" in out

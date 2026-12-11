@@ -5,6 +5,7 @@
     needlestack import discogs USERNAME | musicbrainz COLLECTION    import a public collection
     needlestack list [--shelf S] | show ID | edit ID ... | remove ID
     needlestack candidates | confirm ID | reject ID
+    needlestack questions | answer Q LINK|ID|"ARTIST" "TITLE"|guest|skip [--side B]
     needlestack now
 
 Config: --config or NEEDLESTACK_CONFIG (for [urls]); admin token: NEEDLESTACK_ADMIN_TOKEN.
@@ -21,7 +22,7 @@ import urllib.request
 import needlestack.contracts as vc
 
 LATER = {"announce": "identifier", "label": "identifier", "plays": "identifier", "restore": "identifier",
-         "questions": "catalog questions", "answer": "catalog questions", "undo": "auto-commit",
+         "undo": "auto-commit",
          "party": "web-api requests", "drop": "web-api requests", "calibrate": "capture"}
 
 
@@ -96,6 +97,11 @@ def parser():
     sub.add_parser("candidates", help="records heard but not in the catalog")
     sub.add_parser("confirm", help="a candidate is ours: add it").add_argument("id")
     sub.add_parser("reject", help="a candidate is not ours").add_argument("id")
+    sub.add_parser("questions", help="plays waiting for a name")
+    p = sub.add_parser("answer", help='say what a play was: a link or id, "ARTIST" "TITLE", guest, or skip')
+    p.add_argument("question")
+    p.add_argument("what", nargs="+")
+    p.add_argument("--side", help="which side it was (default A)")
     sub.add_parser("now", help="what's playing")
     for name in LATER:
         sub.add_parser(name, help=f"(not built yet: {LATER[name]})").add_argument("args", nargs="*")
@@ -134,7 +140,59 @@ def main(argv=None, out=None):
         return 2
 
 
+def add_body(what):
+    if len(what) == 1:
+        w = what[0]
+        body = {"url": w} if w.startswith("https://") else {"musicbrainz": w.removeprefix("rg:")} if len(w.removeprefix("rg:")) == 36 \
+            else {"discogs": int(w.removeprefix("discogs:"))} if w.removeprefix("discogs:").isdigit() else None
+        if body is None:
+            raise ValueError("give a MusicBrainz/Discogs/Apple Music/Wikipedia link, a MusicBrainz id, a Discogs release id, or ARTIST TITLE")
+    elif len(what) == 2:
+        body = {"artist": what[0], "title": what[1]}
+    else:
+        raise ValueError('by name it is two arguments: "ARTIST" "TITLE"')
+    if not vc.is_valid("api#/$defs/add_record", body):
+        raise ValueError(f"not a link the catalog understands: {what[0]}")
+    return body
+
+
 def run(a, cat, web, tok, out, show):
+    if a.cmd == "questions":
+        code, b = call(cat, "GET", "/questions")
+        if code != 200:
+            return fail(out, code, b)
+        if show:
+            show(b)
+            return 0
+        for q in b["questions"]:
+            out.write(f"{q['question_id']}  {q['prompt']}\n")
+        out.write(f"{len(b['questions'])} question(s)" + (f'; answer with: needlestack answer {b["questions"][0]["question_id"]} <link | "ARTIST" "TITLE" | guest | skip>' if b["questions"] else "") + "\n")
+        return 0
+    if a.cmd == "answer":
+        side = {"side": a.side.upper()} if a.side else {}
+        if a.what in (["guest"], ["skip"]):
+            body = {"answer": a.what[0]}
+        elif len(a.what) == 1 and not a.what[0].startswith("https://") and call(cat, "GET", f"/records/{a.what[0]}")[0] == 200:
+            body = {"answer": "record", "record": {"record_id": a.what[0], **side}}        # a record you own
+        elif len(a.what) == 2:
+            body = {"answer": "record", "record": {"artist": a.what[0], "title": a.what[1], **side}}
+        else:                                           # a link or source id: add it first (or find it), then answer
+            code, b = call(cat, "POST", "/records", add_body(a.what), tok)
+            if code == 201:
+                rid = b["record_id"]
+                out.write(f"added {b['artist']} - {b['title']}  [{rid}]\n")
+            elif code == 409 and b.get("error", "").startswith("already in the catalog as "):
+                rid = b["error"].removeprefix("already in the catalog as ")
+            else:
+                return fail(out, code, b)
+            body = {"answer": "record", "record": {"record_id": rid, **side}}
+        code, b = call(cat, "POST", f"/questions/{a.question}/answer", body, tok)
+        if code != 200:
+            return fail(out, code, b)
+        r = b.get("record")
+        out.write(json.dumps(b) + "\n" if show else
+                  (f"{a.question}: {r['artist']} - {r['title']}, side {r.get('side', 'A')}  [{r['record_id']}]\n" if r else f"{a.question}: {b['answer']}\n"))
+        return 0
     if a.cmd == "add":
         if len(a.what) == 1:
             w = a.what[0]
