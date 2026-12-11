@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vinyl-core.local/schemas/now.schema.json",
+  "title": "GET /now (web-api)",
+  "description": "Live state for the page and for clients that do not want the feed.",
+  "type": "object",
+  "required": ["v", "playing", "seq"],
+  "additionalProperties": false,
+  "properties": {
+    "v": {"const": 1},
+    "seq": {"type": "integer", "minimum": 0, "description": "Last event seq folded into this state."},
+    "playing": {"type": "boolean"},
+    "play_id": {"type": "integer", "minimum": 1},
+    "track": {"$ref": "event.schema.json#/$defs/track"},
+    "since": {"type": "string", "format": "date-time"},
+    "listeners": {"type": "integer", "minimum": 0},
+    "stream_url": {"type": "string"}
+  },
+  "if": {"properties": {"playing": {"const": true}}},
+  "then": {"required": ["play_id"]}
+}

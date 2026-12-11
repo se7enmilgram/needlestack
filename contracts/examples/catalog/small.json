@@ -1,0 +1,8 @@
+{"v":1,"version":"b507a824f3","generated":"2026-12-10T21:02:05Z","records":[
+ {"record_id":"r-unknown-pleasures","artist":"Joy Division","title":"Unknown Pleasures","year":1979,"format":"LP","speed":"33",
+  "sources":{"musicbrainz":"0d1a1a0b-0000-0000-0000-000000000000","discogs":1234},
+  "sides":[{"side":"A","tracks":[{"title":"Disorder","length_s":209},{"title":"Day of the Lords","length_s":288}]},
+           {"side":"B","tracks":[{"title":"Shadowplay","length_s":233}]}]},
+ {"record_id":"r-letterless","artist":"Someone","title":"No Side Letters","format":"LP",
+  "sides":[{"side":"?1","tracks":[{"title":"One"}]},{"side":"?2","tracks":[{"title":"Two"}]}]}
+]}

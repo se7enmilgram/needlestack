@@ -1,0 +1,145 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vinyl-core.local/schemas/event.schema.json",
+  "title": "Event (v1)",
+  "description": "Envelope for every event on the web-api feed. 'data' is validated per 'type'.",
+  "type": "object",
+  "required": ["v", "seq", "ts", "type", "source", "data"],
+  "additionalProperties": false,
+  "properties": {
+    "v": {"const": 1},
+    "seq": {"type": "integer", "minimum": 1, "description": "Assigned by web-api; strictly increasing; used for ?since= catch-up."},
+    "ts": {"type": "string", "format": "date-time"},
+    "type": {"enum": [
+      "play.started", "track.started", "track.identified", "play.ended", "play.labelled",
+      "question.asked", "question.answered",
+      "record.added", "record.committed", "record.undone", "catalog.updated",
+      "listeners.changed"
+    ]},
+    "source": {"enum": ["identifier", "catalog", "web-api", "cli"]},
+    "data": {"type": "object"}
+  },
+  "allOf": [
+    {"if": {"properties": {"type": {"const": "play.started"}}},      "then": {"properties": {"data": {"$ref": "#/$defs/play_started"}}}},
+    {"if": {"properties": {"type": {"const": "track.started"}}},     "then": {"properties": {"data": {"$ref": "#/$defs/track_started"}}}},
+    {"if": {"properties": {"type": {"const": "track.identified"}}},  "then": {"properties": {"data": {"$ref": "#/$defs/track_identified"}}}},
+    {"if": {"properties": {"type": {"const": "play.ended"}}},        "then": {"properties": {"data": {"$ref": "#/$defs/play_ended"}}}},
+    {"if": {"properties": {"type": {"const": "play.labelled"}}},     "then": {"properties": {"data": {"$ref": "#/$defs/play_labelled"}}}},
+    {"if": {"properties": {"type": {"const": "question.asked"}}},    "then": {"properties": {"data": {"$ref": "#/$defs/question_asked"}}}},
+    {"if": {"properties": {"type": {"const": "question.answered"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/question_answered"}}}},
+    {"if": {"properties": {"type": {"const": "record.added"}}},      "then": {"properties": {"data": {"$ref": "#/$defs/record_ref"}}}},
+    {"if": {"properties": {"type": {"const": "record.committed"}}},  "then": {"properties": {"data": {"$ref": "#/$defs/record_committed"}}}},
+    {"if": {"properties": {"type": {"const": "record.undone"}}},     "then": {"properties": {"data": {"$ref": "#/$defs/record_ref"}}}},
+    {"if": {"properties": {"type": {"const": "catalog.updated"}}},   "then": {"properties": {"data": {"$ref": "#/$defs/catalog_updated"}}}},
+    {"if": {"properties": {"type": {"const": "listeners.changed"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/listeners_changed"}}}}
+  ],
+  "$defs": {
+    "play_id": {"type": "integer", "minimum": 1},
+    "record_id": {"type": "string", "minLength": 1, "description": "Catalog-owned stable id."},
+    "track": {
+      "type": "object",
+      "required": ["title"],
+      "additionalProperties": false,
+      "properties": {
+        "title": {"type": "string", "minLength": 1},
+        "artist": {"type": "string"},
+        "album": {"type": "string"},
+        "record_id": {"$ref": "#/$defs/record_id"},
+        "side": {"type": "string", "description": "Side letter, or '?N' for letterless records."},
+        "position": {"type": "integer", "minimum": 1}
+      }
+    },
+    "play_started": {
+      "type": "object", "required": ["play_id"], "additionalProperties": false,
+      "properties": {
+        "play_id": {"$ref": "#/$defs/play_id"},
+        "announced": {"$ref": "#/$defs/record_ref", "description": "Present if someone said what they put on."}
+      }
+    },
+    "track_started": {
+      "type": "object", "required": ["play_id", "index", "offset_s"], "additionalProperties": false,
+      "properties": {
+        "play_id": {"$ref": "#/$defs/play_id"},
+        "index": {"type": "integer", "minimum": 0, "description": "0-based track number within the play."},
+        "offset_s": {"type": "number", "minimum": 0}
+      }
+    },
+    "track_identified": {
+      "type": "object", "required": ["play_id", "index", "track", "method", "confidence"], "additionalProperties": false,
+      "properties": {
+        "play_id": {"$ref": "#/$defs/play_id"},
+        "index": {"type": "integer", "minimum": 0},
+        "track": {"$ref": "#/$defs/track"},
+        "method": {"enum": ["local", "announced", "manual", "recognizer"]},
+        "recognizer": {"type": "string", "description": "Plugin name when method=recognizer, e.g. 'shazam'."},
+        "confidence": {"type": "number", "minimum": 0, "maximum": 1}
+      }
+    },
+    "play_ended": {
+      "type": "object", "required": ["play_id", "duration_s", "quality"], "additionalProperties": false,
+      "properties": {
+        "play_id": {"$ref": "#/$defs/play_id"},
+        "duration_s": {"type": "number", "minimum": 0},
+        "quality": {"enum": ["clean", "partial", "suspect"]},
+        "status": {"enum": ["labelled", "provisional", "pending", "rejected"]}
+      }
+    },
+    "play_labelled": {
+      "type": "object", "required": ["play_id", "record_id", "side"], "additionalProperties": false,
+      "properties": {
+        "play_id": {"$ref": "#/$defs/play_id"},
+        "record_id": {"$ref": "#/$defs/record_id"},
+        "side": {"type": "string"},
+        "how": {"enum": ["local", "announced", "manual", "attributed", "recognizer"]}
+      }
+    },
+    "question_asked": {
+      "type": "object", "required": ["question_id", "kind", "prompt"], "additionalProperties": false,
+      "properties": {
+        "question_id": {"type": "string"},
+        "kind": {"enum": ["what_record", "confirm_record", "which_release"]},
+        "prompt": {"type": "string"},
+        "play_id": {"$ref": "#/$defs/play_id"},
+        "candidates": {"type": "array", "items": {"$ref": "#/$defs/record_ref"}}
+      }
+    },
+    "question_answered": {
+      "type": "object", "required": ["question_id", "answer"], "additionalProperties": false,
+      "properties": {
+        "question_id": {"type": "string"},
+        "answer": {"enum": ["record", "guest", "skip", "undo"]},
+        "record": {"$ref": "#/$defs/record_ref"}
+      }
+    },
+    "record_ref": {
+      "type": "object", "required": ["record_id"], "additionalProperties": false,
+      "properties": {
+        "record_id": {"$ref": "#/$defs/record_id"},
+        "artist": {"type": "string"},
+        "title": {"type": "string"},
+        "side": {"type": "string"}
+      }
+    },
+    "record_committed": {
+      "type": "object", "required": ["record_id", "rule", "evidence"], "additionalProperties": false,
+      "properties": {
+        "record_id": {"$ref": "#/$defs/record_id"},
+        "artist": {"type": "string"},
+        "title": {"type": "string"},
+        "rule": {"enum": ["whole_side", "handful", "lookup"]},
+        "evidence": {"type": "array", "minItems": 1, "items": {"type": "string"}}
+      }
+    },
+    "catalog_updated": {
+      "type": "object", "required": ["records", "version"], "additionalProperties": false,
+      "properties": {
+        "records": {"type": "integer", "minimum": 0},
+        "version": {"type": "string", "description": "Opaque; changes whenever catalog.json changes."}
+      }
+    },
+    "listeners_changed": {
+      "type": "object", "required": ["count"], "additionalProperties": false,
+      "properties": {"count": {"type": "integer", "minimum": 0}}
+    }
+  }
+}
