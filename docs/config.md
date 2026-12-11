@@ -18,4 +18,3 @@ environment, never from this file.
 | `[exposure]` | `none` / `tailscale-funnel` / `proxy`, which public operations, CORS origins |
 | `[outputs]` | `site_publish` (GitHub or Forgejo Pages repo), `events` (MQTT / webhooks), `hls` - all off |
 | `[stack]` | image `registry` + `tag`, `ci` (`github` / `forgejo` / `none`) - per-install choices, no forge is required |
-chombo
