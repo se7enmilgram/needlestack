@@ -27,10 +27,11 @@ import needlestack.contracts as vc  # noqa: E402
 UA = {"User-Agent": "needlestack-conformance/1"}
 
 
-def fetch(url, method="GET", body=None, timeout=15, stream=False):
+def fetch(url, method="GET", body=None, timeout=15, stream=False, accept=None):
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(url, data=data, method=method,
-                                 headers={**UA, **({"Content-Type": "application/json"} if data else {})})
+                                 headers={**UA, **({"Content-Type": "application/json"} if data else {}),
+                                          **({"Accept": accept} if accept else {})})
     try:
         r = urllib.request.urlopen(req, timeout=timeout)
     except urllib.error.HTTPError as e:
@@ -74,7 +75,7 @@ def check(c):
         note = " (legacy extension namespace)" if c.get("ns", NS) != NS else ""
         return (not errs), (f"valid RSS, {body.count(b'<item>')} items{note}" if not errs else "; ".join(errs[:5]))
     if k == "sse":
-        code, ctype, _, r = fetch(c["url"], timeout=c.get("timeout_s", 10), stream=True)
+        code, ctype, _, r = fetch(c["url"], timeout=c.get("timeout_s", 10), stream=True, accept="text/event-stream")
         if r is None or not ctype.startswith("text/event-stream"):
             return False, f"{code} {ctype}"
         with r:
