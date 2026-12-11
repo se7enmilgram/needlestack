@@ -173,6 +173,11 @@
       ]
      },
      "description": "Cover art sources in order of preference (musicbrainz = Cover Art Archive)."
+    },
+    "contact": {
+     "type": "string",
+     "default": "https://github.com/se7enmilgram/needlestack",
+     "description": "Contact in the User-Agent sent to MusicBrainz and Discogs (their rules require one). The project URL by default; set your own URL or email to be reachable."
     }
    }
   },
@@ -247,7 +252,8 @@
       "getPlays",
       "addRequest",
       "voteRequest",
-      "postPresence"
+      "postPresence",
+      "getCover"
      ],
      "items": {
       "type": "string"

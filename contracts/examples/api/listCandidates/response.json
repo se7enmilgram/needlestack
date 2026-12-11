@@ -1,0 +1,20 @@
+{
+ "candidates": [
+  {
+   "id": "rg:0d78f9b4-0000-4000-8000-000000000002",
+   "artist": "GRiZ",
+   "title": "Mad Liberation",
+   "status": "candidate",
+   "evidence": [
+    "3 songs heard in tracklist order",
+    "recognizer album agrees 2/3"
+   ],
+   "heard": [
+    "Run Wild",
+    "Bustin' Loose",
+    "Feel Good"
+   ],
+   "first_heard": "2026-12-10T19:13:20Z"
+  }
+ ]
+}

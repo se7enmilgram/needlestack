@@ -527,6 +527,108 @@
      "pattern": "^(https://(www\\.)?musicbrainz\\.org/collection/)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/?$"
     }
    }
+  },
+  "update_record": {
+   "type": "object",
+   "minProperties": 1,
+   "additionalProperties": false,
+   "description": "Change what you know about a record you own. release = choose a different pressing (re-reads its track list).",
+   "properties": {
+    "shelf": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "shelf_pos": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "kind": {
+     "$ref": "catalog.schema.json#/$defs/album/properties/kind"
+    },
+    "rpm": {
+     "enum": [
+      33,
+      45,
+      78
+     ]
+    },
+    "visitor": {
+     "type": "boolean"
+    },
+    "release": {
+     "type": "string",
+     "pattern": "^(mb|discogs):[0-9a-f-]+$"
+    },
+    "artist": {
+     "type": "string",
+     "minLength": 1
+    },
+    "title": {
+     "type": "string",
+     "minLength": 1
+    }
+   }
+  },
+  "candidate": {
+   "type": "object",
+   "required": [
+    "id",
+    "artist",
+    "title",
+    "status",
+    "evidence"
+   ],
+   "additionalProperties": false,
+   "description": "A record a recognizer heard that isn't in the catalog yet (only with recognizers enabled).",
+   "properties": {
+    "id": {
+     "$ref": "event.schema.json#/$defs/record_id"
+    },
+    "artist": {
+     "type": "string"
+    },
+    "title": {
+     "type": "string"
+    },
+    "status": {
+     "enum": [
+      "candidate",
+      "rejected"
+     ]
+    },
+    "evidence": {
+     "$ref": "event.schema.json#/$defs/evidence"
+    },
+    "heard": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "first_heard": {
+     "type": "string",
+     "format": "date-time"
+    }
+   }
+  },
+  "candidates_page": {
+   "type": "object",
+   "required": [
+    "candidates"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "candidates": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/candidate"
+     }
+    }
+   }
   }
  }
 }

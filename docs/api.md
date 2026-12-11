@@ -8,7 +8,7 @@ Contract: [`contracts/api/openapi.json`](../contracts/api/openapi.json) (OpenAPI
 
 - **lan** - open on the LAN, never exposed.
 - **public** - open, and *may* be exposed; what is actually exposed is `exposure.public_operations` in `needlestack.toml`
-  (default: `getNow`, `getEvents`, `getStream`, `getRecent`, `getPlays`, `addRequest`, `voteRequest`, `postPresence`). Rate-limited; CORS from `exposure.cors_origins`.
+  (default: `getNow`, `getEvents`, `getStream`, `getRecent`, `getPlays`, `getCover`, `addRequest`, `voteRequest`, `postPresence`). Rate-limited; CORS from `exposure.cors_origins`.
 - **admin** - `Authorization: Bearer $NEEDLESTACK_ADMIN_TOKEN`; can never be listed in `public_operations` (load-time error).
 
 Errors are `{"error": "...", "details": [...]}` with the status codes listed per operation. No path prefix:
@@ -60,8 +60,22 @@ side is identified locally.
 | `answerQuestion` | `POST /questions/{id}/answer` | admin | Answer a question |
 | `undoRecord` | `POST /records/{id}/undo` | admin | Reverse an automatic commit |
 | `getPlays` | `GET /plays.json` | public | Per-record play statistics (kept out of catalog.json) |
+| `getRecord` | `GET /records/{id}` | lan | One record with its track list |
+| `updateRecord` | `PATCH /records/{id}` | admin | Change shelf, format, speed, guest flag, names, or the pressing you own |
+| `deleteRecord` | `DELETE /records/{id}` | admin | Remove a record (its plays are detached, kept, re-attributable) |
+| `listCandidates` | `GET /candidates` | lan | Records a recognizer heard that aren't in the catalog (recognizers only) |
+| `confirmCandidate` | `POST /candidates/{id}/confirm` | admin | It's ours: add it |
+| `rejectCandidate` | `POST /candidates/{id}/reject` | admin | Not ours / wrong id |
+| `getCover` | `GET /covers/{file}` | public | Cover art served by the catalog |
 
 <a id="feed"></a>
+## Answer flow
+
+`needlestack answer q-1 https://musicbrainz.org/release-group/…` → **catalog** resolves the answer to a record (adds it
+from the link, or from artist + title, if it's new: `record.added`), emits `question.answered`, then calls the
+**identifier**'s `labelPlay` → the identifier emits `play.labelled`. A *guest* answer labels nothing and marks the play
+as a guest's record. Home Assistant (or any overlay) answers through the same operation.
+
 ## Feed semantics
 
 `GET /events?since=N&limit=L` returns `{events, last_seq, oldest_seq}` with events seq > N, oldest first.
@@ -71,5 +85,5 @@ by age (`web_api.retention_days`, default 14); seq is never reused. Implementati
 
 ## cli
 
-`needlestack now | announce | label | plays | restore | questions | answer | add | import | undo | party | drop | calibrate`
+`needlestack now | announce | label | plays | restore | questions | answer | add | import | show | edit | remove | candidates | confirm | reject | undo | party | drop | calibrate`
 - each is one operation above; Home Assistant and the LAN page call the same operations.

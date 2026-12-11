@@ -1,0 +1,48 @@
+{
+ "version": 1,
+ "generated": "2026-12-10",
+ "etag": "c0ffee01",
+ "count": 1,
+ "albums": [
+  {
+   "id": "rg:0d78f9b4-0000-4000-8000-000000000004",
+   "kind": "LP",
+   "rpm": 33,
+   "artist": "Elton John",
+   "title": "Goodbye Yellow Brick Road",
+   "year": "1973",
+   "release": "mb:5a1b2c3d-0000-4000-8000-00000000abcd",
+   "cover": "covers/0d78f9b4-0000-4000-8000-000000000004.jpg",
+   "added": "2026-10-28T18:00:00Z",
+   "last_played": null,
+   "plays": 0,
+   "shelf": "Rock",
+   "shelf_pos": 40.0,
+   "genre": "Rock",
+   "styles": [
+    "Pop Rock"
+   ],
+   "musicbrainz": null,
+   "tracks": [
+    {
+     "n": "1",
+     "title": "Funeral for a Friend / Love Lies Bleeding",
+     "len": 664.0,
+     "heard": false
+    },
+    {
+     "n": "2",
+     "title": "Candle in the Wind",
+     "len": 230.0,
+     "heard": false
+    },
+    {
+     "n": "1",
+     "title": "Bennie and the Jets",
+     "len": 323.0,
+     "heard": false
+    }
+   ]
+  }
+ ]
+}

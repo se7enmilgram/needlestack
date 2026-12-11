@@ -33,6 +33,10 @@
 | 29 | 2026-12-10 | Default interactions are **entirely CLI** (add, import, label, answer, undo); the LAN page displays. Record details and artwork come from MusicBrainz first; `[catalog] lookups` / `artwork` are ordered preference lists a site can reorder (Discogs, Apple, Wikipedia). |
 | 30 | 2026-12-10 | Not published to PyPI. Install from a clone (`pip install -e .`, what `tools/ci.sh` does) or use the container images built from the repo. |
 | 31 | 2026-12-10 | Public repo `se7enmilgram/needlestack`. Contract identifiers live under its Pages URL: schemas `https://se7enmilgram.github.io/needlestack/schemas/…`, RSS extension namespace `…/ns/rss/1`. |
+| 32 | 2026-12-11 | The catalog serves cover art itself (`/covers/…`); publishing covers and catalog to Pages is the optional `site_publish` output. |
+| 33 | 2026-12-11 | Record ids stay release groups (`rg:…`, so existing ids and plays survive); the pressing you own is a separate `release` field (`mb:` / `discogs:`) that the track list comes from. Track positions are unique per album: discs numbered separately become `2-3`. |
+| 34 | 2026-12-11 | Shelf location is a core, free-text field (plus a sort position); deriving shelf order from photos is a site overlay. |
+| 35 | 2026-12-11 | Questions belong to the catalog and are answered by `needlestack answer` (core). Pushing them to a phone (Home Assistant buttons) is an overlay calling the same operation. |
 
 ## Open
 
