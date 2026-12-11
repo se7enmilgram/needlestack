@@ -1,0 +1,235 @@
+"""The catalog's own store: records you own (and, with recognizers, candidates), their track lists, and the
+lookup cache. SQLite with numbered migrations (PRAGMA user_version).
+
+Every write is checked against the catalog contract before it commits: a record that would make catalog.json
+invalid (bad kind, duplicate track position, ...) is refused with a ContractError and nothing changes."""
+from __future__ import annotations
+
+import json
+import sqlite3
+import time
+from datetime import datetime, timezone
+
+import needlestack.contracts as vc
+
+MIGRATIONS = [
+    # 1: initial
+    """
+    CREATE TABLE records (
+      id          TEXT PRIMARY KEY,                 -- rg:<release group> | single:<hash> | discogs:<id> | local:<n> | unresolved:<n>
+      status      TEXT NOT NULL CHECK (status IN ('confirmed', 'candidate', 'rejected')),
+      kind        TEXT NOT NULL DEFAULT 'LP',
+      rpm         INTEGER NOT NULL DEFAULT 33,
+      artist      TEXT NOT NULL,
+      title       TEXT NOT NULL,
+      year        TEXT,
+      release     TEXT,                             -- the pressing you own: mb:<id> | discogs:<id>
+      cover       TEXT,
+      added       TEXT NOT NULL,
+      shelf       TEXT,
+      shelf_pos   REAL,
+      genre       TEXT,
+      genres      TEXT,                             -- JSON list or NULL
+      styles      TEXT,                             -- JSON list or NULL
+      musicbrainz TEXT,
+      visitor     INTEGER NOT NULL DEFAULT 0,
+      evidence    TEXT NOT NULL DEFAULT '[]',       -- candidates: why we think it's this record
+      heard       TEXT NOT NULL DEFAULT '[]',       -- candidates: titles a recognizer heard
+      first_heard TEXT,
+      updated     TEXT NOT NULL
+    );
+    CREATE TABLE tracks (
+      record_id TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE,
+      idx       INTEGER NOT NULL,
+      n         TEXT NOT NULL,
+      title     TEXT NOT NULL,
+      len       REAL,
+      PRIMARY KEY (record_id, idx),
+      UNIQUE (record_id, n)
+    );
+    CREATE TABLE cache (url TEXT PRIMARY KEY, body TEXT NOT NULL, fetched TEXT NOT NULL);
+    """,
+]
+
+FIELDS = ("kind", "rpm", "artist", "title", "year", "release", "cover", "shelf", "shelf_pos", "genre", "genres",
+          "styles", "musicbrainz", "visitor")
+EDITABLE = {"shelf", "shelf_pos", "kind", "rpm", "visitor", "release", "artist", "title", "year", "cover", "genre",
+            "genres", "styles", "musicbrainz"}
+JSON_FIELDS = {"genres", "styles", "evidence", "heard"}
+
+
+class NotFound(KeyError):
+    pass
+
+
+class Exists(ValueError):
+    pass
+
+
+def _iso(t):
+    return datetime.fromtimestamp(t, timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+class CatalogStore:
+    def __init__(self, path=":memory:", clock=time.time):
+        self.clock = clock
+        self.db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
+        self.db.row_factory = sqlite3.Row
+        self.db.execute("PRAGMA foreign_keys = ON")
+        self.db.execute("PRAGMA journal_mode = WAL")
+        self.migrate()
+
+    # ---------- schema ----------
+    def migrate(self):
+        v = self.db.execute("PRAGMA user_version").fetchone()[0]
+        for i, sql in enumerate(MIGRATIONS[v:], v + 1):
+            self.db.execute("BEGIN IMMEDIATE")
+            for stmt in [s for s in sql.split(";") if s.strip()]:
+                self.db.execute(stmt)
+            self.db.execute(f"PRAGMA user_version = {i}")
+            self.db.execute("COMMIT")
+
+    @property
+    def version(self):
+        return self.db.execute("PRAGMA user_version").fetchone()[0]
+
+    # ---------- reads ----------
+    def _row(self, r):
+        d = {k: r[k] for k in r.keys()}
+        for k in JSON_FIELDS:
+            if d.get(k) is not None:
+                d[k] = json.loads(d[k])
+        d["visitor"] = bool(d["visitor"])
+        d["tracks"] = [{"n": t["n"], "title": t["title"], "len": t["len"]} for t in
+                       self.db.execute("SELECT n, title, len FROM tracks WHERE record_id = ? ORDER BY idx", (d["id"],))]
+        return d
+
+    def get(self, rid):
+        r = self.db.execute("SELECT * FROM records WHERE id = ?", (rid,)).fetchone()
+        if r is None:
+            raise NotFound(rid)
+        return self._row(r)
+
+    def list(self, status="confirmed"):
+        return [self._row(r) for r in self.db.execute(
+            "SELECT * FROM records WHERE status = ? ORDER BY artist COLLATE NOCASE, year, title COLLATE NOCASE", (status,))]
+
+    # ---------- writes (each one contract-checked inside its transaction) ----------
+    def _check(self, rid):
+        r = self.get(rid)
+        if r["status"] == "confirmed":
+            alb = album_doc(r)
+            errs = vc.errors("catalog#/$defs/album", alb) or vc.semantic_errors(
+                "catalog", {"version": 1, "generated": "2000-01-01", "count": 1, "albums": [alb]})
+            if errs:
+                raise vc.ContractError("catalog", errs)
+
+    def _tx(self, fn, rid):
+        self.db.execute("BEGIN IMMEDIATE")
+        try:
+            fn()
+            self._check(rid)
+        except Exception:
+            self.db.execute("ROLLBACK")
+            raise
+        self.db.execute("COMMIT")
+
+    def _set_tracks(self, rid, tracks):
+        self.db.execute("DELETE FROM tracks WHERE record_id = ?", (rid,))
+        for i, t in enumerate(tracks):
+            self.db.execute("INSERT INTO tracks(record_id, idx, n, title, len) VALUES (?,?,?,?,?)",
+                            (rid, i, t["n"], t["title"], t.get("len")))
+
+    def add(self, rec, status="confirmed"):
+        """rec: {id, artist, title, tracks: [{n, title, len?}], ...optional FIELDS, added?}."""
+        if self.db.execute("SELECT 1 FROM records WHERE id = ?", (rec["id"],)).fetchone():
+            raise Exists(rec["id"])
+        now = _iso(self.clock())
+        cols = {k: rec.get(k) for k in FIELDS if k in rec}
+        cols.setdefault("kind", "LP")
+        cols.setdefault("rpm", 45 if cols["kind"] == '7"' else 33)
+        for k in JSON_FIELDS & cols.keys():
+            cols[k] = None if cols[k] is None else json.dumps(cols[k])
+        cols["visitor"] = int(bool(cols.get("visitor")))
+        extra = {"evidence": json.dumps(rec.get("evidence", [])), "heard": json.dumps(rec.get("heard", [])),
+                 "first_heard": rec.get("first_heard")}
+
+        def do():
+            names = ["id", "status", "added", "updated", *cols, *extra]
+            vals = [rec["id"], status, rec.get("added") or now, now, *cols.values(), *extra.values()]
+            self.db.execute(f"INSERT INTO records({', '.join(names)}) VALUES ({', '.join('?' * len(names))})", vals)
+            self._set_tracks(rec["id"], rec.get("tracks", []))
+        try:
+            self._tx(do, rec["id"])
+        except sqlite3.IntegrityError as e:
+            raise vc.ContractError("catalog", [f"{rec['id']}: {e}"]) from None
+        return self.get(rec["id"])
+
+    def add_album(self, album):
+        """Import an album in catalog.json shape (e.g. migrating an existing catalog)."""
+        return self.add({k: v for k, v in album.items() if k not in ("last_played", "plays")} |
+                        {"tracks": [{"n": t["n"], "title": t["title"], "len": t.get("len")} for t in album["tracks"]]})
+
+    def update(self, rid, tracks=None, **fields):
+        bad = set(fields) - EDITABLE
+        if bad:
+            raise vc.ContractError("catalog", [f"not editable: {sorted(bad)}"])
+        self.get(rid)
+        vals = {k: (json.dumps(v) if k in JSON_FIELDS and v is not None else int(v) if k == "visitor" else v)
+                for k, v in fields.items()}
+
+        def do():
+            if vals:
+                sets = ", ".join(f"{k} = ?" for k in vals)
+                self.db.execute(f"UPDATE records SET {sets}, updated = ? WHERE id = ?",
+                                [*vals.values(), _iso(self.clock()), rid])
+            if tracks is not None:
+                self._set_tracks(rid, tracks)
+        try:
+            self._tx(do, rid)
+        except sqlite3.IntegrityError as e:
+            raise vc.ContractError("catalog", [f"{rid}: {e}"]) from None
+        return self.get(rid)
+
+    def set_status(self, rid, status):
+        self.get(rid)
+        self._tx(lambda: self.db.execute("UPDATE records SET status = ?, updated = ? WHERE id = ?",
+                                         (status, _iso(self.clock()), rid)), rid)
+        return self.get(rid)
+
+    def delete(self, rid):
+        r = self.get(rid)
+        self.db.execute("DELETE FROM records WHERE id = ?", (rid,))
+        return {"record_id": rid, "artist": r["artist"], "title": r["title"]}
+
+    # ---------- lookup cache ----------
+    def cache_get(self, url, max_age_s=None):
+        r = self.db.execute("SELECT body, fetched FROM cache WHERE url = ?", (url,)).fetchone()
+        if r is None:
+            return None
+        if max_age_s is not None:
+            age = self.clock() - datetime.fromisoformat(r["fetched"].replace("Z", "+00:00")).timestamp()
+            if age > max_age_s:
+                return None
+        return r["body"]
+
+    def cache_put(self, url, body):
+        self.db.execute("INSERT OR REPLACE INTO cache(url, body, fetched) VALUES (?,?,?)", (url, body, _iso(self.clock())))
+
+
+def album_doc(r, play=None):
+    """Store row -> catalog.json album (play stats from a plays.json entry, if given)."""
+    play = play or {}
+    heard = set(play.get("heard", []))
+    out = {"id": r["id"], "kind": r["kind"], "rpm": r["rpm"], "added": r["added"],
+           **({"visitor": True} if r["visitor"] else {}),
+           "artist": r["artist"], "title": r["title"], "year": r["year"], "cover": r["cover"],
+           **({"release": r["release"]} if r.get("release") else {}),
+           "tracks": [{"n": t["n"], "title": t["title"], **({"len": t["len"]} if t.get("len") else {}),
+                       "heard": i in heard} for i, t in enumerate(r["tracks"])],
+           "last_played": play.get("last_played"), "plays": play.get("plays", 0),
+           "shelf": r["shelf"], "shelf_pos": r["shelf_pos"], "genre": r["genre"], "styles": r["styles"],
+           "musicbrainz": r["musicbrainz"]}
+    if r.get("genres") is not None:
+        out["genres"] = r["genres"]
+    return out
