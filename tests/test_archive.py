@@ -236,3 +236,25 @@ def test_numpy_and_plain_python_meters_agree(monkeypatch):
     monkeypatch.setattr(lv, "np", None)
     m2 = lv.Meter(RATE, CH); m2.feed(b)
     assert m1.summary() == m2.summary() and m1.envelope == m2.envelope
+
+
+def test_a_quick_flip_keeps_the_closed_takes_status_and_gives_the_next_its_pre_roll(tmp_path):
+    t = [0.0]
+    rec = Recorder(tmp_path, pre_s=2, post_s=5, writer=FakeWriter, clock=lambda: t[0], log=lambda *a: None)
+
+    def feed(b, st):
+        for ch in chunks(b):
+            rec.feed(ch, st)
+            t[0] += 0.5
+    feed(MUSIC * 8, {"take": 1, "state": "building"})
+    feed(SILENCE * 2, {"take": 1, "state": "closed", "status": "rejected"})
+    feed(MUSIC * 8, {"take": 2, "state": "building"})                     # next side 1 s later: inside post-roll
+    assert not (tmp_path / "take-1.json").exists()                       # rejected, not "unknown" and kept
+    assert rec.cur["take"] == "2" and rec.cur["bytes"] >= RATE * CH * 2 * 2 + RATE * CH * 2 * 4 - 1   # 2 s pre + 4 s
+
+
+def test_rejected_takes_are_deleted_once_the_index_says_so(tmp_path):
+    k = Keeper(tmp_path, log=lambda *a: None)
+    drop(tmp_path, manifest(17, 1000, status="unknown", seconds=16))
+    r = k.run(index={"17": {"status": "rejected"}}, now=2000)
+    assert r["rejected"] == 1 and not list((tmp_path / "incoming").iterdir())

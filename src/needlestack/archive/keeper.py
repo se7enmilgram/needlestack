@@ -13,8 +13,6 @@ import os
 import re
 from pathlib import Path
 
-from needlestack.catalog.commit import side_of  # noqa: F401 (re-exported)
-
 KEEPABLE = {"labelled", "provisional"}
 
 
@@ -65,13 +63,18 @@ class Keeper:
         """index: {take: info}; expected(record_id, side) -> seconds | None; overlap(record_id) -> bool | None."""
         import time
         now = time.time() if now is None else now
-        index, report = index or {}, {"attributed": 0, "best": 0, "pruned": 0, "waiting": 0}
+        index, report = index or {}, {"attributed": 0, "best": 0, "pruned": 0, "waiting": 0, "rejected": 0}
         sides = {}
         for path, m in list(self.manifests()):
             info = index.get(m["take"])
             if info:
                 changed = {k: info[k] for k in ("status", "record_id", "side", "quality") if k in info and m.get(k) != info[k]}
                 m.update(changed)
+            if m["status"] == "rejected":            # the identifier threw it out (a false start, noise): so do we
+                path.with_name(m["audio"]["file"]).unlink(missing_ok=True)
+                path.unlink()
+                report["rejected"] += 1
+                continue
             where = self.masters / safe(m["record_id"]) / safe(m["side"]) if (
                 m["status"] in KEEPABLE and m.get("record_id") and m.get("side")) else None
             if where and path.parent != where:
@@ -104,8 +107,15 @@ class Keeper:
                     self._save(path, m)
             report["best"] += 1
         self.log(f"archive keeper: {report['best']} side(s) with a best take, {report['attributed']} newly attributed, "
-                 f"{report['waiting']} waiting for their record, {report['pruned']} spare take(s) pruned")
+                 f"{report['waiting']} waiting for their record, {report['pruned']} spare take(s) pruned, "
+                 f"{report['rejected']} rejected take(s) deleted")
         return report
+
+
+def side_of(position):
+    """'A1' -> 'A', 'B' -> 'B', 'ONE 2' -> 'ONE'; letterless positions ('7', '2-3') have no side."""
+    m = re.match(r"^([A-Z]+)(?: ?[0-9]{1,2})?$", position or "")
+    return m.group(1) if m else None
 
 
 def side_lengths(catalog):

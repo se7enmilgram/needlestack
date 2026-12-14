@@ -53,8 +53,8 @@ class Recorder:
         now = self.clock()
         st = state or {}
         take = str(st["take"]) if st.get("take") is not None else None
-        if self.cur and take and take != self.cur["take"]:
-            self._close(self.cur, "unknown")               # a new take began before this one was closed
+        if self.cur and take and take != self.cur["take"]:   # a new take began during this one's post-roll (quick flip)
+            self._close(self.cur, (self.cur["final"] or {}).get("status", "unknown"))
         if self.cur is None and take and st.get("state") == "building" and take not in self.finished:
             self._open(take, st, now)
         if self.cur is not None:
@@ -68,11 +68,11 @@ class Recorder:
                 c["final"] = st
             if (c["closing_at"] is not None and now >= c["closing_at"]) or c["bytes"] >= self.max_s * self.bps:
                 self._close(c, (c["final"] or {}).get("status", "unknown"))
-        else:
-            self.pre.append(pcm)
-            self.pre_bytes += len(pcm)
-            while self.pre_bytes - len(self.pre[0]) >= self.pre_max:
-                self.pre_bytes -= len(self.pre.popleft())
+        # the ring always runs, so a take that starts during the previous one's post-roll still gets its pre-roll
+        self.pre.append(pcm)
+        self.pre_bytes += len(pcm)
+        while self.pre_bytes - len(self.pre[0]) >= self.pre_max:
+            self.pre_bytes -= len(self.pre.popleft())
 
     def _open(self, take, st, now):
         part = self.spool / f"take-{take}.flac.part"
