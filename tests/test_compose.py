@@ -10,7 +10,7 @@ yaml = pytest.importorskip("yaml")
 ROOT = Path(__file__).resolve().parents[1]
 DOC = yaml.safe_load((ROOT / "compose.yml").read_text())
 SERVICES = DOC["services"]
-DEFAULT_PORTS = {"web-api": 8080, "catalog": 8081}
+DEFAULT_PORTS = {"web-api": 8080, "catalog": 8081, "console": 8090}
 
 
 def test_every_service_is_in_a_profile():
@@ -24,7 +24,8 @@ def test_service_runs_a_real_component(name):
     listen = cmd[cmd.index("--listen") + 1]
     port = int(listen.rsplit(":", 1)[1])
     assert port == DEFAULT_PORTS[name]
-    assert any(re.fullmatch(rf"\$\{{NEEDLESTACK_[A-Z_]+_PORT:-{port}\}}:{port}", p) for p in SERVICES[name]["ports"])
+    assert any(re.fullmatch(rf"(\$\{{NEEDLESTACK_[A-Z_]+_BIND:-\}})?\$\{{NEEDLESTACK_[A-Z_]+_PORT:-{port}\}}:{port}", p)
+               for p in SERVICES[name]["ports"])
 
 
 @pytest.mark.parametrize("name", sorted(SERVICES))
@@ -39,4 +40,10 @@ def test_default_ports_match_the_config_defaults():
     import needlestack.contracts as vc
     urls = vc.load_config({})["urls"]
     for name, port in DEFAULT_PORTS.items():
-        assert urls[name.replace("-", "_")].endswith(f":{port}")
+        if name.replace("-", "_") in urls:                   # the console is nobody's dependency: no URL
+            assert urls[name.replace("-", "_")].endswith(f":{port}")
+
+
+def test_the_console_has_no_data_volume_and_its_own_profile():
+    c = SERVICES["console"]
+    assert c["profiles"] == ["console"] and not any(":/data" in v for v in c["volumes"])

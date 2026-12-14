@@ -91,7 +91,9 @@ docker compose --profile server up -d --build     # web-api :8080 + catalog :808
 Pick components with profiles; on several hosts, run the same `compose.yml` on each with that host's profiles and
 point `[urls]` in `needlestack.toml` at the others. Ports, the data directory and the image come from `.env`
 (`NEEDLESTACK_WEB_API_PORT`, `NEEDLESTACK_CATALOG_PORT`, `NEEDLESTACK_DATA`, `NEEDLESTACK_IMAGE`). Profiles so
-far: `server`; `pi` (capture, streaming, identification) and `console` (private admin UI) arrive as they're ported.
+far: `server` and `console` (the private admin UI on :8090: set `[console] allow` to the networks you trust,
+and `NEEDLESTACK_CONSOLE_BIND=<lan-address>:` to publish it on one address only); `pi` (capture, streaming,
+identification) arrives as it's ported.
 
 ## Try the catalog without installing
 

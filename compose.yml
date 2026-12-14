@@ -6,7 +6,8 @@
 #
 # Several hosts: run this file on each with the profiles that host runs, and set [urls] so they can reach each other
 # (e.g. a Pi with --profile pi, a server with --profile server). Coming as they are ported: pi (capture, icecast,
-# identifier), console (private admin UI). Secrets: secrets.env (mode 600), see docs/credentials.md.
+# identifier). Secrets: secrets.env (mode 600), see docs/credentials.md.
+# console = the private admin UI: it answers only from [console] allow, so publish it on a LAN address only.
 x-component: &component
   build: .
   image: ${NEEDLESTACK_IMAGE:-needlestack:local}
@@ -34,3 +35,12 @@ services:
     command: ["python", "-m", "needlestack.catalog.server", "--listen", "0.0.0.0:8081"]
     ports:
       - "${NEEDLESTACK_CATALOG_PORT:-8081}:8081"
+
+  console:
+    <<: *component
+    profiles: [console]
+    command: ["python", "-m", "needlestack.console.server", "--listen", "0.0.0.0:8090"]
+    volumes:
+      - ${NEEDLESTACK_TOML:-./needlestack.toml}:/config/needlestack.toml:ro
+    ports:
+      - "${NEEDLESTACK_CONSOLE_BIND:-}${NEEDLESTACK_CONSOLE_PORT:-8090}:8090"

@@ -962,7 +962,8 @@
             "played",
             "dropped",
             "expired",
-            "party_ended"
+            "party_ended",
+            "from_archive"
           ]
         }
       }

@@ -1,0 +1,239 @@
+"""The console (decision 45): only contract operations, local-only, logged-in, CSRF-protected."""
+import http.client
+import json
+import re
+import threading
+import urllib.parse
+from pathlib import Path
+
+import pytest
+
+import needlestack.contracts as vc
+from needlestack import cli
+from needlestack.console import server as S
+from needlestack.console.client import Api
+from needlestack.console.guard import Backoff, Guard, Sessions
+
+EX = vc.EXAMPLES
+OPS = {o["id"]: o for o in vc.operations()}
+CLI_FOR = {"setParty": "party", "fillRequest": "fill", "dropRequest": "drop", "answerQuestion": "answer",
+           "confirmCandidate": "confirm", "rejectCandidate": "reject"}
+
+
+# ---------- the console only speaks the contract ----------
+
+def test_every_action_is_one_admin_operation_with_a_cli_command():
+    cmds = set(cli.parser()._subparsers._group_actions[0].choices)
+    for pat, (op_id, *_rest) in S.ACTIONS.items():
+        assert OPS[op_id]["access"] == "admin", op_id
+        assert CLI_FOR[op_id] in cmds, f"{op_id}: the console can't do what the CLI can't"
+        path = re.sub(r"\(\?P<(\w+)>[^)]*\)", r"{\1}", pat)
+        assert OPS[op_id]["path"].replace("{id}", "{id}") in (path, path.replace("/drop", "")), (op_id, path)
+
+
+def test_views_are_reads():
+    for op_id in S.VIEWS.values():
+        assert OPS[op_id]["method"] == "GET" and OPS[op_id]["access"] in ("lan", "public")
+
+
+def test_api_refuses_unknown_operations_and_invalid_bodies():
+    api = Api({"web_api": "http://x"}, "t", call=lambda *a, **k: (200, None))
+    with pytest.raises(KeyError):
+        api("rebootEverything")
+    with pytest.raises(vc.ContractError):
+        api("fillRequest", {"how": "automatic"}, id="r1")
+
+
+# ---------- guard ----------
+
+def test_guard_allowlist_proxies_and_funnel():
+    g = Guard(["198.51.100.0/24", "192.0.2.0/24"], ["127.0.0.1/32"])
+    assert g.client("198.51.100.7", {}) == "198.51.100.7"
+    assert g.client("203.0.113.20", {}) is None                       # the guest network isn't listed
+    assert g.client("::ffff:198.51.100.7", {}) == "198.51.100.7"
+    assert g.client("198.51.100.7", {"X-Forwarded-For": "198.51.100.8"}) is None        # forwarded, not by our proxy
+    assert g.client("127.0.0.1", {"X-Forwarded-For": "192.0.2.2"}) == "192.0.2.2"
+    assert g.client("127.0.0.1", {"X-Forwarded-For": "233.252.0.9"}) is None      # proxy, but a public client
+    assert g.client("127.0.0.1", {"Tailscale-Funnel-Request": "?1", "X-Forwarded-For": "192.0.2.2"}) is None
+
+
+def test_named_ranges():
+    from needlestack.console.guard import NAMED
+    g = Guard(["loopback", "private"])
+    v4 = NAMED["private"][:3]
+    assert [n.prefixlen for n in v4] == [8, 12, 16] and all(n.is_private for n in NAMED["private"])
+    import ipaddress
+    assert g.client(str(ipaddress.IPv4Address((10 << 24) + 5)), {})          # an address in the first block
+    assert g.client("127.0.0.1", {}) and g.client("::1", {}) and g.client("fd12::1", {})
+    assert g.client("198.51.100.7", {}) is None and g.client("172.32.0.1", {}) is None
+    assert vc.load_config({})["console"]["allow"] == ["loopback", "private"]
+
+
+def test_sessions_expire_and_backoff_locks():
+    now = [1000.0]
+    s = Sessions(hours=1, clock=lambda: now[0])
+    sid = s.create()
+    assert s.get(sid) and Sessions.csrf_ok(s.get(sid), s.get(sid)["csrf"]) and not Sessions.csrf_ok(s.get(sid), "x")
+    now[0] += 3601
+    assert s.get(sid) is None
+    t = [0.0]
+    b = Backoff(limit=2, lock_s=60, clock=lambda: t[0])
+    b.fail("a"); b.fail("a")
+    assert b.blocked("a") and not b.blocked("b")
+    t[0] = 61
+    assert not b.blocked("a")
+
+
+# ---------- end to end over HTTP, components faked from the contract fixtures ----------
+
+def fixture(*parts):
+    return json.loads((EX.joinpath(*parts)).read_text())
+
+
+class FakeComponents:
+    def __init__(self):
+        self.calls, self.fill_status = [], 200
+        self.now = fixture("now", "party.json")
+        self.now["requests"][1]["artist"] = "<script>alert(1)</script>"
+
+    def __call__(self, base, method, path, body=None, token=None, timeout=20):
+        self.calls.append((method, path, body, token))
+        if path == "/now":
+            return 200, self.now
+        if path == "/questions":
+            return 200, fixture("api", "listQuestions", "response.json")
+        if path == "/candidates":
+            return 200, fixture("api", "listCandidates", "response.json")
+        if path.endswith("/fill"):
+            return (self.fill_status, {"id": path.split("/")[2], "reason": "from_archive" if body["how"] == "archive" else "played"}
+                    if self.fill_status == 200 else {"error": "no archived take"})
+        if path == "/party":
+            return 200, {"active": True, "mode": body["mode"]}
+        return 200, {"id": path.split("/")[2], "reason": "dropped"}
+
+
+@pytest.fixture
+def console():
+    fake = FakeComponents()
+    cfg = vc.load_config({"console": {"allow": ["127.0.0.0/8"]}})
+    con = S.Console(cfg, Api(cfg["urls"], "admin-tok", call=fake), "open sesame")
+    srv = S.serve(con, "127.0.0.1:0")
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    port = srv.server_address[1]
+
+    class C:
+        cookie = None
+
+        def req(self, method, path, form=None, headers=None):
+            h = dict(headers or {})
+            if self.cookie:
+                h["Cookie"] = self.cookie
+            body = urllib.parse.urlencode(form) if form is not None else None
+            if body is not None:
+                h["Content-Type"] = "application/x-www-form-urlencoded"
+            c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            c.request(method, path, body, h)
+            r = c.getresponse()
+            return r.status, dict(r.getheaders()), r.read().decode()
+
+        def login(self):
+            st, h, _ = self.req("POST", "/login", {"passphrase": "open sesame"})
+            assert st == 303
+            self.cookie = h["Set-Cookie"].split(";")[0]
+            return h
+
+        def csrf(self):
+            _, _, body = self.req("GET", "/requests")
+            return re.search(r'name="csrf" value="([^"]+)"', body).group(1)
+    c = C()
+    c.fake, c.con = fake, con
+    yield c
+    srv.shutdown()
+
+
+def test_nothing_without_logging_in(console):
+    st, h, _ = console.req("GET", "/requests")
+    assert st == 303 and h["Location"] == "/login"
+    st, _, _ = console.req("POST", "/requests/r1/drop", {"csrf": "x"})
+    assert st == 303 and console.fake.calls == []
+
+
+def test_login_cookie_and_backoff(console):
+    st, _, body = console.req("POST", "/login", {"passphrase": "nope"})
+    assert st == 401 and "not it" in body
+    h = console.login()
+    assert "HttpOnly" in h["Set-Cookie"] and "SameSite=Strict" in h["Set-Cookie"]
+    console.cookie = None
+    for _ in range(5):
+        console.req("POST", "/login", {"passphrase": "nope"})
+    st, _, _ = console.req("POST", "/login", {"passphrase": "open sesame"})
+    assert st == 429                                              # even the right one, while locked
+
+
+def test_requests_page_shows_the_queue_escaped(console):
+    console.login()
+    st, h, body = console.req("GET", "/requests")
+    assert st == 200 and "Unknown Pleasures" in body and "Play from archive" in body
+    assert "<script>alert(1)</script>" not in body and "&lt;script&gt;" in body
+    assert "frame-ancestors 'none'" in h["Content-Security-Policy"] and h["Cache-Control"] == "no-store"
+    st, _, frag = console.req("GET", "/requests.live")
+    assert st == 200 and "<html" not in frag and "Unknown Pleasures" in frag
+
+
+def test_fill_from_archive_calls_the_operation_with_the_admin_token(console):
+    console.login()
+    tok = console.csrf()
+    st, h, _ = console.req("POST", "/requests/r2/fill", {"csrf": tok, "how": "archive"})
+    assert st == 303 and "Request%20filled" in h["Location"]
+    assert ("POST", "/requests/r2/fill", {"how": "archive"}, "admin-tok") in console.fake.calls
+
+
+def test_no_archived_take_is_explained(console):
+    console.login()
+    console.fake.fill_status = 409
+    st, h, _ = console.req("POST", "/requests/r2/fill", {"csrf": console.csrf(), "how": "archive"})
+    assert "err=1" in h["Location"] and "No%20archived%20recording" in h["Location"]
+
+
+def test_csrf_and_origin(console):
+    console.login()
+    st, _, _ = console.req("POST", "/requests/r2/drop", {"csrf": "forged"})
+    assert st == 403
+    st, _, _ = console.req("POST", "/requests/r2/drop", {"csrf": console.csrf()}, {"Origin": "http://evil.example"})
+    assert st == 403
+    assert not any(p.endswith("/r2") for _, p, *_ in console.fake.calls)
+
+
+def test_party_question_and_candidate_actions(console):
+    console.login()
+    tok = console.csrf()
+    console.req("POST", "/party", {"csrf": tok, "mode": "closed"})
+    console.req("POST", "/questions/q-1/answer", {"csrf": tok, "answer": "record", "artist": "Bob Marley",
+                                                  "title": "Dreams of Freedom", "side": "a"})
+    console.req("POST", "/candidates/rg%3Aabc/confirm", {"csrf": tok})
+    calls = [(m, p, b) for m, p, b, _ in console.fake.calls if m != "GET"]
+    assert ("POST", "/party", {"mode": "closed"}) in calls
+    assert ("POST", "/questions/q-1/answer",
+            {"answer": "record", "record": {"artist": "Bob Marley", "title": "Dreams of Freedom", "side": "A"}}) in calls
+    assert ("POST", "/candidates/rg%3Aabc/confirm", None) in calls       # encoded once, not twice
+
+
+def test_candidate_buttons_carry_encoded_ids(console):
+    console.login()
+    _, _, body = console.req("GET", "/candidates")
+    assert 'action="/candidates/rg%3A0d78f9b4-0000-4000-8000-000000000002/confirm"' in body
+
+
+def test_an_invalid_form_never_reaches_a_component(console):
+    console.login()
+    st, h, _ = console.req("POST", "/party", {"csrf": console.csrf(), "mode": "always"})
+    assert "err=1" in h["Location"] and not any(m == "POST" for m, *_ in console.fake.calls)
+
+
+def test_outside_the_allowlist_it_is_not_there(console):
+    console.con.guard = Guard(["198.51.100.0/24"])
+    st, _, body = console.req("GET", "/login")
+    assert st == 404 and "console" not in body.lower()
+    console.con.guard = Guard(["127.0.0.0/8"])
+    st, _, _ = console.req("GET", "/login", headers={"X-Forwarded-For": "198.51.100.2"})
+    assert st == 404                                              # forwarded without a trusted proxy

@@ -20,5 +20,6 @@ get each one, and `setup.sh` walks through them.
 | `[catalog]` | auto-commit rule (`never` by default; `handful` / `whole_side` need a recognizer); `lookups` and `artwork`: sources in order of preference (default MusicBrainz; see [catalog-sources.md](catalog-sources.md)); `contact` for the User-Agent |
 | `[web_api]` | event DB path, `retention_days` (14), requests and presence (both off) |
 | `[exposure]` | `none` / `tailscale-funnel` / `proxy`, which public operations, CORS origins |
+| `[console]` | the private admin UI: `allow` (CIDR ranges it answers; default private ranges, so list only trusted networks if you run a guest Wi-Fi), `trusted_proxies`, `session_hours`, `title`; login with `NEEDLESTACK_CONSOLE_PASSPHRASE` or the admin token |
 | `[outputs]` | `site_publish` (GitHub or Forgejo Pages repo), `events` (MQTT / webhooks), `hls`, `relay` (to an external Icecast mount while a record plays: `url = "icecast://user@host:port/mount"`, password from `NEEDLESTACK_RELAY_PASSWORD`, optional `precedence` mount) - all off |
 | `[stack]` | image `registry` (empty = build locally) + `tag`, `ci` (`none` / `github` / `forgejo`) - per-install choices, no forge is required |

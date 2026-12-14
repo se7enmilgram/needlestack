@@ -629,6 +629,22 @@
           }
         }
       }
+    },
+    "fill_request": {
+      "type": "object",
+      "required": [
+        "how"
+      ],
+      "additionalProperties": false,
+      "description": "turntable = you're putting the record on; archive = play your archived recording instead (only ever on this explicit request, never automatic). 409 when there's no archived take.",
+      "properties": {
+        "how": {
+          "enum": [
+            "turntable",
+            "archive"
+          ]
+        }
+      }
     }
   }
 }

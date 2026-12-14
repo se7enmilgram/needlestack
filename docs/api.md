@@ -34,6 +34,7 @@ side is identified locally.
 | `voteRequest` | `POST /requests/{id}/vote` | public | +1 a request (once per listener) |
 | `dropRequest` | `DELETE /requests/{id}` | admin | Drop a request |
 | `setParty` | `POST /party` | admin | Hold requests open / closed / automatic |
+| `fillRequest` | `POST /requests/{id}/fill` | admin | Fill a request: `turntable` (you're putting it on) or `archive` (your archived recording; only on this explicit request) |
 | `getRecent` | `GET /recent.rss` | public | Recently identified tracks as RSS 2.0 (contract: `needlestack.contracts.rss`) |
 | `postPresence` | `POST /presence` | public | Listener heartbeat `{sid, ev, t}` (only when presence is on) |
 | `getHealth` | `GET /health` | lan | Liveness + feed position |

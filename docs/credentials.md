@@ -15,6 +15,7 @@ It doesn't print them.
 | Credential | Needed for | Where to get it | setup.sh | Checked by |
 |---|---|---|---|---|
 | `NEEDLESTACK_ADMIN_TOKEN` | the CLI and admin API | generated on the machine | `services` (automatic) | |
+| `NEEDLESTACK_CONSOLE_PASSPHRASE` | logging in to the console | your choice (long); without it the console takes the admin token | (set by hand for now) | |
 | `NEEDLESTACK_DISCOGS_TOKEN` | Discogs links, imports, lookups | discogs.com → Settings → Developers → *Generate new token* | `discogs` | asking Discogs whose token it is |
 | `NEEDLESTACK_MQTT_PASSWORD` (+ user in `outputs.events.mqtt`) | events → MQTT | a new broker user that may publish under one prefix (see below) | `outputs` | an MQTT login (CONNECT/DISCONNECT): nothing is published |
 | `NEEDLESTACK_RELAY_PASSWORD` (+ user in `outputs.relay.url`) | relay to an external Icecast mount | the server's operator: a source user, password and mount for you | `relay` | not checked: a source connection goes on air |

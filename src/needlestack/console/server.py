@@ -1,0 +1,218 @@
+"""The console's HTTP server. Every state-changing route is declared in ACTIONS against exactly one API operation;
+reads are declared in VIEWS. Run: python -m needlestack.console.server [--listen 0.0.0.0:8090]"""
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import sys
+import urllib.parse
+from http.cookies import SimpleCookie
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import needlestack.contracts as vc
+
+from . import pages
+from .client import Api
+from .guard import Backoff, Guard, Sessions, passphrase_ok
+
+COOKIE = "ns_console"
+BODY_MAX = 4096
+
+
+def _record(f):
+    rec = {"artist": f.get("artist", "").strip(), "title": f.get("title", "").strip()}
+    side = f.get("side", "").strip().upper()
+    if side:
+        rec["side"] = side
+    return {"answer": "record", "record": rec}
+
+
+# route pattern -> (operationId, path params from the match, body from the form, page to return to)
+ACTIONS = {
+    r"/party": ("setParty", lambda m, f: {}, lambda f: {"mode": f.get("mode", "")}, "/requests"),
+    r"/requests/(?P<id>[^/]+)/fill": ("fillRequest", lambda m, f: {"id": m["id"]}, lambda f: {"how": f.get("how", "")}, "/requests"),
+    r"/requests/(?P<id>[^/]+)/drop": ("dropRequest", lambda m, f: {"id": m["id"]}, lambda f: None, "/requests"),
+    r"/questions/(?P<id>[^/]+)/answer": ("answerQuestion", lambda m, f: {"id": m["id"]},
+                                         lambda f: _record(f) if f.get("answer") == "record" else {"answer": f.get("answer", "")}, "/questions"),
+    r"/candidates/(?P<id>[^/]+)/confirm": ("confirmCandidate", lambda m, f: {"id": m["id"]}, lambda f: None, "/candidates"),
+    r"/candidates/(?P<id>[^/]+)/reject": ("rejectCandidate", lambda m, f: {"id": m["id"]}, lambda f: None, "/candidates"),
+}
+VIEWS = {"/requests": "getNow", "/requests.live": "getNow", "/questions": "listQuestions", "/candidates": "listCandidates"}
+DONE = {"setParty": "Requests are now {mode}.", "fillRequest": "Request filled.", "dropRequest": "Request declined.",
+        "answerQuestion": "Answered.", "confirmCandidate": "Added to the catalog.", "rejectCandidate": "Marked not yours."}
+
+
+class Console:
+    def __init__(self, cfg, api, passphrase):
+        c = cfg["console"]
+        self.cfg, self.api, self.passphrase = cfg, api, passphrase
+        self.title = c["title"]
+        self.guard = Guard(c["allow"], c["trusted_proxies"])
+        self.sessions = Sessions(c["session_hours"])
+        self.backoff = Backoff()
+
+
+def make_handler(con):
+    class H(BaseHTTPRequestHandler):
+        server_version = "needlestack-console"
+
+        def log_message(self, fmt, *a):
+            pass
+
+        # ---------- plumbing ----------
+        def _send(self, code, body="", ctype="text/html; charset=utf-8", headers=()):
+            data = body.encode()
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Content-Security-Policy",
+                             "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
+                             "connect-src 'self'; form-action 'self'; frame-ancestors 'none'")
+            for k, v in headers:
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(data)
+
+        def _go(self, where, cookie=None):
+            hs = [("Location", where)] + ([("Set-Cookie", cookie)] if cookie else [])
+            self._send(303, "", headers=hs)
+
+        def _allowed(self):
+            self.ip = con.guard.client(self.client_address[0], dict(self.headers.items()))
+            if self.ip is None:
+                self._send(404, "Not found")              # say nothing about being a console
+                return False
+            return True
+
+        def _session(self):
+            c = SimpleCookie(self.headers.get("Cookie") or "")
+            self.sid = c[COOKIE].value if COOKIE in c else None
+            return con.sessions.get(self.sid)
+
+        def _form(self):
+            n = int(self.headers.get("Content-Length") or 0)
+            if n > BODY_MAX:
+                return None
+            return {k: v[0] for k, v in urllib.parse.parse_qs(self.rfile.read(n).decode(errors="replace")).items()}
+
+        def _same_origin(self):
+            o = self.headers.get("Origin")
+            return o is None or urllib.parse.urlsplit(o).netloc == (self.headers.get("Host") or "")
+
+        def _msg(self):
+            q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            return (q.get("msg") or [None])[0], (q.get("err") or ["0"])[0] == "1"
+
+        # ---------- GET ----------
+        def do_GET(self):
+            if not self._allowed():
+                return
+            path = urllib.parse.urlsplit(self.path).path
+            if path == "/health":
+                return self._send(200, '{"ok": true}', "application/json")
+            if path == "/login":
+                return self._send(200, pages.login(con.title))
+            s = self._session()
+            if not s:
+                return self._go("/login")
+            if path == "/":
+                return self._go("/requests")
+            if path not in VIEWS:
+                return self._send(404, pages.page(con.title, "<p>Not here.</p>"))
+            msg, err = self._msg()
+            try:
+                code, out = con.api(VIEWS[path])
+            except Exception as ex:                    # a component down: say so, keep the console up
+                return self._send(200, pages.page(con.title, f'<p class="msg err">{pages.e(ex)}</p>'))
+            if code != 200:
+                body = f'<p class="msg err">{pages.e(VIEWS[path])}: {code} {pages.e((out or {}).get("error"))}</p>'
+                return self._send(200, pages.page(con.title, body))
+            if path == "/requests.live":
+                return self._send(200, pages.requests_live(out, s["csrf"]))
+            if path == "/requests":
+                inner = f'<div id="live">{pages.requests_live(out, s["csrf"])}</div>'
+                return self._send(200, pages.page(con.title, inner, msg=msg, err=err, refresh="/requests.live"))
+            if path == "/questions":
+                return self._send(200, pages.page(con.title, pages.questions(out["questions"], s["csrf"]), msg=msg, err=err))
+            return self._send(200, pages.page(con.title, pages.candidates(out["candidates"], s["csrf"]), msg=msg, err=err))
+
+        # ---------- POST ----------
+        def do_POST(self):
+            if not self._allowed():
+                return
+            path = urllib.parse.urlsplit(self.path).path
+            if not self._same_origin():
+                return self._send(403, "Cross-origin request refused")
+            f = self._form()
+            if f is None:
+                return self._send(413, "Too large")
+            if path == "/login":
+                if con.backoff.blocked(self.ip):
+                    return self._send(429, pages.login(con.title, "Too many tries; wait a minute."))
+                if not passphrase_ok(f.get("passphrase"), con.passphrase):
+                    con.backoff.fail(self.ip)
+                    return self._send(401, pages.login(con.title, "That's not it."))
+                con.backoff.ok(self.ip)
+                sid = con.sessions.create()
+                cookie = f"{COOKIE}={sid}; HttpOnly; SameSite=Strict; Path=/; Max-Age={con.sessions.ttl}"
+                return self._go("/requests", cookie)
+            s = self._session()
+            if path == "/logout":
+                con.sessions.drop(self.sid)
+                return self._go("/login", f"{COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0")
+            if not s:
+                return self._go("/login")
+            if not con.sessions.csrf_ok(s, f.get("csrf")):
+                return self._send(403, "Stale form: reload the page.")
+            for pat, (op_id, params, body, back) in ACTIONS.items():
+                m = re.fullmatch(pat, path)
+                if not m:
+                    continue
+                try:
+                    payload = body(f)
+                    raw = {k: urllib.parse.unquote(v) for k, v in m.groupdict().items()}   # the client re-encodes
+                    code, out = con.api(op_id, payload, **params(raw, f))
+                except vc.ContractError as ex:
+                    return self._go(back + "?err=1&msg=" + urllib.parse.quote(f"Not valid: {ex.errors[0]}"))
+                except Exception as ex:
+                    return self._go(back + "?err=1&msg=" + urllib.parse.quote(str(ex)))
+                if 200 <= code < 300:
+                    note = DONE[op_id].format(**(payload or {}))
+                elif code == 409 and op_id == "fillRequest":
+                    note = "No archived recording of that one yet: put the record on, or decline."
+                else:
+                    note = f"{code}: {(out or {}).get('error', 'failed')}"
+                flag = "?" if 200 <= code < 300 else "?err=1&"
+                return self._go(back + flag + "msg=" + urllib.parse.quote(note))
+            return self._send(404, "Not found")
+    return H
+
+
+def serve(con, listen):
+    host, port = listen.rsplit(":", 1)
+    return ThreadingHTTPServer((host or "0.0.0.0", int(port)), make_handler(con))
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="Needlestack console (private admin UI)")
+    ap.add_argument("--config", default=os.environ.get("NEEDLESTACK_CONFIG"))
+    ap.add_argument("--listen", default=os.environ.get("NEEDLESTACK_LISTEN", "0.0.0.0:8090"))
+    a = ap.parse_args(argv)
+    cfg = vc.load_config(a.config)
+    token = os.environ.get("NEEDLESTACK_ADMIN_TOKEN") or ""
+    phrase = os.environ.get("NEEDLESTACK_CONSOLE_PASSPHRASE") or token
+    if not phrase:
+        print("console: needs NEEDLESTACK_CONSOLE_PASSPHRASE or NEEDLESTACK_ADMIN_TOKEN", file=sys.stderr)
+        return 2
+    con = Console(cfg, Api(cfg["urls"], token), phrase)
+    srv = serve(con, a.listen)
+    print(f"console on {a.listen}, answering {', '.join(cfg['console']['allow'])}", flush=True)
+    srv.serve_forever()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
