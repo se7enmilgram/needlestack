@@ -35,7 +35,7 @@ def ffmpeg_writer(path, rate, channels):
 
 class Recorder:
     def __init__(self, spool, rate=44100, channels=2, pre_s=20, post_s=10, max_s=3600, writer=ffmpeg_writer,
-                 clock=time.time, log=print, validate=None):
+                 clock=time.time, log=None, validate=None):
         self.spool = Path(spool)
         self.spool.mkdir(parents=True, exist_ok=True)
         self.rate, self.channels = rate, channels
@@ -43,7 +43,7 @@ class Recorder:
         self.pre = collections.deque()
         self.pre_bytes, self.pre_max = 0, int(pre_s * self.bps)
         self.post_s, self.max_s = post_s, max_s
-        self.writer, self.clock, self.log, self.validate = writer, clock, log, validate
+        self.writer, self.clock, self.log, self.validate = writer, clock, log or (lambda *a: print(*a, flush=True)), validate
         self.cur = None                                    # the take being recorded
         self.finished = set()                              # takes already written (don't restart on a stale file)
 
@@ -126,18 +126,31 @@ def read_state(path):
 
 
 def run(device, state_file, spool, chunk_s=0.5, **kw):
-    """arecord from `device` (e.g. the dsnoop tap) forever; the identifier's state from `state_file`."""
+    """arecord from `device` (e.g. the dsnoop tap) forever; the identifier's state from `state_file`.
+
+    A reader thread only drains arecord into a queue, so a slow FLAC write, the meter or a loaded host never backs
+    up the capture pipe (an ALSA overrun = lost samples); the queue absorbs the stall instead."""
+    import queue
+    import threading
     import needlestack.contracts as vc
     rec = Recorder(spool, validate=lambda m: vc.validate("archive", m), **kw)
     n = int(rec.bps * chunk_s)
     p = subprocess.Popen(["arecord", "-q", "-D", device, "-f", "S16_LE", "-r", str(rec.rate), "-c", str(rec.channels),
-                          "-t", "raw"], stdout=subprocess.PIPE)
+                          "-t", "raw", "--buffer-time=2000000"], stdout=subprocess.PIPE)
+    q = queue.Queue()
+
+    def drain():
+        while True:
+            b = p.stdout.read(n)
+            q.put(b)
+            if not b:
+                return
+    threading.Thread(target=drain, daemon=True, name="capture").start()
     while True:
-        b = p.stdout.read(n)
+        b = q.get()
         if not b:
             raise OSError(f"arecord on {device} stopped ({p.wait()})")
         rec.feed(b, read_state(state_file))
-
 
 def main(argv=None):
     import argparse
