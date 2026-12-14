@@ -141,11 +141,15 @@ class CatalogService:
             return                                                    # one of yours: the identifier attributes it
         albums = [re.sub(r"\s*[\(\[][^\)\]]*[\)\]]", "", h[2] or "").strip() for h in heard]
         named = [a for a in albums if a]
-        if not named:
-            return
-        album = max(set(named), key=named.count)
-        res = self.resolver.resolve({"artist": artist, "title": album}, heard=titles)
-        if res["status"] not in ("found", "review"):
+        res = None
+        if named:
+            album = max(set(named), key=named.count)
+            res = self.resolver.resolve({"artist": artist, "title": album}, heard=titles)
+        if res is None or res["status"] not in ("found", "review"):
+            if len(titles) == 1:                                      # one song: whose record? (decision 50)
+                alt, _ = self.resolver.release_with(artist, titles)
+                if alt:
+                    self._suggest(play_id, alt, titles, [f"{titles[0]} is on {alt['draft']['title']} (Discogs)"])
             return
         d = res["draft"]
         try:
@@ -168,6 +172,21 @@ class CatalogService:
             self._changed(("record.committed", {**self.ref(r), "rule": rule, "evidence": evidence}),
                           ("question.asked", self.question_doc(q)))
         elif existing:
+            self.store.set_candidate(d["id"], evidence, titles)
+        else:
+            self.store.add({**to_record(res), "evidence": evidence, "heard": titles,
+                            "first_heard": self.store.feed_play(play_id)[0]["ts"]}, status="candidate")
+
+    def _suggest(self, play_id, res, titles, evidence):
+        """A candidate only, never committed: the owner confirms it."""
+        d = res["draft"]
+        try:
+            existing = self.store.get(d["id"])
+        except NotFound:
+            existing = None
+        if existing and existing["status"] in ("confirmed", "rejected"):
+            return
+        if existing:
             self.store.set_candidate(d["id"], evidence, titles)
         else:
             self.store.add({**to_record(res), "evidence": evidence, "heard": titles,
@@ -223,6 +242,12 @@ class CatalogService:
         d = res["draft"] if res["status"] == "found" else None
         if d and not all(any(same(t["title"], x) for t in d["tracks"]) for x in (ta, tb)):
             d = None                                                  # the source's record isn't this single
+        if d is None:                                                 # a release carrying both songs (decision 50)
+            alt, apart = self.resolver.release_with(artist, [ta] if twin else [ta, tb], single=True)
+            if apart:
+                return                                                # two different records, not one single
+            if alt:
+                res, d = alt, alt["draft"]
         if d:
             try:
                 existing = self.store.get(d["id"])

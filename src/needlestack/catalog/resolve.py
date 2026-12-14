@@ -144,6 +144,20 @@ class Resolver:
         cover = self._cover(merged["id"], drafts, notes)
         return {"status": "review" if review else "found", "draft": merged, "cover": cover, "reason": review, "notes": notes}
 
+    def release_with(self, artist, titles, single=False):
+        """The record carrying every one of `titles`, from a source that searches by track (Discogs), when it is in
+        `lookups`. -> (resolve() result | None, apart); apart = those songs are on different records."""
+        if "discogs" not in self.lookups:
+            return None, False
+        try:
+            ref, apart = self.sources["discogs"].release_with(artist, titles, single=single)
+        except SourceError:
+            return None, False
+        if not ref:
+            return None, apart
+        res = self.resolve({"ref": ref}, heard=titles)
+        return (res if res["status"] == "found" else None), False
+
     def _match(self, src, primary, heard):
         artist = main_artist(primary["artist"])
         for h in src.search(primary["artist"], primary["title"]):

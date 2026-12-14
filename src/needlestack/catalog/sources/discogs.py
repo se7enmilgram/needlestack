@@ -8,6 +8,7 @@ import re
 import urllib.parse
 
 from needlestack.catalog.positions import positions
+from needlestack.catalog.text import main_artist, same
 
 from . import SourceError
 
@@ -73,6 +74,35 @@ class Discogs:
         return [{"source": self.name, "ref": f"discogs-master:{r['id']}", "artist": r.get("title", "").split(" - ")[0],
                  "title": r.get("title", "").split(" - ", 1)[-1], "year": str(r["year"]) if r.get("year") else None,
                  "type": "Album", "secondary": [], "exact": None} for r in res.get("results", [])]
+
+    def release_with(self, artist, titles, single=False, per_page=50, fetch=6):
+        """The vinyl release carrying every one of `titles` (both sides of a single, or one song) -> (ref | None, apart).
+
+        Each title is searched by track; releases that every search found are tried first: the first page for an A
+        side is mostly pressings with other B sides. `single`: only 7"/10"/12" releases of at most 4 tracks (a
+        compilation LP with both songs is not the single). `apart`: every title was found, the result lists were
+        complete, and no release has them all: they are different records (decision 50)."""
+        if not self.token or not titles:
+            return None, False
+        lists, complete = [], True
+        for t in titles:
+            bare = re.sub(r"\s*[\(\[][^\)\]]*[\)\]]", "", t).strip() or t
+            d = self._get("database/search", type="release", format="Vinyl", artist=artist, track=bare,
+                          per_page=per_page) or {}
+            lists.append([r["id"] for r in d.get("results", [])])
+            complete = complete and (d.get("pagination") or {}).get("items", 0) <= per_page
+        common = [i for i in lists[0] if all(i in rest for rest in lists[1:])]
+        for rid in list(dict.fromkeys(common + [i for ids in lists for i in ids]))[:fetch]:
+            try:
+                d = self.draft(f"discogs:{rid}")
+            except SourceError:
+                continue
+            if single and (d["kind"] == "LP" or len(d["tracks"]) > 4):
+                continue
+            if same(main_artist(d["artist"]), main_artist(artist)) and \
+                    all(any(same(t["title"], x) for t in d["tracks"]) for x in titles):
+                return f"discogs:{rid}", False
+        return None, len(titles) > 1 and complete and all(lists) and not common
 
     def release(self, rid):
         d = self._get(f"releases/{rid}")

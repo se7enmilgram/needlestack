@@ -41,6 +41,10 @@ You give the catalog a link, an id, or an artist and a title (`addRecord`, or `n
 - **Track positions** are as printed, upper-cased. Discs numbered separately become `disc-track` (`2-3`). A
   position the catalog can't express (sub-tracks such as `A1a`, or blanks) falls back to the track's number on its
   disc.
+- **By song (Discogs):** with `discogs` in `lookups`, a song the name search can't place is looked up by track: a
+  one-song side becomes a candidate for the release carrying it (never added unattended), and a single heard on both
+  sides that MusicBrainz doesn't have is the 7" carrying **both** songs, which also gives each side's letter. When
+  both songs are on Discogs but never on one release, they are two records and no single is filed (decision 50).
 - **Names:** a match by name is `review` instead of `found` when the title only loosely matches, when no vinyl
   release is listed, or when the match is a compilation from 1990 or later. Links are always trusted.
 
