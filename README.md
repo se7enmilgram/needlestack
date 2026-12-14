@@ -80,6 +80,19 @@ This version installs the web-api and the catalog. Capture, streaming and identi
 your audio input is saved for them. Running components on several hosts is an advanced setup: see
 [docs/config.md](docs/config.md).
 
+## Run it with Docker Compose
+
+```sh
+cp needlestack.example.toml needlestack.toml      # edit: [urls], [catalog], ...
+touch secrets.env && chmod 600 secrets.env        # NEEDLESTACK_ADMIN_TOKEN=..., see docs/credentials.md
+docker compose --profile server up -d --build     # web-api :8080 + catalog :8081
+```
+
+Pick components with profiles; on several hosts, run the same `compose.yml` on each with that host's profiles and
+point `[urls]` in `needlestack.toml` at the others. Ports, the data directory and the image come from `.env`
+(`NEEDLESTACK_WEB_API_PORT`, `NEEDLESTACK_CATALOG_PORT`, `NEEDLESTACK_DATA`, `NEEDLESTACK_IMAGE`). Profiles so
+far: `server`; `pi` (capture, streaming, identification) and `console` (private admin UI) arrive as they're ported.
+
 ## Try the catalog without installing
 
 ```sh

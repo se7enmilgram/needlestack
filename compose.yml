@@ -1,0 +1,36 @@
+# Needlestack as Docker Compose. One file for every layout: pick components with profiles, point them at each other
+# with [urls] in needlestack.toml. Nothing here is site-specific; put your choices in .env and needlestack.toml.
+#
+#   cp needlestack.example.toml needlestack.toml          # then edit
+#   docker compose --profile server up -d --build         # web-api + catalog on this host
+#
+# Several hosts: run this file on each with the profiles that host runs, and set [urls] so they can reach each other
+# (e.g. a Pi with --profile pi, a server with --profile server). Coming as they are ported: pi (capture, icecast,
+# identifier), console (private admin UI). Secrets: secrets.env (mode 600), see docs/credentials.md.
+x-component: &component
+  build: .
+  image: ${NEEDLESTACK_IMAGE:-needlestack:local}
+  restart: unless-stopped
+  env_file:
+    - path: ${NEEDLESTACK_SECRETS:-./secrets.env}
+      required: false
+  environment:
+    NEEDLESTACK_CONFIG: /config/needlestack.toml
+  volumes:
+    - ${NEEDLESTACK_TOML:-./needlestack.toml}:/config/needlestack.toml:ro
+    - ${NEEDLESTACK_DATA:-./data}:/data
+
+services:
+  web-api:
+    <<: *component
+    profiles: [server]
+    command: ["python", "-m", "needlestack.webapi.server", "--listen", "0.0.0.0:8080"]
+    ports:
+      - "${NEEDLESTACK_WEB_API_PORT:-8080}:8080"
+
+  catalog:
+    <<: *component
+    profiles: [server]
+    command: ["python", "-m", "needlestack.catalog.server", "--listen", "0.0.0.0:8081"]
+    ports:
+      - "${NEEDLESTACK_CATALOG_PORT:-8081}:8081"
