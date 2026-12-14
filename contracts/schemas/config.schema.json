@@ -131,7 +131,7 @@
             "whole_side"
           ],
           "default": "never",
-          "description": "never (default) = every record is attributed by hand; handful/whole_side auto-commit records a recognizer has named (needs identifier.recognizers)."
+          "description": "never (default) = every record is attributed by hand; handful/whole_side auto-commit records a recognizer has named (needs identifier.recognizers), and both also auto-commit a single whose two sides were heard back to back (decision 49). With never, such a single is kept as a candidate."
         },
         "handful": {
           "type": "integer",
@@ -195,6 +195,18 @@
           "type": "string",
           "default": "/data/covers",
           "description": "Directory of saved covers, served as /covers/<file>."
+        },
+        "single_side_max_s": {
+          "type": "number",
+          "minimum": 60,
+          "default": 480,
+          "description": "Longest side (seconds, as measured by the identifier) that can be one side of a single."
+        },
+        "flip_window_s": {
+          "type": "number",
+          "minimum": 30,
+          "default": 600,
+          "description": "A single's second side must start within this many seconds of the first side ending."
         }
       }
     },

@@ -5,6 +5,11 @@ the admin token and validates bodies; everything here is testable without a sock
 Events go to web-api through an outbox in the catalog's own database, so a web-api restart loses nothing."""
 from __future__ import annotations
 
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
+
+import json
+
 import os
 import re
 import threading
@@ -33,6 +38,15 @@ class Retry(Exception):
 
 def err(code, msg, details=None):
     return code, {"error": msg, **({"details": [str(d) for d in details]} if details else {})}
+
+
+
+def _epoch(ts):
+    return datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp()
+
+
+def _iso_of(t):
+    return datetime.fromtimestamp(t, timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
 class CatalogService:
@@ -83,6 +97,10 @@ class CatalogService:
                 self.emit("question.asked", self.question_doc(q))
         if t == "track.identified" and d.get("method") == "recognizer":
             self.consider(d["play_id"])
+        if t == "play.ended":
+            self.consider_single(d["play_id"])
+        if t == "play.labelled" and d.get("how") in ("recognizer", "attributed", "announced"):
+            self._ask_which_side(d["play_id"], d["record_id"], d["side"])
         if t == "play.labelled":
             for q in self.store.questions("open", d["play_id"]):       # the identifier named it after all
                 if q["kind"] != "what_record":
@@ -105,6 +123,8 @@ class CatalogService:
                 doc["candidates"] = [self.ref(self.store.get(q["record_id"]))]
             except NotFound:
                 pass
+        if q["kind"] == "which_side":
+            doc["sides"] = json.loads(self.store.kv_get(f"which_side:{q['id']}", "[]"))
         return doc
 
     # ---------- automatic commits (opt-in) ----------
@@ -152,6 +172,141 @@ class CatalogService:
         else:
             self.store.add({**to_record(res), "evidence": evidence, "heard": titles,
                             "first_heard": self.store.feed_play(play_id)[0]["ts"]}, status="candidate")
+
+    # ---------- singles: both sides heard back to back (decision 49) ----------
+    def _side_of_play(self, play_id):
+        evs = self.store.feed_play(play_id)
+        start = next((e for e in evs if e["type"] == "play.started"), None)
+        end = next((e for e in evs if e["type"] == "play.ended"), None)
+        if not start or not end:
+            return None
+        songs = []
+        for e in evs:
+            if e["type"] == "track.identified" and e["data"].get("method") == "recognizer":
+                tr = e["data"]["track"]
+                if not any(same(tr["title"], x[0]) for x in songs):
+                    songs.append((tr["title"], tr.get("artist") or ""))
+        return {"play_id": play_id, "start": _epoch(start["ts"]), "end": _epoch(end["ts"]), "secs": end["data"]["duration_s"],
+                "tracks": sum(e["type"] == "track.started" for e in evs), "songs": songs,
+                "labelled": any(e["type"] == "play.labelled" for e in evs)}
+
+    @staticmethod
+    def _single_side(p, max_s):
+        """One side of a single: one song recognised, no gap between tracks, short (measured by the identifier)."""
+        return p is not None and not p["labelled"] and len(p["songs"]) == 1 and p["tracks"] <= 1 and p["secs"] <= max_s
+
+    def consider_single(self, play_id):
+        """A play just ended. If it and the play before it are both one-song sides of the same artist's single, turned
+        over within the flip window, they are that single: the source's if it has one with both songs, else a local:
+        7" from what was heard (sides in play order). Same title on both sides = a vocal / instrumental single: the
+        record is right, but which side each play was can't be heard from the title, so it is asked (which_side)."""
+        c = self.cfg["catalog"]
+        b = self._side_of_play(play_id)
+        if not self._single_side(b, c["single_side_max_s"]):
+            return
+        prev = self.store.prev_play(play_id)
+        a = self._side_of_play(prev) if prev is not None else None
+        if not self._single_side(a, c["single_side_max_s"]) or b["start"] - a["end"] > c["flip_window_s"]:
+            return
+        (ta, aa), (tb, ab) = a["songs"][0], b["songs"][0]
+        artist = main_artist(aa or ab)
+        if not artist or not same(main_artist(ab or aa), artist):
+            return
+        owned = self.store.list()
+        if rules.owned_fit(owned, artist, [ta]) or rules.owned_fit(owned, artist, [tb]):
+            return                                                    # sides of a record you own: not new
+        twin = same(ta, tb)
+        mins = round((a["secs"] + b["secs"]) / 60)
+        evidence = [f"both sides of a single heard back to back: {ta}" + ("" if twin else f" / {tb}")
+                    + f" ({mins} min{'; same title both sides' if twin else ''})"]
+        res = self.resolver.resolve({"artist": artist, "title": ta}, heard=[ta] if twin else [ta, tb])
+        d = res["draft"] if res["status"] == "found" else None
+        if d and not all(any(same(t["title"], x) for t in d["tracks"]) for x in (ta, tb)):
+            d = None                                                  # the source's record isn't this single
+        if d:
+            try:
+                existing = self.store.get(d["id"])
+            except NotFound:
+                existing = None
+            if existing and existing["status"] in ("confirmed", "rejected"):
+                return
+        sides = {}
+        if d and not twin:
+            for x in (ta, tb):
+                i = next(i for i, t in enumerate(d["tracks"]) if same(t["title"], x))
+                sides[x] = rules.side_of(d["tracks"][i]["n"]) or ("A" if x == ta else "B")
+        else:
+            sides = {ta: "A", tb: "B"} if not twin else {}
+        if c["commit_rule"] == "never":
+            rec = (to_record(res) if d else self._local_single(artist, ta, tb, twin))
+            if d and existing:
+                self.store.set_candidate(d["id"], evidence, [ta, tb])
+            else:
+                self.store.add({**rec, "evidence": evidence, "heard": [ta, tb] if not twin else [ta],
+                                "first_heard": _iso_of(a["start"])}, status="candidate")
+            return
+        if d:
+            if existing:
+                self.store.update(d["id"], tracks=d["tracks"])
+                r = self.store.set_status(d["id"], "confirmed")
+            else:
+                r = self._add_resolved(res)
+        else:
+            r = self.store.add(self._local_single(artist, ta, tb, twin))
+        self.store.mark_committed(r["id"], "both_sides", play_id)
+        q = self.store.question_add("confirm_record", f"Added {r['artist']} - {r['title']} automatically "
+                                    f"({evidence[0]}). Right?", play_id, r["id"])
+        evs = [("record.committed", {**self.ref(r), "rule": "both_sides", "evidence": evidence}),
+               ("question.asked", self.question_doc(q))]
+        if twin:
+            for p_ in (a, b):
+                q2 = self._which_side_question(p_["play_id"], r)
+                if q2:
+                    evs.append(("question.asked", self.question_doc(q2)))
+        else:
+            for p_, x in ((a, ta), (b, tb)):
+                self.store.label_put(p_["play_id"], {"record_id": r["id"], "side": sides[x]})
+        self._changed(*evs)
+
+    def _local_single(self, artist, ta, tb, twin):
+        return {"id": self.store.next_local_id(), "kind": '7"', "artist": artist, "title": ta if twin else f"{ta} / {tb}",
+                "tracks": [{"n": "A", "title": ta}, {"n": "B", "title": f"{tb} (instrumental?)" if twin else tb}]}
+
+    def _sides_with(self, r, title):
+        """[(side, track title)] of every side of record r carrying a song called `title`."""
+        out = []
+        for t in r["tracks"]:
+            s_ = rules.side_of(t["n"])
+            if s_ and same(re.sub(r"\s*[\(\[][^\)\]]*[\)\]]", "", t["title"]).strip() or t["title"], title) \
+                    and all(x[0] != s_ for x in out):
+                out.append((s_, t["title"]))
+        return out
+
+    def _which_side_question(self, play_id, r, title=None):
+        """Ask which side a play was, when its song is on more than one side of r (and nobody asked yet)."""
+        if any(q["kind"] == "which_side" for q in self.store.questions("open", play_id)):
+            return None
+        if title is None:
+            p_ = self._side_of_play(play_id)
+            title = p_["songs"][0][0] if p_ and p_["songs"] else None
+        opts = self._sides_with(r, re.sub(r"\s*[\(\[][^\)\]]*[\)\]]", "", title or "").strip() or (title or ""))
+        if len(opts) < 2:
+            return None
+        when = datetime.fromtimestamp(next((_epoch(e["ts"]) for e in self.store.feed_play(play_id)
+                                            if e["type"] == "play.started"), 0), ZoneInfo(self.cfg["site"]["timezone"]))
+        q = self.store.question_add("which_side", f"{r['artist']} - {r['title']}: which side was playing at "
+                                    f"{when:%H:%M}? " + " or ".join(f"{s_} ({t})" for s_, t in opts), play_id, r["id"])
+        self.store.kv_set(f"which_side:{q['id']}", json.dumps([{"side": s_, "title": t} for s_, t in opts]))
+        return q
+
+    def _ask_which_side(self, play_id, record_id, side):
+        try:
+            r = self.store.get(record_id)
+        except NotFound:
+            return
+        q = self._which_side_question(play_id, r)
+        if q:
+            self.emit("question.asked", self.question_doc(q))
 
     def undoRecord(self, id, **_):
         try:
@@ -415,6 +570,11 @@ class CatalogService:
         a = body["answer"]
         if q["kind"] == "confirm_record":
             return self._confirm_answer(q, body)
+        if q["kind"] == "which_side" and a == "record":
+            ch = body["record"]
+            sides = [x["side"] for x in json.loads(self.store.kv_get(f"which_side:{id}", "[]"))]
+            if ch.get("record_id", q["record_id"]) != q["record_id"] or ch.get("side") not in sides:
+                return err(409, f"answer with one of the sides asked about: {', '.join(sides)}")
         if a == "undo":
             return err(409, "undo answers questions about automatic commits; this one asks what was playing")
         if a in ("guest", "skip"):

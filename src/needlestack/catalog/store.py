@@ -270,6 +270,13 @@ class CatalogStore:
     def feed_all(self):
         return [json.loads(r["body"]) for r in self.db.execute("SELECT body FROM feed ORDER BY seq")]
 
+    def prev_play(self, play_id):
+        """The play that ended last before this one started (None if none)."""
+        r = self.db.execute("SELECT play_id FROM feed WHERE type = 'play.ended' AND play_id != ? AND seq < "
+                            "(SELECT MIN(seq) FROM feed WHERE play_id = ?) ORDER BY seq DESC LIMIT 1",
+                            (play_id, play_id)).fetchone()
+        return r["play_id"] if r else None
+
     def feed_play(self, play_id):
         return [json.loads(r["body"]) for r in self.db.execute("SELECT body FROM feed WHERE play_id = ? ORDER BY seq", (play_id,))]
 

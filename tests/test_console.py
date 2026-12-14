@@ -257,3 +257,15 @@ def test_times_are_shown_in_the_site_timezone():
     now = {"party": True, "requests_mode": "auto", "party_ends": 1765400000, "requests": []}   # 20:53:20 UTC
     assert "ends 20:53" in pages.requests_live(now, "c")
     assert "ends 13:53" in pages.requests_live(now, "c", "America/Denver")
+
+
+def test_which_side_questions_are_side_buttons_naming_the_record():
+    from needlestack.console import pages
+    from needlestack.console.server import _record
+    q = {"question_id": "q-7", "kind": "which_side", "play_id": 41, "prompt": "Which side?",
+         "candidates": [{"record_id": "local:12", "artist": "Smokey Robinson", "title": "Theme from Big Time"}],
+         "sides": [{"side": "A", "title": "Theme from Big Time"}, {"side": "B", "title": "Theme from Big Time (instrumental?)"}]}
+    html = pages.questions([q], "tok")
+    assert html.count('name="record_id" value="local:12"') == 2 and 'value="B"' in html and 'placeholder="Album"' not in html
+    assert _record({"answer": "record", "record_id": "local:12", "side": "b"}) == \
+        {"answer": "record", "record": {"record_id": "local:12", "side": "B"}}

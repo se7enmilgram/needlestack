@@ -662,7 +662,8 @@
           "enum": [
             "what_record",
             "confirm_record",
-            "which_release"
+            "which_release",
+            "which_side"
           ]
         },
         "prompt": {
@@ -676,6 +677,28 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/record_ref"
+          }
+        },
+        "sides": {
+          "type": "array",
+          "minItems": 2,
+          "description": "which_side: the sides the play could have been; answer with a record choice naming one of them.",
+          "items": {
+            "type": "object",
+            "required": [
+              "side",
+              "title"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "side": {
+                "$ref": "#/$defs/side"
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
           }
         }
       }
@@ -761,7 +784,8 @@
           "enum": [
             "whole_side",
             "handful",
-            "lookup"
+            "lookup",
+            "both_sides"
           ]
         },
         "evidence": {

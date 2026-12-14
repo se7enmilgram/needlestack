@@ -21,6 +21,10 @@ BODY_MAX = 4096
 
 
 def _record(f):
+    if f.get("record_id"):                                   # a button naming a catalog record (and side)
+        rec = {"record_id": f["record_id"].strip()}
+        side = f.get("side", "").strip().upper()
+        return {"answer": "record", "record": {**rec, **({"side": side} if side else {})}}
     rec = {"artist": f.get("artist", "").strip(), "title": f.get("title", "").strip()}
     side = f.get("side", "").strip().upper()
     if side:

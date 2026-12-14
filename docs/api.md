@@ -130,6 +130,14 @@ by age (`web_api.retention_days`, default 14); seq is never reused. Implementati
     undoes the commit and labels the play with that one.
   - `undoRecord` (CLI `undo`) works on automatic commits only. An undone record is never committed or suggested
     again.
+  - **Singles** (decision 49): two one-song sides of the same artist, each at most `single_side_max_s` long with no
+    gap between tracks, the second started within `flip_window_s` of the first ending, are a single (rule
+    `both_sides`). It's the source's record when one carries both songs, else a `local:` 7" from what was heard. Each
+    play is labelled with its side. With `never` it's a candidate.
+  - **Which side** (`which_side` questions): when both sides have the same title (vocal / instrumental), or a play
+    is filed by title on a record where that song is on more than one side, the catalog asks which side it was. The
+    question lists `sides`; answer with a record choice naming the record and one of them. The answer labels the
+    play.
 - **`catalog.json`:** served with an `ETag`; `If-None-Match` gives 304.
 - **Covers:** served from `[catalog] covers` with a one-day cache.
 - **Events:** `record.added`, `record.removed` and `catalog.updated` are written to an outbox in the catalog's

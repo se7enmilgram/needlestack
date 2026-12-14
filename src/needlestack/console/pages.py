@@ -77,6 +77,13 @@ def questions(qs, csrf):
     out = []
     for q in qs:
         qid = q["question_id"]
+        if q.get("kind") == "which_side" and q.get("sides") and q.get("candidates"):
+            rid = q["candidates"][0]["record_id"]
+            out.append(f'<div class="card"><b>{e(q["prompt"])}</b><div class="row">'
+                       + "".join(_btn(_act("questions", qid, "answer"), f'Side {x["side"]} – {x["title"]}', csrf, "go",
+                                      answer="record", record_id=rid, side=x["side"]) for x in q["sides"])
+                       + _btn(_act("questions", qid, "answer"), "Skip", csrf, answer="skip") + "</div></div>")
+            continue
         out.append(f'<div class="card"><b>{e(q["prompt"])}</b><form method="post" action="{e(_act('questions', qid, 'answer'))}" class="row">'
                    f'<input type="hidden" name="csrf" value="{e(csrf)}"><input type="hidden" name="answer" value="record">'
                    '<input name="artist" placeholder="Artist" required><input name="title" placeholder="Album" required>'

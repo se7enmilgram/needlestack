@@ -17,7 +17,7 @@ get each one, and `setup.sh` walks through them.
 | `[urls]` | where each component is reachable; defaults = one Compose project. Split hosts by changing these. |
 | `[capture]` | ALSA device, bitrate |
 | `[identifier]` | retention of rejected / unlabelled plays, opt-in `recognizers`, outbox size |
-| `[catalog]` | auto-commit rule (`never` by default; `handful` / `whole_side` need a recognizer); `lookups` and `artwork`: sources in order of preference (default MusicBrainz; see [catalog-sources.md](catalog-sources.md)); `contact` for the User-Agent |
+| `[catalog]` | auto-commit rule (`never` by default; `handful` / `whole_side` need a recognizer, and also file a single heard on both sides: `single_side_max_s` 480, `flip_window_s` 600); `lookups` and `artwork`: sources in order of preference (default MusicBrainz; see [catalog-sources.md](catalog-sources.md)); `contact` for the User-Agent |
 | `[web_api]` | event DB path, `retention_days` (14), requests and presence (both off) |
 | `[exposure]` | `none` / `tailscale-funnel` / `proxy`, which public operations, CORS origins |
 | `[console]` | the private admin UI: `allow` (CIDR ranges it answers; default private ranges, so list only trusted networks if you run a guest Wi-Fi), `trusted_proxies`, `session_hours`, `title`; login with `NEEDLESTACK_CONSOLE_PASSPHRASE` or the admin token |
