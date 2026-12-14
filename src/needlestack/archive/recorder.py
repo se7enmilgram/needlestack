@@ -137,3 +137,20 @@ def run(device, state_file, spool, chunk_s=0.5, **kw):
         if not b:
             raise OSError(f"arecord on {device} stopped ({p.wait()})")
         rec.feed(b, read_state(state_file))
+
+
+def main(argv=None):
+    import argparse
+    ap = argparse.ArgumentParser(prog="python -m needlestack.archive.recorder", description=__doc__.splitlines()[0])
+    ap.add_argument("--device", default="turntable", help="ALSA capture device shared with the encoder (dsnoop)")
+    ap.add_argument("--state", required=True, help="the identifier's side.json")
+    ap.add_argument("--spool", required=True, help="where finished takes are written for upload")
+    ap.add_argument("--pre", type=float, default=20)
+    ap.add_argument("--post", type=float, default=10)
+    ap.add_argument("--max", type=float, default=3600)
+    a = ap.parse_args(argv)
+    run(a.device, a.state, a.spool, pre_s=a.pre, post_s=a.post, max_s=a.max)
+
+
+if __name__ == "__main__":
+    main()

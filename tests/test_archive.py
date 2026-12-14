@@ -191,3 +191,37 @@ def test_pending_takes_wait_then_follow_their_attribution(tmp_path):
 def test_score_orders_by_the_documented_priorities():
     a, b = manifest(1, 1, clipped=0, quality=0.1), manifest(2, 2, clipped=99, quality=0.99)
     assert score(a, 580) > score(b, 580)
+
+
+# ---------- catalog changes after recording ----------
+
+def test_a_relabelled_take_moves_and_a_withdrawn_one_goes_back_to_incoming(tmp_path):
+    k = Keeper(tmp_path, log=lambda *a: None)
+    drop(tmp_path, manifest(1, 1000, rid="local:1", side="A"))
+    k.run(now=2000)
+    k.run(index={"1": {"status": "labelled", "record_id": "rg:c0d18068-071d-3d83-a48b-f56813265684", "side": "B"}}, now=3000)
+    assert (tmp_path / "masters/rg_c0d18068-071d-3d83-a48b-f56813265684/B/take-1.flac").exists()
+    assert not (tmp_path / "masters/local_1/A/take-1.flac").exists()
+    k.run(index={"1": {"status": "pending", "record_id": None, "side": None}}, now=4000)
+    m = json.loads((tmp_path / "incoming/take-1.json").read_text())
+    assert m["kept"] is None and (tmp_path / "incoming/take-1.flac").exists()
+    k.run(now=4000 + 400 * DAY)
+    assert (tmp_path / "incoming/take-1.flac").exists()                  # never pruned while unattributed
+
+
+def test_side_lengths_from_the_catalog_only_when_every_track_has_one():
+    from needlestack.archive.keeper import side_lengths, side_of
+    assert [side_of(x) for x in ("A1", "B", "ONE 2", "7", "2-3")] == ["A", "B", "ONE", None, None]
+    cat = {"albums": [{"id": "local:1", "tracks": [{"n": "A1", "len": 200}, {"n": "A2", "len": 180.5},
+                                                   {"n": "B1", "len": 300}, {"n": "B2", "len": None}]}]}
+    assert side_lengths(cat) == {("local:1", "A"): 380.5}
+
+
+def test_keeper_command_line_reads_the_index_and_catalog(tmp_path):
+    from needlestack.archive import keeper
+    drop(tmp_path, manifest(9, 1000, status="pending"))
+    (tmp_path / "index.json").write_text(json.dumps(
+        {"v": 1, "generated": 2000, "takes": {"9": {"status": "labelled", "record_id": "local:4", "side": "A"}}}))
+    (tmp_path / "catalog.json").write_text(json.dumps({"albums": [{"id": "local:4", "tracks": [{"n": "A1", "len": 580}]}]}))
+    keeper.main(["--root", str(tmp_path), "--index", str(tmp_path / "index.json"), "--catalog", str(tmp_path / "catalog.json")])
+    assert json.loads((tmp_path / "masters/local_4/A/take-9.json").read_text())["kept"] == "best"

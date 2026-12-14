@@ -75,6 +75,9 @@ class Keeper:
             if where and path.parent != where:
                 path = self._move(path, m, where)
                 report["attributed"] += 1
+            elif not where and path.parent != self.root / "incoming":
+                m["kept"] = None                 # un-attributed or re-labelled as not keepable: back to incoming, kept
+                path = self._move(path, m, self.root / "incoming")
             elif info and changed:
                 self._save(path, m)
             if where:
@@ -101,3 +104,59 @@ class Keeper:
         self.log(f"archive keeper: {report['best']} side(s) with a best take, {report['attributed']} newly attributed, "
                  f"{report['waiting']} waiting for their record, {report['pruned']} spare take(s) pruned")
         return report
+
+
+def side_of(position):
+    """'A1' -> 'A', 'B' -> 'B', 'ONE 2' -> 'ONE'; letterless positions ('7', '2-3') have no side."""
+    m = re.match(r"^([A-Z]+)(?: ?[0-9]{1,2})?$", position or "")
+    return m.group(1) if m else None
+
+
+def side_lengths(catalog):
+    """{(record id, side): seconds} from catalog.json, for sides whose every track has a published length."""
+    out, bad = {}, set()
+    for a in catalog.get("albums", []):
+        for t in a.get("tracks", []):
+            s = side_of(t.get("n"))
+            if not s:
+                continue
+            k = (a["id"], s)
+            if t.get("len") is None:
+                bad.add(k)
+            else:
+                out[k] = out.get(k, 0.0) + t["len"]
+    return {k: v for k, v in out.items() if k not in bad}
+
+
+def _load(src):
+    if src.startswith(("http://", "https://")):
+        import urllib.request
+        with urllib.request.urlopen(src, timeout=30) as r:
+            return json.load(r)
+    return json.loads(Path(src).read_text())
+
+
+def main(argv=None):
+    import argparse
+    import needlestack.contracts as vc
+    ap = argparse.ArgumentParser(prog="python -m needlestack.archive.keeper", description=__doc__.splitlines()[0])
+    ap.add_argument("--root", required=True, help="archive root (holds incoming/ and masters/)")
+    ap.add_argument("--index", help="take index JSON (archive_index contract), path or URL")
+    ap.add_argument("--catalog", help="catalog.json, path or URL: expected side lengths")
+    ap.add_argument("--grace-days", type=float, default=30)
+    a = ap.parse_args(argv)
+    index = None
+    if a.index:
+        try:
+            doc = _load(a.index)
+            vc.validate("archive_index", doc)
+            index = doc["takes"]
+        except FileNotFoundError:
+            print(f"archive keeper: no index at {a.index} yet")
+    lengths = side_lengths(_load(a.catalog)) if a.catalog else {}
+    Keeper(a.root, validate=lambda m: vc.validate("archive", m)).run(
+        index=index, expected=lambda r, s: lengths.get((r, s)), grace_days=a.grace_days)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,4 @@
+{"v": 1, "generated": 1797206200.0, "takes": {
+  "193": {"status": "labelled", "record_id": "rg:c0d18068-071d-3d83-a48b-f56813265684", "side": "A", "quality": 0.82},
+  "195": {"status": "pending", "record_id": null, "side": null},
+  "196": {"status": "rejected"}}}

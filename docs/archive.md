@@ -42,3 +42,25 @@ are deleted `grace_days` (30) after they were recorded. The best take is never d
 that takes.
 
 Records already in another library are kept as well, with `overlap: true`, so they can be told apart.
+
+## When the catalog changes later
+
+Recording happens before the catalog is right: a record gets added after its first play, a side is
+relabelled, a record id is merged, track lengths arrive. The archive never stores record details,
+only take ids, so nothing in it goes stale:
+
+- The identifier publishes a **take index** (`contracts/schemas/archive_index.schema.json`): what it
+  knows *now* about every take (status, record id, side, quality). Every keeper run applies it.
+  - A take attributed later moves from `incoming/` into `masters/<record>/<side>/`.
+  - A take relabelled to another record or side moves there, and both sides are ranked again.
+  - A take whose attribution is withdrawn (record removed, answer undone) goes back to
+    `incoming/`. Unattributed takes are never deleted.
+- Expected side lengths come from `catalog.json` on every run, so ranking improves as track lengths
+  are filled in.
+- Names, track titles and track splits are derived from the catalog when a library is built from the
+  masters (step 2), so they're rebuilt rather than edited in place.
+
+Run the keeper with
+`python -m needlestack.archive.keeper --root <archive> --index <take index> --catalog <catalog.json>`,
+and the recorder with
+`python -m needlestack.archive.recorder --device turntable --state side.json --spool <dir>`.

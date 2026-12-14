@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://se7enmilgram.github.io/needlestack/schemas/archive_index.schema.json",
+  "title": "archive_index",
+  "description": "What the identifier knows now about each take, for the archive keeper: takes recorded before their record was known are attributed from this later.",
+  "type": "object",
+  "required": ["v", "generated", "takes"],
+  "additionalProperties": false,
+  "properties": {
+    "v": {"const": 1},
+    "generated": {"type": "number", "description": "Unix time."},
+    "takes": {
+      "type": "object",
+      "propertyNames": {"pattern": "^[A-Za-z0-9_-]{1,64}$"},
+      "additionalProperties": {
+        "type": "object",
+        "required": ["status"],
+        "additionalProperties": false,
+        "properties": {
+          "status": {"$ref": "archive.schema.json#/properties/status"},
+          "record_id": {"type": ["string", "null"], "minLength": 1},
+          "side": {"anyOf": [{"$ref": "event.schema.json#/$defs/side"}, {"type": "null"}]},
+          "quality": {"type": ["number", "null"], "minimum": 0, "maximum": 1}
+        }
+      }
+    }
+  }
+}
