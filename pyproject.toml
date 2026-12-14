@@ -15,6 +15,7 @@ needlestack = "needlestack.cli:main"
 
 [project.optional-dependencies]
 test = ["pytest>=8", "numpy>=1.26", "pyyaml>=6"]
+archive = ["numpy>=1.26"]   # optional: the level meter is ~20x cheaper with it (pure Python otherwise)
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -225,3 +225,14 @@ def test_keeper_command_line_reads_the_index_and_catalog(tmp_path):
     (tmp_path / "catalog.json").write_text(json.dumps({"albums": [{"id": "local:4", "tracks": [{"n": "A1", "len": 580}]}]}))
     keeper.main(["--root", str(tmp_path), "--index", str(tmp_path / "index.json"), "--catalog", str(tmp_path / "catalog.json")])
     assert json.loads((tmp_path / "masters/local_4/A/take-9.json").read_text())["kept"] == "best"
+
+
+def test_numpy_and_plain_python_meters_agree(monkeypatch):
+    import needlestack.archive.levels as lv
+    if lv.np is None:
+        pytest.skip("numpy not installed")
+    b = pcm(1.5, 0.2) + pcm(1, 1.3)
+    m1 = lv.Meter(RATE, CH); m1.feed(b)
+    monkeypatch.setattr(lv, "np", None)
+    m2 = lv.Meter(RATE, CH); m2.feed(b)
+    assert m1.summary() == m2.summary() and m1.envelope == m2.envelope
