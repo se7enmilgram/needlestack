@@ -47,7 +47,7 @@ class Console:
     def __init__(self, cfg, api, passphrase):
         c = cfg["console"]
         self.cfg, self.api, self.passphrase = cfg, api, passphrase
-        self.title = c["title"]
+        self.title, self.tz = c["title"], cfg["site"]["timezone"]
         self.guard = Guard(c["allow"], c["trusted_proxies"])
         self.sessions = Sessions(c["session_hours"])
         self.backoff = Backoff()
@@ -132,9 +132,9 @@ def make_handler(con):
                 body = f'<p class="msg err">{pages.e(VIEWS[path])}: {code} {pages.e((out or {}).get("error"))}</p>'
                 return self._send(200, pages.page(con.title, body))
             if path == "/requests.live":
-                return self._send(200, pages.requests_live(out, s["csrf"]))
+                return self._send(200, pages.requests_live(out, s["csrf"], con.tz))
             if path == "/requests":
-                inner = f'<div id="live">{pages.requests_live(out, s["csrf"])}</div>'
+                inner = f'<div id="live">{pages.requests_live(out, s["csrf"], con.tz)}</div>'
                 return self._send(200, pages.page(con.title, inner, msg=msg, err=err, refresh="/requests.live"))
             if path == "/questions":
                 return self._send(200, pages.page(con.title, pages.questions(out["questions"], s["csrf"]), msg=msg, err=err))

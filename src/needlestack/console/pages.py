@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import html
 import time
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 CSS = """body{font:15px/1.45 system-ui,sans-serif;margin:0;background:#111;color:#eee}
 header{display:flex;gap:1em;align-items:center;padding:.6em 1em;background:#1c1c1c;border-bottom:1px solid #333}
@@ -48,10 +50,10 @@ def _btn(action, label, csrf, cls="", **fields):
             f'<button class="{cls}">{e(label)}</button></form>')
 
 
-def requests_live(now, csrf):
+def requests_live(now, csrf, tz="UTC"):
     mode = now.get("requests_mode", "auto")
     head = (f'<div class="card"><b>Party</b> {"on" if now.get("party") else "off"} · requests <b>{e(mode)}</b>'
-            + (f' · ends {time.strftime("%H:%M", time.localtime(now["party_ends"]))}' if now.get("party_ends") else "")
+            + (f' · ends {datetime.fromtimestamp(now["party_ends"], ZoneInfo(tz)):%H:%M}' if now.get("party_ends") else "")
             + '<div class="row">' + "".join(_btn("/party", f"Requests {m}", csrf, "go" if m == mode else "", mode=m)
                                            for m in ("auto", "open", "closed")) + "</div></div>")
     reqs = now.get("requests") or []

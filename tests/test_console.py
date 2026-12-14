@@ -237,3 +237,10 @@ def test_outside_the_allowlist_it_is_not_there(console):
     console.con.guard = Guard(["127.0.0.0/8"])
     st, _, _ = console.req("GET", "/login", headers={"X-Forwarded-For": "198.51.100.2"})
     assert st == 404                                              # forwarded without a trusted proxy
+
+
+def test_times_are_shown_in_the_site_timezone():
+    from needlestack.console import pages
+    now = {"party": True, "requests_mode": "auto", "party_ends": 1765400000, "requests": []}   # 20:53:20 UTC
+    assert "ends 20:53" in pages.requests_live(now, "c")
+    assert "ends 13:53" in pages.requests_live(now, "c", "America/Denver")
