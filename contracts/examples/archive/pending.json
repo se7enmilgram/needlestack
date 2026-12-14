@@ -1,0 +1,4 @@
+{"v": 1, "take": "195", "status": "pending", "record_id": null, "side": null,
+ "audio": {"file": "take-195.flac", "rate": 44100, "bits": 16, "channels": 2, "seconds": 30.0},
+ "recorded": {"start": 1797206113.9, "end": 1797206143.9, "take_start": null},
+ "levels": {"peak_db": -6.0, "rms_db": -24.0, "floor_db": -60.0, "clipped": 0}, "envelope": [], "trim": null}

@@ -1,0 +1,7 @@
+{"v": 1, "take": "193", "status": "labelled", "record_id": "rg:c0d18068-071d-3d83-a48b-f56813265684", "side": "A", "replay": false,
+ "audio": {"file": "take-193.flac", "rate": 44100, "bits": 16, "channels": 2, "seconds": 871.5, "bytes": 98123456},
+ "recorded": {"start": 1797205182.2, "end": 1797206053.7, "take_start": 1797205202.77},
+ "levels": {"peak_db": -3.1, "rms_db": -21.4, "floor_db": -58.2, "clipped": 0},
+ "envelope": [-58.2, -57.9, -22.1, -20.4], "trim": {"start_s": 1.0, "end_s": 4.0}, "quality": 0.82,
+ "marks": [{"t": -3.26, "title": "Rebel Music (3 O'Clock Road Block) [Remix]", "artist": "Bob Marley & The Wailers", "source": "shazam_offset"}],
+ "overlap": false, "kept": "best"}

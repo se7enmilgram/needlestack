@@ -1,0 +1,44 @@
+# Archive
+
+Optional. The archive keeps a lossless recording of each side you play and the best take of each side.
+Nothing in it is ever streamed or played back on its own: replay is only something you choose in the
+console, as an alternative to filling a request at the turntable.
+
+## Pieces
+
+| Piece | Runs on | Does |
+|---|---|---|
+| `needlestack.archive.recorder` | the capture host | Reads the same input as the stream encoder (through an ALSA `dsnoop` device, so both can read it), follows the identifier's side state, and writes one FLAC (16-bit, 44.1 kHz, stereo) and one manifest per take into a spool directory. |
+| upload | the capture host | Any one-way copy of the spool into `<archive>/incoming` (rsync with a write-only key is the suggestion). Manifests are written last, so a take whose manifest has arrived is complete. |
+| `needlestack.archive.keeper` | the archive host | Files attributed takes under `masters/<record>/<side>/`, picks the best take of each side, marks the rest spare and deletes spares after a grace period. |
+
+## Takes
+
+- A take starts when the identifier reports a side `building`. It begins `pre_s` (default 20 s) before
+  that, from a rolling buffer, so the lead-in groove is kept. It ends `post_s` (10 s) after the side closes,
+  when a different take starts (status `unknown`), or at `max_s` (1 h).
+- Takes the identifier rejected, and takes marked `replay` (the archive playing back), are deleted at
+  once. They are never archived or counted.
+- The manifest (`contracts/schemas/archive.schema.json`) records the audio, levels (peak, RMS, noise
+  floor, clipped samples), a per-second envelope, the music's start and end (`trim`), the identifier's
+  quality score and song marks.
+- The FLAC is the whole take. Trimming is metadata: `trim` says where the music is, and splitting into
+  tracks reads it. Lead-in and run-out are never cut from the master.
+
+## Best take
+
+Takes of one side are ranked in this order:
+
+1. no more than 4 clipped samples;
+2. complete: the music lasts at least 97% of the catalog's side length (or of the longest take, without one);
+3. the longer music;
+4. the identifier's quality score;
+5. the lower noise floor;
+6. the later play.
+
+A later play that ranks higher becomes the best take, and the previous best becomes a spare. Spares
+are deleted `grace_days` (30) after they were recorded. The best take is never deleted. Takes still
+`pending` (record not yet known) wait in `incoming` until the identifier attributes them, however long
+that takes.
+
+Records already in another library are kept as well, with `overlap: true`, so they can be told apart.

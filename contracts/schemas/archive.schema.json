@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://se7enmilgram.github.io/needlestack/schemas/archive.schema.json",
+  "title": "Archive take manifest",
+  "description": "One recorded take of one side, written next to its FLAC by the archive recorder; the keeper picks each side's best take from these (decision 48).",
+  "type": "object",
+  "required": ["v", "take", "status", "audio", "recorded", "levels", "envelope"],
+  "additionalProperties": false,
+  "properties": {
+    "v": {"const": 1},
+    "take": {"type": "string", "minLength": 1, "description": "The identifier's take id (as a string)."},
+    "status": {"x-open-enum": true, "enum": ["recording", "labelled", "pending", "provisional", "suspect", "rejected", "unknown"]},
+    "record_id": {"anyOf": [{"$ref": "event.schema.json#/$defs/record_id"}, {"type": "null"}]},
+    "side": {"anyOf": [{"$ref": "event.schema.json#/$defs/side"}, {"type": "null"}]},
+    "replay": {"type": "boolean", "default": false, "description": "Recorded while an archive replay played: never kept."},
+    "audio": {
+      "type": "object", "required": ["file", "rate", "bits", "channels", "seconds"], "additionalProperties": false,
+      "properties": {
+        "file": {"type": "string", "pattern": "^[^/]+\\.flac$"},
+        "rate": {"type": "integer", "enum": [44100, 48000, 88200, 96000]},
+        "bits": {"type": "integer", "enum": [16, 24]},
+        "channels": {"type": "integer", "enum": [1, 2]},
+        "seconds": {"type": "number", "minimum": 0},
+        "bytes": {"type": "integer", "minimum": 0}
+      }
+    },
+    "recorded": {
+      "type": "object", "required": ["start", "end"], "additionalProperties": false,
+      "properties": {
+        "start": {"type": "number", "description": "Epoch seconds of the first sample (pre-roll included)."},
+        "end": {"type": "number"},
+        "take_start": {"type": ["number", "null"], "description": "When the identifier opened the take (its clock lags the raw input by its stream delay)."}
+      }
+    },
+    "levels": {
+      "type": "object", "required": ["peak_db", "rms_db", "floor_db", "clipped"], "additionalProperties": false,
+      "properties": {
+        "peak_db": {"type": "number", "maximum": 0},
+        "rms_db": {"type": "number", "maximum": 0},
+        "floor_db": {"type": "number", "maximum": 0, "description": "Quietest 10% of seconds (surface noise, hum)."},
+        "clipped": {"type": "integer", "minimum": 0, "description": "Samples at full scale."}
+      }
+    },
+    "envelope": {"type": "array", "items": {"type": "number", "maximum": 0}, "description": "RMS dBFS per second, for trimming without decoding."},
+    "trim": {
+      "anyOf": [{"type": "null"}, {"type": "object", "required": ["start_s", "end_s"], "additionalProperties": false,
+                 "properties": {"start_s": {"type": "number", "minimum": 0}, "end_s": {"type": "number", "minimum": 0}}}]
+    },
+    "quality": {"type": ["number", "null"], "description": "The identifier's fingerprint quality score, if it has one."},
+    "marks": {
+      "type": "array",
+      "items": {"type": "object", "required": ["t"], "properties": {"t": {"type": "number"}, "title": {"type": ["string", "null"]},
+                "artist": {"type": ["string", "null"]}, "source": {"type": ["string", "null"]}}}
+    },
+    "overlap": {"type": ["boolean", "null"], "description": "Also in the site's main music library (kept, tagged)."},
+    "kept": {"enum": ["best", "spare", null], "description": "Set by the keeper."}
+  }
+}

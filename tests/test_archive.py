@@ -1,0 +1,193 @@
+"""Archive (decision 48): levels, the recorder (fake writer, synthetic PCM at the real rate), the keeper."""
+import json
+import math
+import struct
+
+import pytest
+
+import needlestack.contracts as vc
+from needlestack.archive.keeper import Keeper, score
+from needlestack.archive.levels import Meter, trim
+from needlestack.archive.recorder import Recorder
+
+RATE, CH = 44100, 2
+
+
+def pcm(seconds, amp, freq=440.0):
+    n = int(RATE * seconds)
+    v = [int(max(-32767, min(32767, amp * 32767 * math.sin(2 * math.pi * freq * i / RATE)))) for i in range(n)]
+    return struct.pack(f"<{2 * n}h", *[x for s in v for x in (s, s)])
+
+
+def chunks(b, s=0.5):
+    n = int(RATE * CH * 2 * s)
+    return [b[i:i + n] for i in range(0, len(b), n)]
+
+
+SILENCE, MUSIC = pcm(0.5, 0.0005), pcm(0.5, 0.3)
+
+
+# ---------- levels ----------
+
+def test_meter_peak_rms_floor_and_clipping():
+    m = Meter(RATE, CH)
+    m.feed(pcm(2, 0.001))
+    m.feed(pcm(3, 0.5))
+    s = m.summary()
+    assert -6.5 < s["peak_db"] < -5.5 and s["clipped"] == 0 and len(m.envelope) == 5
+    assert m.envelope[0] < -60 and -10 < m.envelope[-1] < -8 and s["floor_db"] == m.envelope[0]
+    m2 = Meter(RATE, CH)
+    m2.feed(pcm(1, 1.4))                                   # driven into clipping
+    assert m2.summary()["clipped"] > 1000 and m2.summary()["peak_db"] == 0.0
+
+
+def test_trim_finds_the_music_and_ignores_a_click():
+    env = [-60] * 10 + [-50] + [-60] * 5 + [-20] * 30 + [-60] * 10      # a click at 10 s, music 16..46 s
+    assert trim(env, -60) == {"start_s": 15.0, "end_s": 47.0}
+    assert trim([-60] * 20, -60) is None
+
+
+# ---------- recorder ----------
+
+class FakeWriter:
+    files = {}
+
+    def __init__(self, path, rate, channels):
+        self.path, self.buf = path, bytearray()
+        FakeWriter.files[str(path)] = self
+
+    def write(self, b):
+        self.buf += b
+
+    def close(self):
+        self.path.write_bytes(b"fLaC" + bytes(16))
+
+
+def run_take(tmp_path, status="labelled", replay=False, pre=4, music=6, post=2, tail=3, **kw):
+    t = [1000.0]
+    rec = Recorder(tmp_path, pre_s=2, post_s=1, writer=FakeWriter, clock=lambda: t[0], log=lambda *a: None,
+                   validate=lambda m: vc.validate("archive", m), **kw)
+    state = None
+
+    def feed(b, st):
+        for c in chunks(b):
+            rec.feed(c, st)
+            t[0] += 0.5
+    feed(SILENCE * (2 * pre), None)
+    state = {"take": 7, "state": "building", "started": t[0], "replay": replay}
+    feed(MUSIC * (2 * music), state)
+    feed(SILENCE * (2 * post), state)
+    state = {"take": 7, "state": "closed", "status": status, "record_id": "local:1", "side": "A", "quality": 0.7}
+    feed(SILENCE * (2 * tail), state)
+    return rec, tmp_path
+
+
+def test_a_take_has_pre_roll_post_roll_levels_and_a_valid_manifest(tmp_path):
+    rec, d = run_take(tmp_path)
+    man = json.loads((d / "take-7.json").read_text())
+    vc.validate("archive", man)
+    assert (d / "take-7.flac").exists() and not (d / "take-7.flac.part").exists()
+    assert man["audio"]["seconds"] == pytest.approx(2 + 6 + 2 + 1, abs=0.6)     # pre-roll + music + quiet + post-roll
+    assert man["recorded"]["start"] == pytest.approx(man["recorded"]["take_start"] - 2, abs=0.01)
+    assert man["status"] == "labelled" and man["record_id"] == "local:1" and man["quality"] == 0.7
+    assert man["trim"]["start_s"] == pytest.approx(1, abs=1) and man["trim"]["end_s"] == pytest.approx(9, abs=1)
+    assert man["levels"]["clipped"] == 0 and rec.cur is None
+
+
+def test_rejected_and_replayed_takes_leave_nothing(tmp_path):
+    run_take(tmp_path / "a", status="rejected")
+    run_take(tmp_path / "b", replay=True)
+    assert not list((tmp_path / "a").iterdir()) and not list((tmp_path / "b").iterdir())
+
+
+def test_a_closed_take_is_not_reopened_by_a_stale_state_file(tmp_path):
+    rec, d = run_take(tmp_path)
+    rec.feed(MUSIC, {"take": 7, "state": "building"})
+    assert rec.cur is None
+
+
+def test_a_new_take_closes_the_unfinished_one(tmp_path):
+    rec = Recorder(tmp_path, pre_s=1, post_s=1, writer=FakeWriter, log=lambda *a: None)
+    rec.feed(MUSIC, {"take": 1, "state": "building"})
+    rec.feed(MUSIC, {"take": 2, "state": "building"})
+    assert json.loads((tmp_path / "take-1.json").read_text())["status"] == "unknown" and rec.cur["take"] == "2"
+
+
+def test_the_length_cap_closes_a_runaway_take(tmp_path):
+    rec = Recorder(tmp_path, pre_s=1, post_s=1, max_s=2, writer=FakeWriter, log=lambda *a: None)
+    for _ in range(6):
+        rec.feed(MUSIC, {"take": 3, "state": "building"})
+    assert (tmp_path / "take-3.json").exists() and rec.cur is None
+
+
+# ---------- keeper ----------
+
+def manifest(take, start, clipped=0, seconds=600.0, music=(10, 590), quality=0.5, status="labelled", rid="local:1", side="A"):
+    return {"v": 1, "take": str(take), "status": status, "record_id": rid if status != "pending" else None,
+            "side": side if status != "pending" else None,
+            "audio": {"file": f"take-{take}.flac", "rate": RATE, "bits": 16, "channels": 2, "seconds": seconds},
+            "recorded": {"start": start, "end": start + seconds, "take_start": start + 20},
+            "levels": {"peak_db": -3.0, "rms_db": -20.0, "floor_db": -58.0, "clipped": clipped}, "envelope": [],
+            "trim": {"start_s": music[0], "end_s": music[1]}, "quality": quality, "marks": [], "overlap": None, "kept": None}
+
+
+def drop(root, m):
+    (root / "incoming").mkdir(parents=True, exist_ok=True)
+    (root / "incoming" / m["audio"]["file"]).write_bytes(b"fLaC")
+    (root / "incoming" / f"take-{m['take']}.json").write_text(json.dumps(m))
+
+
+def kept(root):
+    return {m["take"]: m["kept"] for _, m in Keeper(root, log=lambda *a: None).manifests()}
+
+
+DAY = 86400
+
+
+def test_unclipped_beats_clipped_and_a_better_later_play_takes_over(tmp_path):
+    k = Keeper(tmp_path, validate=lambda m: vc.validate("archive", m), log=lambda *a: None)
+    drop(tmp_path, manifest(1, 1000, clipped=500, quality=0.9))
+    drop(tmp_path, manifest(2, 2000, quality=0.4))
+    k.run(now=3000)
+    assert kept(tmp_path) == {"1": "spare", "2": "best"}
+    drop(tmp_path, manifest(3, 4000, quality=0.8))
+    k.run(now=5000)
+    assert kept(tmp_path) == {"1": "spare", "2": "spare", "3": "best"}
+    assert (tmp_path / "masters/local_1/A/take-3.flac").exists()
+
+
+def test_completeness_against_the_catalog_side_length(tmp_path):
+    drop(tmp_path, manifest(1, 1000, music=(10, 400), quality=0.9))      # needle lifted early
+    drop(tmp_path, manifest(2, 2000, music=(10, 590), quality=0.3))
+    Keeper(tmp_path, log=lambda *a: None).run(expected=lambda r, s: 580.0, now=3000)
+    assert kept(tmp_path) == {"1": "spare", "2": "best"}
+
+
+def test_spares_are_pruned_after_the_grace_period_best_never(tmp_path):
+    k = Keeper(tmp_path, log=lambda *a: None)
+    drop(tmp_path, manifest(1, 1000, quality=0.2))
+    drop(tmp_path, manifest(2, 2000, quality=0.9))
+    k.run(now=2000 + 10 * DAY, grace_days=30)
+    assert set(kept(tmp_path)) == {"1", "2"}
+    r = k.run(now=2000 + 31 * DAY, grace_days=30)
+    assert r["pruned"] == 1 and kept(tmp_path) == {"2": "best"}
+    assert not (tmp_path / "masters/local_1/A/take-1.flac").exists()
+    k.run(now=2000 + 400 * DAY, grace_days=30)
+    assert kept(tmp_path) == {"2": "best"}
+
+
+def test_pending_takes_wait_then_follow_their_attribution(tmp_path):
+    k = Keeper(tmp_path, log=lambda *a: None)
+    drop(tmp_path, manifest(5, 1000, status="pending"))
+    r = k.run(now=1000 + 400 * DAY)
+    assert r["waiting"] == 1 and (tmp_path / "incoming/take-5.flac").exists()     # never pruned while unknown
+    k.run(index={"5": {"status": "labelled", "record_id": "rg:c0d18068-071d-3d83-a48b-f56813265684", "side": "B"}},
+          overlap=lambda rid: True)
+    m = json.loads((tmp_path / "masters/rg_c0d18068-071d-3d83-a48b-f56813265684/B/take-5.json").read_text())
+    assert m["kept"] == "best" and m["overlap"] is True and m["side"] == "B"
+    assert not (tmp_path / "incoming/take-5.json").exists()
+
+
+def test_score_orders_by_the_documented_priorities():
+    a, b = manifest(1, 1, clipped=0, quality=0.1), manifest(2, 2, clipped=99, quality=0.99)
+    assert score(a, 580) > score(b, 580)

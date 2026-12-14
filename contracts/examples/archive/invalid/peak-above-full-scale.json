@@ -1,0 +1,1 @@
+{"v": 1, "take": "1", "status": "labelled", "audio": {"file": "t.flac", "rate": 44100, "bits": 16, "channels": 2, "seconds": 1}, "recorded": {"start": 1, "end": 2}, "levels": {"peak_db": 3.0, "rms_db": -9, "floor_db": -60, "clipped": 0}, "envelope": []}
