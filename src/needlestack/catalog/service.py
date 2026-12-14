@@ -351,8 +351,26 @@ class CatalogService:
     def listCandidates(self, **_):
         cands = [{"id": r["id"], "artist": r["artist"], "title": r["title"], "status": "candidate",
                   "evidence": r["evidence"], "heard": r["heard"], **({"first_heard": r["first_heard"]} if r["first_heard"] else {})}
-                 for r in self.store.list("candidate")]
+                 for r in self.store.list("candidate", order="heard")]
         return 200, {"candidates": cands}
+
+    def sweep_candidates(self):
+        """Candidates whose every heard song fits a record you own are plays of that record, not new records: one-song
+        sides recorded before the record was owned, or carried over from an earlier install. Removes them."""
+        owned, gone = self.store.list(), []
+        for r in self.store.list("candidate"):
+            if r.get("heard") and rules.owned_fit(owned, r["artist"], r["heard"]):
+                self.store.delete(r["id"])
+                gone.append(r["id"])
+        return gone
+
+    @staticmethod
+    def tracks_from_heard(r):
+        """A track list from the songs heard, for a candidate that has none: a single's sides are A, B, ...;
+        other records are numbered without side letters (edit them later, or re-link the record to a source)."""
+        heard = r.get("heard") or [r["title"]]
+        single = r.get("kind") in ('7"', '10"') or len(heard) <= 2 and str(r["id"]).startswith("single:")
+        return [{"n": (chr(65 + i) if single and i < 26 else str(i + 1)), "title": t} for i, t in enumerate(heard[:99])]
 
     def _candidate(self, id):
         try:
@@ -368,9 +386,12 @@ class CatalogService:
         if e:
             return e
         try:
+            if not r["tracks"]:
+                self.store.update(id, tracks=self.tracks_from_heard(r))
             r = self.store.set_status(id, "confirmed")
         except vc.ContractError as ex:
             return err(409, "the candidate doesn't fit the catalog yet", ex.errors)
+        self.sweep_candidates()
         self._changed(("record.added", self.ref(r)))
         return 200, self.ref(r)
 

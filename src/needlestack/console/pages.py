@@ -90,6 +90,8 @@ def candidates(cs, csrf):
     if not cs:
         return '<p class="muted">No candidates.</p>'
     return "".join(
-        f'<div class="card"><b>{e(c["artist"])} – {e(c["title"])}</b><div class="muted">{e("; ".join(c.get("evidence", [])))}</div>'
+        f'<div class="card"><b>{e(c["artist"])} – {e(c["title"])}</b><div class="muted">'
+        + (f'first heard {e(c["first_heard"][:10])} · ' if c.get("first_heard") else "")
+        + f'{e("; ".join(c.get("evidence", [])))}</div>'
         f'<div class="row">' + _btn(_act("candidates", c["id"], "confirm"), "Mine – add it", csrf, "go")
         + _btn(_act("candidates", c["id"], "reject"), "Not mine", csrf) + "</div></div>" for c in cs)

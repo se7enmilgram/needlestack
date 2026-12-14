@@ -142,9 +142,11 @@ class CatalogStore:
             raise NotFound(rid)
         return self._row(r)
 
-    def list(self, status="confirmed"):
-        return [self._row(r) for r in self.db.execute(
-            "SELECT * FROM records WHERE status = ? ORDER BY artist COLLATE NOCASE, year, title COLLATE NOCASE", (status,))]
+    def list(self, status="confirmed", order="name"):
+        """order "name" (artist, year, title) or "heard" (newest first heard first, then newest added)."""
+        by = ("first_heard IS NULL, first_heard DESC, added DESC" if order == "heard"
+              else "artist COLLATE NOCASE, year, title COLLATE NOCASE")
+        return [self._row(r) for r in self.db.execute(f"SELECT * FROM records WHERE status = ? ORDER BY {by}", (status,))]
 
     # ---------- writes (each one contract-checked inside its transaction) ----------
     def _check(self, rid):

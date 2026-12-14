@@ -243,6 +243,33 @@ def test_candidates(rig):
     assert rig.call("GET", "/catalog.json")[2]["count"] == 1
 
 
+def test_candidates_list_newest_heard_first_and_confirm_without_tracks(rig):
+    st = rig.svc.store
+    st.add({"id": "single:a|old", "kind": '7"', "artist": "Artist A", "title": "Old Song", "tracks": [],
+            "heard": ["Old Song", "Flip"], "evidence": ["heard 2 track(s)"], "first_heard": "2026-10-01T20:00:00-06:00"}, status="candidate")
+    st.add({"id": "unresolved:b|lp", "artist": "Artist B", "title": "Some LP", "tracks": [],
+            "heard": ["One", "Two", "Three"], "evidence": ["heard 3 track(s)"], "first_heard": "2026-12-01T20:00:00-07:00"}, status="candidate")
+    page = rig.call("GET", "/candidates", op="listCandidates")[2]
+    assert [c["id"] for c in page["candidates"]] == ["unresolved:b|lp", "single:a|old"]
+    # regression: candidates carried over with only heard titles could never be confirmed (409, tracks empty)
+    assert rig.call("POST", "/candidates/single:a%7Cold/confirm", op="confirmCandidate")[0] == 200
+    assert [(t["n"], t["title"]) for t in st.get("single:a|old")["tracks"]] == [("A", "Old Song"), ("B", "Flip")]
+    assert rig.call("POST", "/candidates/unresolved:b%7Clp/confirm", op="confirmCandidate")[0] == 200
+    assert [t["n"] for t in st.get("unresolved:b|lp")["tracks"]] == ["1", "2", "3"]
+
+
+def test_candidates_that_are_plays_of_owned_records_are_swept(rig):
+    st = rig.svc.store
+    st.add({"id": "rg:0d78f9b4-0000-4000-8000-000000000003", "artist": "The Band", "title": "Album",
+            "tracks": [{"n": "A1", "title": "Harmony"}, {"n": "A2", "title": "Colours"}]})
+    st.add({"id": "single:the band|harmony", "kind": '7"', "artist": "The Band", "title": "Harmony", "tracks": [],
+            "heard": ["Harmony"], "evidence": ["heard 1 track(s)"]}, status="candidate")
+    st.add({"id": "single:the band|other", "kind": '7"', "artist": "The Band", "title": "Other", "tracks": [],
+            "heard": ["Other"], "evidence": ["heard 1 track(s)"]}, status="candidate")
+    assert rig.svc.sweep_candidates() == ["single:the band|harmony"]
+    assert [c["id"] for c in rig.call("GET", "/candidates", op="listCandidates")[2]["candidates"]] == ["single:the band|other"]
+
+
 def test_cover_names_are_checked(rig):
     for f in ("../catalog.sqlite3", "nope.jpg", "0123456789ab.gif"):
         assert rig.call("GET", f"/covers/{f}", op="getCover")[0] == 404

@@ -168,6 +168,9 @@ def main():
     token = os.environ.get("NEEDLESTACK_ADMIN_TOKEN") or None
     svc = CatalogService(cfg, outbox_send=http_sender(cfg["urls"]["web_api"], token) if token else None,
                          label_send=http_labeller(cfg["urls"]["identifier"], token) if token else None)
+    gone = svc.sweep_candidates()
+    if gone:
+        print(f"catalog: {len(gone)} candidate(s) are plays of records you own; removed: {', '.join(gone)}", flush=True)
     follower = FeedFollower(svc, http_fetch(cfg["urls"]["web_api"]))
 
     def deliver():
