@@ -13,6 +13,8 @@ import os
 import re
 from pathlib import Path
 
+from needlestack.catalog.commit import side_of  # noqa: F401 (re-exported)
+
 KEEPABLE = {"labelled", "provisional"}
 
 
@@ -104,12 +106,6 @@ class Keeper:
         self.log(f"archive keeper: {report['best']} side(s) with a best take, {report['attributed']} newly attributed, "
                  f"{report['waiting']} waiting for their record, {report['pruned']} spare take(s) pruned")
         return report
-
-
-def side_of(position):
-    """'A1' -> 'A', 'B' -> 'B', 'ONE 2' -> 'ONE'; letterless positions ('7', '2-3') have no side."""
-    m = re.match(r"^([A-Z]+)(?: ?[0-9]{1,2})?$", position or "")
-    return m.group(1) if m else None
 
 
 def side_lengths(catalog):

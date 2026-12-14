@@ -20,7 +20,8 @@ def positions(tracks, heard):
 
 
 def side_of(n):
-    m = re.match(r"([A-Z]+)\d*$", n or "")
+    """'A1' -> 'A', 'B' -> 'B', 'ONE 2' -> 'ONE'; letterless positions ('7', '2-3') have no side."""
+    m = re.match(r"([A-Z]{1,8})(?: ?\d{1,2})?$", n or "")
     return m.group(1) if m else None
 
 

@@ -411,8 +411,8 @@
     },
     "side": {
       "type": "string",
-      "pattern": "^([A-Z]{1,2}|\\?[0-9]{1,2})$",
-      "description": "Side letter(s), or '?N' (Nth physical side) for letterless records."
+      "pattern": "^([A-Z]{1,8}|\\?[0-9]{1,2})$",
+      "description": "Side letter(s) or a named side (ONE, TWO), or '?N' (Nth physical side) for letterless records."
     },
     "evidence": {
       "type": "array",
