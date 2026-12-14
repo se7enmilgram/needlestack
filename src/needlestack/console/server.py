@@ -68,7 +68,7 @@ def make_handler(con):
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Frame-Options", "DENY")
-            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Referrer-Policy", "same-origin")   # no-referrer makes browsers send Origin: null on form POSTs
             self.send_header("Content-Security-Policy",
                              "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
                              "connect-src 'self'; form-action 'self'; frame-ancestors 'none'")
@@ -100,6 +100,12 @@ def make_handler(con):
             return {k: v[0] for k, v in urllib.parse.parse_qs(self.rfile.read(n).decode(errors="replace")).items()}
 
         def _same_origin(self):
+            """The browser says the request came from this site. Sec-Fetch-Site (set by the browser, not by page
+            script) wins when present; else Origin must match Host. Origin "null" (privacy modes, some referrer
+            policies) is not same-origin unless Sec-Fetch-Site says so. No header at all = a non-browser client."""
+            site = self.headers.get("Sec-Fetch-Site")
+            if site is not None:
+                return site in ("same-origin", "none")
             o = self.headers.get("Origin")
             return o is None or urllib.parse.urlsplit(o).netloc == (self.headers.get("Host") or "")
 

@@ -201,7 +201,20 @@ def test_csrf_and_origin(console):
     assert st == 403
     st, _, _ = console.req("POST", "/requests/r2/drop", {"csrf": console.csrf()}, {"Origin": "http://evil.example"})
     assert st == 403
+    st, _, _ = console.req("POST", "/requests/r2/drop", {"csrf": console.csrf()},
+                           {"Origin": "null", "Sec-Fetch-Site": "cross-site"})
+    assert st == 403
     assert not any(p.endswith("/r2") for _, p, *_ in console.fake.calls)
+
+
+def test_a_real_browser_login_passes_the_origin_check(console):
+    # what a browser sends for a same-site form POST (regression: Referrer-Policy no-referrer made browsers send
+    # Origin: null, and every login from a real browser was refused)
+    st, h, _ = console.req("POST", "/login", {"passphrase": "open sesame"},
+                           {"Origin": "null", "Sec-Fetch-Site": "same-origin"})
+    assert st == 303 and "ns_console=" in h.get("Set-Cookie", "")
+    st, h, _ = console.req("GET", "/login")
+    assert h.get("Referrer-Policy") == "same-origin"
 
 
 def test_party_question_and_candidate_actions(console):
