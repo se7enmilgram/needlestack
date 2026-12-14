@@ -64,3 +64,22 @@ Run the keeper with
 `python -m needlestack.archive.keeper --root <archive> --index <take index> --catalog <catalog.json>`,
 and the recorder with
 `python -m needlestack.archive.recorder --device turntable --state side.json --spool <dir>`.
+
+## Music library export (decision 51)
+
+`python -m needlestack.archive.export --root <archive> --catalog <catalog.json path or URL> --out <library>` writes
+each side's **best** take as a trimmed, tagged FLAC, laid out the way music players (Plex, Jellyfin, Navidrome)
+expect:
+
+    <library>/<Artist>/<Album> (<Year>)/<NN> - <title>.flac     NN = side number: A = 01, B = 02, ...
+    <library>/<Artist>/<Album> (<Year>)/cover.jpg                the catalog's cover, when it has one
+
+- One file per side. A side with one song is titled by that song, so a 45 reads as its two songs; a longer side
+  is "Side A: song / song / ...". Track splitting comes later.
+- Tags come from the catalog: artist, album artist, album, title, track and disc numbers, date, genre, plus
+  `NEEDLESTACK_RECORD`, `NEEDLESTACK_SIDE` and `NEEDLESTACK_TAKE`.
+- Re-runs only rewrite what changed: a better take, a new trim, renamed records. Sides that left the catalog are
+  removed. Only files the exporter wrote are touched (its list is `<library>/.needlestack-export.json`), so the
+  folder can be shared with a player that writes its own files there.
+- Best takes whose record isn't in the catalog yet are skipped until it is. So are unlettered sides (`?1`).
+- Run it after the keeper. Point the player at `<library>` read-only.
