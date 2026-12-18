@@ -186,7 +186,7 @@ class Exporter:
         jobs, skipped = plan(manifests, catalog, splits)
         report = {"written": 0, "unchanged": 0, "removed": 0, "skipped": len(skipped), "covers": 0,
                   "split": sum(1 for r in splits.values() if r.get("songs")),
-                  "whole": sum(1 for r in splits.values() if not r.get("songs") and r.get("why") != "one song"),
+                  "whole": sum(1 for j in jobs.values() if "not split:" in j["tags"]["COMMENT"]),
                   "estimated": sum(1 for r in splits.values() for sg in r.get("songs", []) if sg["cut"] == "estimated")}
         self.out.mkdir(parents=True, exist_ok=True)
         for rel, job in jobs.items():
