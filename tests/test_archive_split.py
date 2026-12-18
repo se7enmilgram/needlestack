@@ -1,0 +1,130 @@
+"""Decision 52: a side's best take split into songs - predicted from catalog lengths and Shazam marks, snapped to the
+gaps in the audio. Synthetic sides (testkit.synth) with ground truth, never recordings."""
+import pytest
+
+np = pytest.importorskip("numpy")
+
+from needlestack.archive import split  # noqa: E402
+from needlestack.testkit.synth import SR, Gap, LeadIn, RunOut, Side, Song, render  # noqa: E402
+
+# Dolly Parton, A Holly Dolly Christmas, side A (owned) - song lengths are synthetic
+TITLES = ["Holly Jolly Christmas", "Christmas Is", "Cuddle Up, Cozy Down Christmas"]
+PRE_S = 20.0                                 # the recorder's pre-roll before the identifier's take start
+
+
+def side(segs, speed=1.0, play_seed=3):
+    pcm, truth = render(Side(segs, play_seed=play_seed, speed=speed))
+    return split.frames_db(pcm, SR), truth
+
+
+def songs_of(truth):
+    return [t for t in truth if t["kind"] == "song"]
+
+
+def manifest(truth, marks=(), take_start=PRE_S, trim=None):
+    s = songs_of(truth)
+    trim = trim or (max(0.0, int(s[0]["start_s"]) - 1.0), min(truth[-1]["end_s"], int(s[-1]["end_s"]) + 2.0))
+    return {"take": "202", "side": "A", "trim": {"start_s": trim[0], "end_s": trim[1]},
+            "recorded": {"start": 1000.0, "end": 2000.0, "take_start": 1000.0 + take_start},
+            "marks": [{"t": t - take_start, "title": title, "artist": "Dolly Parton", "source": "shazam_offset"}
+                      for t, title in marks]}
+
+
+def tracks(lens, first=1):
+    return [{"n": f"A{first + i}", "title": TITLES[first - 1 + i], "len": ln} for i, ln in enumerate(lens)]
+
+
+def in_gap(t, truth, slack=0.3):
+    return any(g["kind"] == "gap" and g["start_s"] - slack <= t <= g["end_s"] + slack for g in truth)
+
+
+def full_side(gap2=2.0, speed=1.0, intro=(0.0, -38.0)):
+    return [Gap(PRE_S - 4), LeadIn(4.0), Song(1, 60, title=TITLES[0]), Gap(2.5),
+            Song(2, 45, intro_s=intro[0], intro_db=intro[1], title=TITLES[1]), Gap(gap2) if gap2 else Gap(0.0),
+            Song(3, 50, title=TITLES[2]), RunOut(20)]
+
+
+def test_cuts_land_in_the_gaps_and_cover_the_whole_side():
+    loud, truth = side(full_side(), speed=1.025)             # deck ~2.5 % fast: lengths stretch to the side
+    m = manifest(truth)
+    r = split.cuts(m, tracks([60, 45, 50]), loud)
+    assert [s["n"] for s in r["songs"]] == ["A1", "A2", "A3"] and split.RATIO[0] < r["ratio"] < split.RATIO[1]
+    assert [s["cut"] for s in r["songs"]] == ["trim", "gap", "gap"]
+    for s in r["songs"][1:]:
+        assert in_gap(s["start_s"], truth)
+    for a, b in zip(r["songs"], r["songs"][1:]):
+        assert a["end_s"] == b["start_s"]                    # contiguous: nothing lost, nothing doubled
+    for s in r["songs"]:                                     # on the 10 ms grid = whole samples at 44.1 kHz
+        assert s["start_s"] == round(s["start_s"], 2) and (s["start_s"] * 44100) % 1 < 1e-6 or \
+            abs((s["start_s"] * 44100) % 1 - 1) < 1e-6
+    assert r["songs"][0]["start_s"] <= songs_of(truth)[0]["start_s"]
+    assert r["songs"][-1]["end_s"] >= songs_of(truth)[-1]["end_s"]
+
+
+def test_songs_that_run_together_are_cut_at_the_estimate():
+    loud, truth = side(full_side(gap2=0))
+    r = split.cuts(manifest(truth), tracks([60, 45, 50]), loud)
+    third = r["songs"][2]
+    assert third["cut"] == "estimated" and third["from"] == "length"
+    assert abs(third["start_s"] - songs_of(truth)[2]["start_s"]) < 3.0
+    assert r["songs"][1]["cut"] == "gap"
+
+
+def test_a_quiet_intro_is_not_mistaken_for_a_gap():
+    loud, truth = side(full_side(intro=(8.0, -36.0)))
+    r = split.cuts(manifest(truth), tracks([60, 53, 50]), loud)      # published length includes the intro
+    assert in_gap(r["songs"][1]["start_s"], truth) and in_gap(r["songs"][2]["start_s"], truth)
+
+
+def test_a_shazam_mark_pins_a_boundary_when_a_published_length_is_off():
+    loud, truth = side(full_side())
+    s2 = songs_of(truth)[1]["start_s"]
+    wrong = tracks([80, 45, 50])                                    # A1 listed 20 s too long
+    by_len = split.cuts(manifest(truth), wrong, loud)
+    assert not in_gap(by_len["songs"][1]["start_s"], truth, slack=0) or by_len["songs"][1]["cut"] == "estimated"
+    pinned = split.cuts(manifest(truth, marks=[(s2 - 1.5, TITLES[1])]), wrong, loud)
+    assert pinned["songs"][1]["from"] == "pin" and in_gap(pinned["songs"][1]["start_s"], truth)
+
+
+def test_needle_down_mid_side_splits_the_songs_that_were_played():
+    # the pre-roll holds the tail of the previous play, then silence; the take starts at A2
+    loud, truth = side([Song(9, 12), Gap(PRE_S - 12), Song(2, 45, title=TITLES[1]), Gap(2.0),
+                        Song(3, 50, title=TITLES[2]), RunOut(20)])
+    m = manifest(truth, marks=[(PRE_S - 1.0, TITLES[1])], trim=(0.0, songs_of(truth)[-1]["end_s"] + 2))
+    r = split.cuts(m, tracks([60, 45, 50]), loud)
+    assert r["first"] == 1 and [s["n"] for s in r["songs"]] == ["A2", "A3"]
+    assert PRE_S - 1.5 < r["songs"][0]["start_s"] <= PRE_S        # the previous play's tail is not in A2
+    assert in_gap(r["songs"][1]["start_s"], truth)
+
+
+def test_a_quiet_outro_under_the_trim_is_kept():
+    loud, truth = side(full_side())
+    end = songs_of(truth)[-1]["end_s"]
+    r = split.cuts(manifest(truth, trim=(15.0, end - 6)), tracks([60, 45, 50]), loud)
+    assert r["songs"][-1]["end_s"] >= end
+
+
+@pytest.mark.parametrize("lens,why", [([60, 45, 150], "don't fit"), ([60, None, 50], "no published length"),
+                                      ([60], "one song")])
+def test_sides_that_cannot_be_placed_say_why(lens, why):
+    loud, truth = side(full_side())
+    r = split.cuts(manifest(truth), tracks(lens), loud)
+    assert why in r["why"] and "songs" not in r
+
+
+def test_split_side_does_not_decode_what_cannot_be_split(tmp_path):
+    m = manifest(side(full_side())[1])
+    assert split.split_side(tmp_path / "missing.flac", m, tracks([60]))["why"] == "one song"
+    assert "nothing heard" in split.split_side(tmp_path / "missing.flac", m, tracks([None, None]))["why"]
+
+
+def test_cache_key_changes_with_what_the_cuts_depend_on():
+    m = manifest(side(full_side())[1])
+    k = split.cache_key(m, tracks([60, 45, 50]))
+    assert k == split.cache_key(dict(m), tracks([60, 45, 50]))
+    assert k != split.cache_key(m, tracks([60, 45, 51]))
+    assert k != split.cache_key({**m, "marks": [{"t": 1.0, "title": "x"}]}, tracks([60, 45, 50]))
+
+
+def test_titles_match_marks_despite_remaster_suffixes():
+    assert split.norm("Ready to Die (2005 Remaster)") == split.norm("Ready to Die") == "readytodie"

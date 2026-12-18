@@ -1,12 +1,16 @@
-"""Export each side's best take for a music player (Plex, Jellyfin, Navidrome...): trimmed, tagged FLAC, one file
-per side (decision 51), laid out the way music players expect:
+"""Export each side's best take for a music player (Plex, Jellyfin, Navidrome...) as one tagged FLAC per SONG
+(decision 52; decision 51 was one file per side), laid out the way music players expect:
 
-    <out>/<Artist>/<Album> (<Year>)/<NN> - <title>.flac     NN = side number (A = 01, B = 02, ...)
+    <out>/<Artist>/<Album> (<Year>)/<NN> - <song>.flac       NN = the song's number on its disc
+    <out>/<Artist>/<Album> (<Year>)/<D>-<NN> - <song>.flac   records with more than one disc (more than two sides)
     <out>/<Artist>/<Album> (<Year>)/cover.jpg                the catalog's cover, when it has one
 
-A side with one song is titled by that song (a 45 reads as its two songs); a longer side is "Side A: song / song".
+Song boundaries come from `split` (catalog lengths + Shazam marks, snapped to the gaps in the audio). The songs cover
+the whole side, cut sample-exact with no fades, so gapless playback sounds like the record; songs that run into each
+other are cut at the estimate. A side `split` can't place (no lengths, lengths that don't fit) stays one file
+("Side A: song / song", numbered as its first song) so nothing heard is ever missing from the library.
 Tags come from the catalog, so a renamed record or a better take rewrites its files on the next run. Only files this
-exporter wrote are ever changed or removed (it keeps a list in <out>/.needlestack-export.json)."""
+exporter wrote are ever changed or removed (it keeps a list in <out>/.needlestack-export.json, with the cached cuts)."""
 from __future__ import annotations
 
 import hashlib
@@ -17,6 +21,7 @@ import subprocess
 import urllib.parse
 from pathlib import Path
 
+from . import split as splitter
 from .keeper import side_of
 
 STATE = ".needlestack-export.json"
@@ -29,11 +34,6 @@ def part(s, limit=120):
     return (s[:limit].rstrip() or "_")
 
 
-def side_number(side):
-    """A = 1 ... Z = 26; other side names (ONE, AA) come after, in name order (caller handles those)."""
-    return ord(side) - 64 if len(side) == 1 and "A" <= side <= "Z" else None
-
-
 def side_title(record, side):
     songs = [t["title"] for t in record.get("tracks", []) if side_of(str(t.get("n") or "").upper()) == side]
     if len(songs) == 1:
@@ -42,8 +42,31 @@ def side_title(record, side):
     return f"{head}: {' / '.join(songs)}"[:240] if songs else head
 
 
-def plan(manifests, catalog):
-    """manifests: [(flac path, manifest)] of best takes; catalog: catalog.json. -> ({relpath: job}, skipped)."""
+def numbering(record):
+    """{position: (disc, number on the disc, songs on the disc)} for the record's lettered tracks, in catalog order.
+    One disc for up to two sides; after that two sides per disc, in the order the sides first appear."""
+    tracks = [str(t.get("n") or "").upper() for t in record.get("tracks", [])]
+    sides = []
+    for n in tracks:
+        s = side_of(n)
+        if s and s not in sides:
+            sides.append(s)
+    disc_of = {s: (i // 2 + 1 if len(sides) > 2 else 1) for i, s in enumerate(sides)}
+    by_disc = {}
+    for n in tracks:
+        if side_of(n):
+            by_disc.setdefault(disc_of[side_of(n)], []).append(n)
+    out = {}
+    for d, ns in by_disc.items():
+        for i, n in enumerate(ns):
+            out.setdefault(n, (d, i + 1, len(ns)))
+    return out, (max(by_disc) if by_disc else 1)
+
+
+def plan(manifests, catalog, splits=None):
+    """manifests: [(flac path, manifest)] of best takes; catalog: catalog.json; splits: {take: split.cuts() result}
+    (a take without one is exported as one file). -> ({relpath: job}, skipped)."""
+    splits = splits or {}
     albums = {a["id"]: a for a in catalog.get("albums", [])}
     jobs, skipped, dirs = {}, [], {}
     by_record = {}
@@ -62,28 +85,50 @@ def plan(manifests, catalog):
         if folder in dirs.values():                    # two records, same artist + title + year: keep them apart
             folder += f" [{part(rid, 40)}]"
         dirs[rid] = folder
-        named = sorted({m["side"] for _, m in takes if side_number(m["side"]) is None})
-        total = max([side_number(m["side"]) or 0 for _, m in takes] + [0]) + len(named)
+        nums, discs = numbering(a)
+        base = {"ARTIST": a["artist"], "ALBUMARTIST": a["artist"], "ALBUM": a["title"],
+                **({"DATE": str(a["year"])} if a.get("year") else {}),
+                **({"GENRE": a["genre"]} if a.get("genre") else {}),
+                "NEEDLESTACK_RECORD": rid}
+        unknown = sorted({m["side"] for _, m in takes if not any(side_of(n) == m["side"] for n in nums)})
         for flac, m in takes:
-            n = side_number(m["side"]) or (26 + named.index(m["side"]) + 1)
-            title = side_title(a, m["side"])
-            tags = {"ARTIST": a["artist"], "ALBUMARTIST": a["artist"], "ALBUM": a["title"], "TITLE": title,
-                    "TRACKNUMBER": str(n), "TRACKTOTAL": str(total), "DISCNUMBER": "1",
-                    **({"DATE": str(a["year"])} if a.get("year") else {}),
-                    **({"GENRE": a["genre"]} if a.get("genre") else {}),
-                    "COMMENT": f"Vinyl, side {m['side']} (Needlestack archive take {m['take']})",
-                    "NEEDLESTACK_RECORD": rid, "NEEDLESTACK_SIDE": m["side"], "NEEDLESTACK_TAKE": str(m["take"])}
-            rel = f"{folder}/{n:02d} - {part(title, 100)}.flac"
-            job = {"src": str(flac), "trim": m.get("trim"), "tags": tags, "cover": a.get("cover")}
-            job["sig"] = hashlib.sha1(json.dumps([m["take"], m.get("trim"), tags], sort_keys=True).encode()).hexdigest()
-            jobs[rel] = job
+            side, tk = m["side"], str(m["take"])
+            r = splits.get(tk) or {}
+            pieces = []                                 # (position or None, title, trim, how)
+            if r.get("songs"):
+                for sg in r["songs"]:
+                    pieces.append((sg["n"], sg["title"], {"start_s": sg["start_s"], "end_s": sg["end_s"]}, sg["cut"]))
+            else:
+                on_side = [n for n in nums if side_of(n) == side]
+                if len(on_side) == 1:                   # one song (a 45): its file is the song
+                    pieces.append((on_side[0], side_title(a, side), m.get("trim"), "side"))
+                else:
+                    pieces.append((on_side[0] if on_side else None, side_title(a, side), m.get("trim"), None))
+            for pos, title, trim, how in pieces:
+                if pos in nums:
+                    d, n, total = nums[pos]
+                else:                                   # a side the catalog lists no songs for: after the rest
+                    d, n, total = discs, len([p for p in nums if nums[p][0] == discs]) + unknown.index(side) + 1, None
+                whole = pieces[0][3] is None
+                tags = {**base, "TITLE": title, "TRACKNUMBER": str(n), "DISCNUMBER": str(d), "DISCTOTAL": str(discs),
+                        **({"TRACKTOTAL": str(total)} if total else {}),
+                        "COMMENT": f"Vinyl, {'side ' + side if whole else pos} (Needlestack archive take {tk}"
+                                   + (f"; whole side, not split: {r['why']}" if whole and r.get("why") else "")
+                                   + (f"; cut {how}" if how in ("gap", "estimated") else "") + ")",
+                        "NEEDLESTACK_SIDE": side, "NEEDLESTACK_TAKE": tk,
+                        **({"NEEDLESTACK_POSITION": pos} if pos and not whole else {})}
+                num = f"{d}-{n:02d}" if discs > 1 else f"{n:02d}"
+                rel = f"{folder}/{num} - {part(title, 100)}.flac"
+                job = {"src": str(flac), "trim": trim, "tags": tags, "cover": a.get("cover")}
+                job["sig"] = hashlib.sha1(json.dumps([tk, trim, tags], sort_keys=True).encode()).hexdigest()
+                jobs[rel] = job
     return jobs, skipped
 
 
 def ffmpeg_export(src, dest, trim, tags):
     cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y"]
     if trim:
-        cmd += ["-ss", f"{trim['start_s']:.2f}", "-to", f"{trim['end_s']:.2f}"]
+        cmd += ["-ss", f"{trim['start_s']:.3f}", "-to", f"{trim['end_s']:.3f}"]   # sample-accurate (decoded)
     cmd += ["-i", str(src), "-map", "0:a", "-map_metadata", "-1", "-c:a", "flac", "-compression_level", "5"]
     for k, v in tags.items():
         cmd += ["-metadata", f"{k}={v}"]
@@ -99,9 +144,34 @@ def fetch(src):
 
 
 class Exporter:
-    def __init__(self, out, writer=ffmpeg_export, fetch=fetch, log=print):
+    def __init__(self, out, writer=ffmpeg_export, fetch=fetch, log=print, split=splitter.split_side):
         self.out = Path(out)
-        self.writer, self.fetch, self.log = writer, fetch, log
+        self.writer, self.fetch, self.log, self.split = writer, fetch, log, split
+
+    def _splits(self, manifests, catalog, cache):
+        """{take: cuts} for the best takes, reusing cached cuts while the take, its marks and its songs are unchanged."""
+        albums = {a["id"]: a for a in catalog.get("albums", [])}
+        out, fresh = {}, {}
+        for flac, m in manifests:
+            a = albums.get(m.get("record_id"))
+            if m.get("kept") != "best" or a is None or not m.get("side"):
+                continue
+            tracks = splitter.side_tracks(a, m["side"])
+            key, tk = splitter.cache_key(m, tracks), str(m["take"])
+            hit = cache.get(tk)
+            if hit and hit.get("key") == key:
+                r = hit["result"]
+            else:
+                try:
+                    r = self.split(flac, m, tracks)
+                except (OSError, subprocess.CalledProcessError) as e:
+                    self.log(f"archive export: take {tk} not split ({e})")
+                    r = {"why": f"analysis failed: {e}"}
+                    key = None                          # try again next run
+            out[tk] = r
+            if key:
+                fresh[tk] = {"key": key, "result": r}
+        return out, fresh
 
     def _state(self):
         try:
@@ -110,10 +180,14 @@ class Exporter:
             return {"files": {}, "covers": {}}
 
     def run(self, manifests, catalog, catalog_src=None):
-        jobs, skipped = plan(manifests, catalog)
         st = self._state()
         files, covers = st.get("files", {}), st.get("covers", {})
-        report = {"written": 0, "unchanged": 0, "removed": 0, "skipped": len(skipped), "covers": 0}
+        splits, cache = self._splits(manifests, catalog, st.get("splits", {}))
+        jobs, skipped = plan(manifests, catalog, splits)
+        report = {"written": 0, "unchanged": 0, "removed": 0, "skipped": len(skipped), "covers": 0,
+                  "split": sum(1 for r in splits.values() if r.get("songs")),
+                  "whole": sum(1 for r in splits.values() if not r.get("songs") and r.get("why") != "one song"),
+                  "estimated": sum(1 for r in splits.values() for sg in r.get("songs", []) if sg["cut"] == "estimated")}
         self.out.mkdir(parents=True, exist_ok=True)
         for rel, job in jobs.items():
             dest = self.out / rel
@@ -154,11 +228,12 @@ class Exporter:
             if not any(d.iterdir()):
                 d.rmdir()                                       # empty album / artist folders left by removals
         tmp = self.out / f"{STATE}.tmp"
-        tmp.write_text(json.dumps({"files": files, "covers": covers}, indent=1, sort_keys=True))
+        tmp.write_text(json.dumps({"files": files, "covers": covers, "splits": cache}, indent=1, sort_keys=True))
         os.replace(tmp, self.out / STATE)
-        self.log(f"archive export: {report['written']} side(s) written, {report['unchanged']} unchanged, "
-                 f"{report['removed']} removed, {report['covers']} cover(s), {report['skipped']} best take(s) "
-                 "not in the catalog yet")
+        self.log(f"archive export: {report['written']} file(s) written, {report['unchanged']} unchanged, "
+                 f"{report['removed']} removed, {report['covers']} cover(s); {report['split']} side(s) split into songs "
+                 f"({report['estimated']} cut(s) estimated), {report['whole']} multi-song side(s) kept whole; {report['skipped']} best "
+                 "take(s) not in the catalog yet")
         return report
 
 

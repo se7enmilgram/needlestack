@@ -65,21 +65,40 @@ Run the keeper with
 and the recorder with
 `python -m needlestack.archive.recorder --device turntable --state side.json --spool <dir>`.
 
-## Music library export (decision 51)
+## Music library export (decisions 51, 52)
 
 `python -m needlestack.archive.export --root <archive> --catalog <catalog.json path or URL> --out <library>` writes
-each side's **best** take as a trimmed, tagged FLAC, laid out the way music players (Plex, Jellyfin, Navidrome)
-expect:
+each side's **best** take as tagged FLAC, **one file per song**, laid out the way music players (Plex, Jellyfin,
+Navidrome) expect:
 
-    <library>/<Artist>/<Album> (<Year>)/<NN> - <title>.flac     NN = side number: A = 01, B = 02, ...
+    <library>/<Artist>/<Album> (<Year>)/<NN> - <song>.flac       NN = the song's number on its disc
+    <library>/<Artist>/<Album> (<Year>)/<D>-<NN> - <song>.flac   records with more than two sides (two per disc)
     <library>/<Artist>/<Album> (<Year>)/cover.jpg                the catalog's cover, when it has one
 
-- One file per side. A side with one song is titled by that song, so a 45 reads as its two songs; a longer side
-  is "Side A: song / song / ...". Track splitting comes later.
-- Tags come from the catalog: artist, album artist, album, title, track and disc numbers, date, genre, plus
-  `NEEDLESTACK_RECORD`, `NEEDLESTACK_SIDE` and `NEEDLESTACK_TAKE`.
-- Re-runs only rewrite what changed: a better take, a new trim, renamed records. Sides that left the catalog are
-  removed. Only files the exporter wrote are touched (its list is `<library>/.needlestack-export.json`), so the
-  folder can be shared with a player that writes its own files there.
+- Songs are numbered in catalog order on their disc, so a record whose sides arrive one at a time fills in around
+  the songs already there.
+- **Splitting** (`needlestack.archive.split`, decision 52): every boundary is predicted from the catalog's
+  published track lengths, stretched to the side's measured music span; Shazam marks the identifier saw during the
+  play pin the boundaries they agree with. Each prediction is then snapped to the quietest stretch of the FLAC
+  within 10 s (6 s of a pin): 15 dB+ below the side's music for 0.3 s+ is a gap, cut in the middle of its deepest
+  part. Songs that run into each other have no gap and are cut at the prediction (`estimated`). Cuts sit on a
+  10 ms grid (whole samples), songs are contiguous and unfaded, so gapless playback sounds like the record.
+- The music span is refined from the 1 s trim: anything before a silence in the recorder's pre-roll is the tail of
+  the previous play; the end runs on to the first silence (a quiet outro is never cut short).
+- **Needle down mid-side:** a Shazam mark at the take's start naming a later song, and the songs from there to the
+  side's end fitting the take, exports just those songs.
+- A side that can't be placed stays **one file** ("Side A: song / song", numbered as its first song, the reason in
+  `COMMENT`): no published lengths and nothing heard, lengths that don't fit the side (outside 0.9-1.1x - usually a
+  wrong tracklist or a partial play), a song under 15 s. So nothing heard is ever missing from the library. A side
+  with one song is that song's file.
+- `python -m needlestack.archive.split --root <archive> --catalog <catalog.json>` is a dry run: every best take's
+  songs, where each cut came from (`length` / `pin`), how it was found (`gap` / `estimated`) and the gap depth.
+- Tags come from the catalog: artist, album artist, album, title, track/disc numbers and totals, date, genre, plus
+  `NEEDLESTACK_RECORD`, `NEEDLESTACK_SIDE`, `NEEDLESTACK_TAKE` and (songs) `NEEDLESTACK_POSITION`; `COMMENT` says
+  how the song's start was cut.
+- Re-runs only rewrite what changed: a better take, a new trim, renamed records, new lengths or marks. Cuts are
+  cached in `<library>/.needlestack-export.json` with a key over everything they depend on (and `split.VERSION`).
+  Sides that left the catalog are removed. Only files the exporter wrote are touched, so the folder can be shared
+  with a player that writes its own files there.
 - Best takes whose record isn't in the catalog yet are skipped until it is. So are unlettered sides (`?1`).
 - Run it after the keeper. Point the player at `<library>` read-only.

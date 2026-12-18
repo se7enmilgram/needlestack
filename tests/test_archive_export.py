@@ -1,4 +1,5 @@
-"""Decision 51: best takes exported as a tagged, one-file-per-side music library."""
+"""Decisions 51 + 52: best takes exported as a tagged music library - one file per song, whole sides only when they
+can't be split."""
 import json
 import shutil
 import subprocess
@@ -29,7 +30,7 @@ class Writer:
         dest.write_bytes(b"fLaC")
 
 
-def run(tmp_path, takes, catalog=CATALOG, covers=None):
+def run(tmp_path, takes, catalog=CATALOG, covers=None, split=None):
     w = Writer()
     fetched = []
 
@@ -38,7 +39,8 @@ def run(tmp_path, takes, catalog=CATALOG, covers=None):
         if covers is not None and src not in covers:
             raise OSError("404")
         return b"\xff\xd8jpeg"
-    ex = Exporter(tmp_path / "lib", writer=w, fetch=fetch, log=lambda *a: None)
+    ex = Exporter(tmp_path / "lib", writer=w, fetch=fetch, log=lambda *a: None,
+                  **({"split": split} if split else {}))
     rep = ex.run([(tmp_path / t["audio"]["file"], t) for t in takes], catalog, catalog_src=str(tmp_path / "site/catalog.json"))
     return rep, w, fetched
 
@@ -121,3 +123,112 @@ def test_ffmpeg_trims_and_tags_a_real_flac(tmp_path):
     tags = {k.upper(): v for k, v in p["tags"].items()}
     assert abs(float(p["duration"]) - 3.0) < 0.1 and tags["ARTIST"] == "War" and tags["TITLE"] == "Galaxy"
     assert "1" in (tags.get("TRACK"), tags.get("TRACKNUMBER"))
+
+
+# Prince, Prince (1979) - owned; sides A/B of a single LP, and a 2-LP record for disc numbering
+PRINCE = {"albums": [
+    {"id": "rg:prince", "kind": "LP", "artist": "Prince", "title": "Prince", "year": "1979", "cover": None,
+     "tracks": [{"n": "A1", "title": "I Wanna Be Your Lover", "len": 350.0},
+                {"n": "A2", "title": "Why You Wanna Treat Me So Bad?", "len": 229.4},
+                {"n": "B1", "title": "With You", "len": 240.0}, {"n": "B2", "title": "Bambi", "len": 254.0}]},
+    {"id": "rg:okc", "kind": "LP", "artist": "Radiohead", "title": "OK Computer", "year": "1997", "cover": None,
+     "tracks": [{"n": "A1", "title": "Airbag"}, {"n": "B1", "title": "Exit Music (For a Film)"},
+                {"n": "C1", "title": "Fitter Happier"}, {"n": "C2", "title": "Electioneering"},
+                {"n": "D1", "title": "Lucky"}]},
+]}
+
+
+def songs(*cuts):
+    return {"songs": [{"n": n, "title": t, "start_s": a, "end_s": b, "cut": c} for n, t, a, b, c in cuts], "ratio": 0.98}
+
+
+class Splitter:
+    def __init__(self, results):
+        self.results, self.calls = results, []
+
+    def __call__(self, flac, m, tracks):
+        self.calls.append(m["take"])
+        return self.results.get(m["take"], {"why": "test: not split"})
+
+
+def test_a_split_side_becomes_one_tagged_file_per_song(tmp_path):
+    sp = Splitter({"319": songs(("A1", "I Wanna Be Your Lover", 19.0, 360.5, "trim"),
+                                ("A2", "Why You Wanna Treat Me So Bad?", 360.5, 586.0, "estimated"))})
+    rep, w, _ = run(tmp_path, [take(319, "rg:prince", "A"), take(321, "rg:prince", "B")], catalog=PRINCE, split=sp)
+    assert files(tmp_path) == [".needlestack-export.json", "Prince/Prince (1979)/01 - I Wanna Be Your Lover.flac",
+                               "Prince/Prince (1979)/02 - Why You Wanna Treat Me So Bad_.flac",
+                               "Prince/Prince (1979)/03 - Side B_ With You _ Bambi.flac"]
+    calls = {d: (trim, t) for _, d, trim, t in w.calls}
+    trim, t = calls["02 - Why You Wanna Treat Me So Bad_.flac"]
+    assert trim == {"start_s": 360.5, "end_s": 586.0}
+    assert (t["TITLE"], t["TRACKNUMBER"], t["TRACKTOTAL"], t["DISCNUMBER"]) == ("Why You Wanna Treat Me So Bad?", "2", "4", "1")
+    assert t["NEEDLESTACK_POSITION"] == "A2" and "cut estimated" in t["COMMENT"]
+    whole = calls["03 - Side B_ With You _ Bambi.flac"]
+    assert whole[0] == {"start_s": 7.0, "end_s": 263.0} and "not split: test: not split" in whole[1]["COMMENT"]
+    assert "NEEDLESTACK_POSITION" not in whole[1] and whole[1]["TRACKNUMBER"] == "3"     # numbered as its first song
+    assert (rep["split"], rep["whole"], rep["estimated"]) == (1, 1, 1)
+
+
+def test_records_with_more_than_two_sides_number_songs_per_disc(tmp_path):
+    sp = Splitter({"262": songs(("C1", "Fitter Happier", 18.0, 134.5, "trim"), ("C2", "Electioneering", 134.5, 358.7, "gap"))})
+    run(tmp_path, [take(260, "rg:okc", "A"), take(262, "rg:okc", "C"), take(264, "rg:okc", "D")], catalog=PRINCE, split=sp)
+    assert files(tmp_path)[1:] == ["Radiohead/OK Computer (1997)/1-01 - Airbag.flac",
+                                   "Radiohead/OK Computer (1997)/2-01 - Fitter Happier.flac",
+                                   "Radiohead/OK Computer (1997)/2-02 - Electioneering.flac",
+                                   "Radiohead/OK Computer (1997)/2-03 - Lucky.flac"]
+
+
+def test_one_song_sides_are_song_files_not_unsplit_sides(tmp_path):
+    _, w, _ = run(tmp_path, [take(214, "rg:galaxy", "A")], split=Splitter({}))
+    t = w.calls[0][3]
+    assert t["TITLE"] == "Galaxy" and t["NEEDLESTACK_POSITION"] == "A" and "not split" not in t["COMMENT"]
+
+
+def test_cuts_are_cached_until_the_take_or_its_songs_change(tmp_path):
+    sp = Splitter({"319": songs(("A1", "I Wanna Be Your Lover", 19.0, 360.5, "trim"),
+                                ("A2", "Why You Wanna Treat Me So Bad?", 360.5, 586.0, "gap"))})
+    run(tmp_path, [take(319, "rg:prince", "A")], catalog=PRINCE, split=sp)
+    rep, w, _ = run(tmp_path, [take(319, "rg:prince", "A")], catalog=PRINCE, split=sp)
+    assert sp.calls == ["319"] and rep["unchanged"] == 2 and w.calls == []
+    longer = json.loads(json.dumps(PRINCE))
+    longer["albums"][0]["tracks"][0]["len"] = 351.0                 # a better published length: cut again
+    run(tmp_path, [take(319, "rg:prince", "A")], catalog=longer, split=sp)
+    assert sp.calls == ["319", "319"]
+
+
+def test_a_side_file_is_replaced_by_its_songs_once_it_can_be_split(tmp_path):
+    run(tmp_path, [take(319, "rg:prince", "A")], catalog=PRINCE, split=Splitter({}))
+    assert files(tmp_path)[1:] == ["Prince/Prince (1979)/01 - Side A_ I Wanna Be Your Lover _ Why You Wanna Treat Me So Bad_.flac"]
+    sp = Splitter({"319": songs(("A1", "I Wanna Be Your Lover", 19.0, 360.5, "trim"),
+                                ("A2", "Why You Wanna Treat Me So Bad?", 360.5, 586.0, "gap"))})
+    t = take(319, "rg:prince", "A")
+    t["marks"] = [{"t": 340.0, "title": "Why You Wanna Treat Me So Bad?"}]      # new info -> cache key changes
+    rep, _, _ = run(tmp_path, [t], catalog=PRINCE, split=sp)
+    assert rep["removed"] == 1 and files(tmp_path)[1:] == ["Prince/Prince (1979)/01 - I Wanna Be Your Lover.flac",
+                                                           "Prince/Prince (1979)/02 - Why You Wanna Treat Me So Bad_.flac"]
+
+
+def test_a_failed_analysis_exports_the_whole_side_and_retries_next_run(tmp_path):
+    def broken(flac, m, tracks):
+        raise OSError("the NAS went away")
+    run(tmp_path, [take(319, "rg:prince", "A")], catalog=PRINCE, split=broken)
+    assert len(files(tmp_path)) == 2
+    st = json.loads((tmp_path / "lib/.needlestack-export.json").read_text())
+    assert "319" not in st["splits"]
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg") or not shutil.which("ffprobe"), reason="needs ffmpeg")
+def test_ffmpeg_song_cuts_are_sample_exact_and_contiguous(tmp_path):
+    from needlestack.archive.export import ffmpeg_export
+    src = tmp_path / "take-1.flac"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=10",
+                    "-ac", "2", "-ar", "44100", "-sample_fmt", "s16", str(src)], check=True)
+    cuts = [0.5, 3.21, 6.67, 9.5]               # split puts cuts on a 10 ms grid
+    n = []
+    for i, (a, b) in enumerate(zip(cuts, cuts[1:])):
+        out = tmp_path / f"{i}.flac"
+        ffmpeg_export(src, out, {"start_s": a, "end_s": b}, {"TITLE": str(i)})
+        p = json.loads(subprocess.run(["ffprobe", "-v", "quiet", "-print_format", "json", "-show_streams", str(out)],
+                                      capture_output=True, check=True).stdout)["streams"][0]
+        n.append(int(p["duration_ts"]))
+    assert sum(n) == round(9.5 * 44100) - round(0.5 * 44100)        # no sample lost or doubled between songs
