@@ -182,3 +182,31 @@ def test_ffmpeg_join_is_lossless_and_sample_exact(tmp_path):
     back = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(out), "-f", "s16le", "-"], capture_output=True,
                           check=True).stdout
     assert back == pcm and not list(tmp_path.glob("*.list"))
+
+
+def test_the_command_line_chunk_reaches_the_recorder_not_the_read_size(monkeypatch, tmp_path):
+    # 2026-12-19: run() named its read size chunk_s too, so --chunk 300 made it read audio (and the side state) in
+    # 5-minute blocks, and the recorder got no chunking at all: one big FLAC per take, edges off by minutes.
+    import io
+    from needlestack.archive import recorder as r
+    got = {}
+
+    class FakeRecorder(Recorder):
+        def __init__(self, spool, **kw):
+            got.update(kw)
+            super().__init__(spool, **kw)
+
+    class FakeProc:
+        def __init__(self, *a, **k):
+            self.stdout = self
+        def read(self, n):
+            got["read"] = n
+            return b""
+        def wait(self):
+            return 0
+    monkeypatch.setattr(r, "Recorder", FakeRecorder)
+    monkeypatch.setattr(r.subprocess, "Popen", FakeProc)
+    with pytest.raises(OSError, match="stopped"):
+        r.main(["--state", str(tmp_path / "side.json"), "--spool", str(tmp_path / "spool"), "--chunk", "300"])
+    assert got["chunk_s"] == 300
+    assert got["read"] <= 44100 * 2 * 2                                  # at most a second of audio per feed()

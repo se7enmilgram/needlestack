@@ -155,7 +155,7 @@ def read_state(path):
         return None
 
 
-def run(device, state_file, spool, chunk_s=0.5, **kw):
+def run(device, state_file, spool, read_s=0.5, **kw):
     """arecord from `device` (e.g. the dsnoop tap) forever; the identifier's state from `state_file`.
 
     A reader thread only drains arecord into a queue, so a slow FLAC write, the meter or a loaded host never backs
@@ -164,7 +164,7 @@ def run(device, state_file, spool, chunk_s=0.5, **kw):
     import threading
     import needlestack.contracts as vc
     rec = Recorder(spool, validate=lambda m: vc.validate("archive", m), **kw)
-    n = int(rec.bps * chunk_s)
+    n = int(rec.bps * read_s)        # how much audio per feed(): the side state is read this often
     p = subprocess.Popen(["arecord", "-q", "-D", device, "-f", "S16_LE", "-r", str(rec.rate), "-c", str(rec.channels),
                           "-t", "raw", "--buffer-time=2000000"], stdout=subprocess.PIPE)
     q = queue.Queue()
