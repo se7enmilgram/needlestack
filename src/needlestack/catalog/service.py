@@ -539,8 +539,25 @@ class CatalogService:
             gone = self.store.delete(id)
         except NotFound:
             return err(404, f"no record {id}")
+        self.sweep_questions()
         self._changed(("record.removed", gone))
         return 200, gone
+
+    def sweep_questions(self):
+        """Close questions about a record that is no longer in the catalog (removed, merged into another id, or back
+        to a candidate): "Added X automatically. Right?" and "which side?" can't be answered about it. -> their ids."""
+        closed = []
+        for q in self.store.questions("open"):
+            if q["kind"] not in ("confirm_record", "which_side") or not q.get("record_id"):
+                continue
+            try:
+                ok = self.store.get(q["record_id"])["status"] == "confirmed"
+            except NotFound:
+                ok = False
+            if not ok:
+                self.store.question_set(q["id"], "closed", {"why": f"{q['record_id']} is no longer in the catalog"})
+                closed.append(q["id"])
+        return closed
 
     def listCandidates(self, **_):
         cands = [{"id": r["id"], "artist": r["artist"], "title": r["title"], "status": "candidate",

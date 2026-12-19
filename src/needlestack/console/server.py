@@ -229,7 +229,13 @@ def make_handler(con):
                     return self._go(back + "?err=1&msg=" + urllib.parse.quote(f"Not valid: {ex.errors[0]}"))
                 except Exception as ex:
                     return self._go(back + "?err=1&msg=" + urllib.parse.quote(str(ex)))
-                if 200 <= code < 300:
+                if 200 <= code < 300 and op_id == "answerQuestion":
+                    r = (out or {}).get("record")
+                    note = (f"Confirmed: {r['artist']} - {r['title']}." if r and payload.get("record", {}).get("record_id")
+                            else f"Filed as {r['artist']} - {r['title']}." if r
+                            else {"undo": "Undone: removed from the catalog.", "guest": "Marked as a guest's record.",
+                                  "skip": "Skipped."}.get((out or {}).get("answer"), "Answered."))
+                elif 200 <= code < 300:
                     note = DONE[op_id].format(**(payload or {}))
                 elif code == 409 and op_id == "fillRequest":
                     note = "No archived recording of that one yet: put the record on, or decline."

@@ -431,3 +431,27 @@ def test_cli_answer_a_link_already_owned_reuses_it(rig):
     ask(rig)
     code, out = rig.cli("answer", "q-1", "https://musicbrainz.org/release-group/17c86f9c-f12d-4c45-a9e7-cd7331fb0602")
     assert code == 0 and "added" not in out and "Twin Peaks" in out
+
+
+def test_questions_about_records_no_longer_in_the_catalog_are_closed(tmp_path):
+    """A record removed (or merged, or back to a candidate) after "Added X automatically. Right?" was asked: the
+    question can't be answered, so it goes (on removal, and at start for ones left from before)."""
+    from needlestack.catalog.service import CatalogService
+    cfg = vc.load_config({"catalog": {"db": str(tmp_path / "c.db"), "covers": str(tmp_path / "covers")}})
+    svc = CatalogService(cfg, resolver=object())
+    st = svc.store
+    keep = st.add({"id": "rg:00000000-0000-0000-0000-000000000001", "artist": "War", "title": "The World Is a Ghetto",
+                   "kind": "LP", "rpm": 33, "tracks": [{"n": "A1", "title": "The Cisco Kid"}]})
+    gone = st.add({"id": "rg:00000000-0000-0000-0000-000000000002", "artist": "Mountain", "title": "Twin Peaks",
+                   "kind": "LP", "rpm": 33, "tracks": [{"n": "A1", "title": "Never in My Life"}]})
+    demoted = st.add({"id": "local:9", "artist": "Bill Laswell", "title": "Hindsight", "kind": '7"', "rpm": 45,
+                      "tracks": [{"n": "A", "title": "Hindsight"}]}, status="candidate")
+    qk = st.question_add("confirm_record", "Added War automatically. Right?", 1, keep["id"])
+    qg = st.question_add("confirm_record", "Added Mountain automatically. Right?", 2, gone["id"])
+    qd = st.question_add("confirm_record", "Added Bill Laswell automatically. Right?", 3, demoted["id"])
+    qw = st.question_add("what_record", "What was playing at 20:00?", 4)
+    assert svc.sweep_questions() == [qd["id"]]
+    assert svc.deleteRecord(gone["id"])[0] == 200
+    open_ = {q["question_id"] for q in svc.listQuestions()[1]["questions"]}
+    assert open_ == {qk["id"], qw["id"]}
+    assert st.question(qg["id"])["status"] == "closed"

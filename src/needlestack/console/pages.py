@@ -84,6 +84,9 @@ def questions(qs, csrf):
                                       answer="record", record_id=rid, side=x["side"]) for x in q["sides"])
                        + _btn(_act("questions", qid, "answer"), "Skip", csrf, answer="skip") + "</div></div>")
             continue
+        if q.get("kind") == "confirm_record":
+            out.append(_confirm(q, csrf))
+            continue
         out.append(f'<div class="card"><b>{e(q["prompt"])}</b><form method="post" action="{e(_act('questions', qid, 'answer'))}" class="row">'
                    f'<input type="hidden" name="csrf" value="{e(csrf)}"><input type="hidden" name="answer" value="record">'
                    '<input name="artist" placeholder="Artist" required><input name="title" placeholder="Album" required>'
@@ -91,6 +94,24 @@ def questions(qs, csrf):
                    + _btn(_act("questions", qid, "answer"), "A guest's record", csrf, answer="guest")
                    + _btn(_act("questions", qid, "answer"), "Skip", csrf, answer="skip") + "</div></div>")
     return "".join(out)
+
+
+def _confirm(q, csrf):
+    """"Added X automatically. Right?": one click when it's right; undo / guest / skip; or name what it really was."""
+    qid, act = q["question_id"], _act("questions", q["question_id"], "answer")
+    c = (q.get("candidates") or [None])[0]
+    if c is None:                                            # its record is gone: nothing to confirm
+        return (f'<div class="card"><b>{e(q["prompt"])}</b><p class="muted">That record is no longer in the catalog.</p>'
+                f'<div class="row">{_btn(act, "Dismiss", csrf, answer="skip")}</div></div>')
+    return (f'<div class="card"><b>{e(q["prompt"])}</b><div class="row">'
+            + _btn(act, "Yes, that's right", csrf, "go", answer="record", record_id=c["record_id"])
+            + _btn(act, "Wrong – undo it", csrf, answer="undo")
+            + _btn(act, "A guest's record", csrf, answer="guest")
+            + _btn(act, "Skip", csrf, answer="skip") + "</div>"
+            f'<details><summary class="muted">It was something else</summary><form method="post" action="{e(act)}" class="row">'
+            f'<input type="hidden" name="csrf" value="{e(csrf)}"><input type="hidden" name="answer" value="record">'
+            '<input name="artist" placeholder="Artist" required><input name="title" placeholder="Album" required>'
+            '<input name="side" placeholder="Side" size="3"><button>That\'s the one</button></form></details></div>')
 
 
 def candidates(cs, csrf):

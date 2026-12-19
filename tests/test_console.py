@@ -334,3 +334,28 @@ def test_session_downloads_stream_through_with_the_token(console, monkeypatch):
     assert st == 200 and body == "ID3abc" and h["Content-Type"] == "audio/mpeg" and "Sat.mp3" in h["Content-Disposition"]
     assert seen == [("http://sessions:8083/sessions/20261219-201500/audio", "Bearer admin-tok")]
     assert console.req("GET", "/sessions/nope/audio")[0] == 404
+
+
+def test_auto_added_records_are_confirmed_in_one_click():
+    from needlestack.console import pages
+    q = {"question_id": "q-5", "kind": "confirm_record", "play_id": 72,
+         "prompt": "Added The Notorious B.I.G. - Ready to Die automatically (4 songs in tracklist order (B1-B5)). Right?",
+         "candidates": [{"record_id": "rg:5afcfeac-118a-35e6-af0d-35ec9003354d", "artist": "The Notorious B.I.G.", "title": "Ready to Die"}]}
+    html = pages.questions([q], "tok")
+    yes = html.split("Yes, that")[0].rsplit("<form", 1)[1]
+    assert 'name="answer" value="record"' in yes and 'name="record_id" value="rg:5afcfeac-118a-35e6-af0d-35ec9003354d"' in yes
+    assert 'name="artist"' not in yes                                          # no typing for a right answer
+    for a in ("undo", "guest", "skip"):
+        assert f'name="answer" value="{a}"' in html
+    assert "It was something else" in html and 'name="artist" placeholder="Artist" required' in html
+    gone = pages.questions([{**q, "candidates": []}], "tok")
+    assert "no longer in the catalog" in gone and "Yes, that" not in gone and 'value="skip"' in gone
+
+
+def test_one_click_confirm_reaches_the_catalog_as_that_record(console):
+    console.login()
+    tok = console.csrf()
+    st, h, _ = console.req("POST", "/questions/q-5/answer", {"csrf": tok, "answer": "record", "record_id": "rg:x"})
+    assert st == 303 and console.fake.calls[-1][:3] == ("POST", "/questions/q-5/answer", {"answer": "record", "record": {"record_id": "rg:x"}})
+    console.req("POST", "/questions/q-5/answer", {"csrf": tok, "answer": "undo"})
+    assert console.fake.calls[-1][2] == {"answer": "undo"}
