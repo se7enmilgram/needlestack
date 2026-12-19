@@ -384,6 +384,12 @@ class CatalogService:
         n = 0
         for oid, play_id, body in self.store.label_peek() if self.label_send else []:
             try:
+                self.store.get(body["record_id"])
+            except NotFound:                                 # removed or replaced while the call waited
+                print(f"catalog: label play {play_id} dropped: record {body['record_id']} is gone", flush=True)
+                self.store.label_done(oid)
+                continue
+            try:
                 self.label_send(play_id, body)
             except Retry:
                 return n

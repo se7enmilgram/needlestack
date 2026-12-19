@@ -248,6 +248,19 @@ def test_label_calls_wait_for_the_identifier(tmp_path):
     assert labels.calls == [(2, {"record_id": UP, "side": "A"})] and svc.store.label_peek() == []
 
 
+def test_a_waiting_label_for_a_record_that_is_gone_is_dropped(tmp_path):
+    svc, _, labels = make(tmp_path)
+    own(svc)
+    FeedFollower(svc, upstream().since).step()
+    labels.down = True
+    svc.answerQuestion("q-1", {"answer": "record", "record": {"record_id": UP}})
+    svc.flush()
+    svc.store.delete(UP)                                  # replaced (a re-migration) while the identifier was down
+    labels.down = False
+    svc.flush()
+    assert labels.calls == [] and svc.store.label_peek() == []
+
+
 def test_a_refused_label_call_is_dropped(tmp_path):
     svc, _, labels = make(tmp_path)
     own(svc)
