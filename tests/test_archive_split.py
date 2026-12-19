@@ -128,3 +128,21 @@ def test_cache_key_changes_with_what_the_cuts_depend_on():
 
 def test_titles_match_marks_despite_remaster_suffixes():
     assert split.norm("Ready to Die (2005 Remaster)") == split.norm("Ready to Die") == "readytodie"
+
+
+def test_needle_lifted_early_splits_the_songs_that_were_played():
+    loud, truth = side([Gap(PRE_S - 4), LeadIn(4.0), Song(1, 60, title=TITLES[0]), Gap(2.5),
+                        Song(2, 45, title=TITLES[1]), RunOut(20)])         # lifted in the gap before A3
+    r = split.cuts(manifest(truth), tracks([60, 45, 50]), loud)
+    assert r["first"] == 0 and r["last"] == 2 and [s["n"] for s in r["songs"]] == ["A1", "A2"]
+    assert in_gap(r["songs"][1]["start_s"], truth)
+    loud, truth = side([Gap(PRE_S - 4), LeadIn(4.0), Song(1, 60, title=TITLES[0]), RunOut(20)])
+    one = split.cuts(manifest(truth), tracks([60, 45, 50]), loud)
+    assert [s["n"] for s in one["songs"]] == ["A1"]                       # one song heard: still a song file
+
+
+def test_a_song_cut_short_by_the_lift_is_not_passed_off_as_whole():
+    loud, truth = side([Gap(PRE_S - 4), LeadIn(4.0), Song(1, 60, title=TITLES[0]), Gap(2.5),
+                        Song(2, 25, title=TITLES[1]), RunOut(20)])         # lifted 20 s into A2
+    r = split.cuts(manifest(truth), tracks([60, 45, 50]), loud)
+    assert "songs" not in r and "don't fit" in r["why"]

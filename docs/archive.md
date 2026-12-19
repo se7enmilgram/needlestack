@@ -39,6 +39,9 @@ Takes of one side are ranked in this order:
 A later play that ranks higher becomes the best take, and the previous best becomes a spare. Spares
 are deleted `grace_days` (30) after they were recorded. The best take is never deleted.
 
+A take whose needle was lifted early, after song k, is split into songs 1..k when those songs alone fit the take
+within 8 s or 3 %, whichever is more (a full side may be 10 % off). The tighter limit means a song cut short isn't taken for a whole one.
+
 A best take can start late on the side, because the needle went down on song 2. A Shazam mark at the take start
 shows this, with no audio analysis. A spare that starts earlier holds songs the best take lacks. It is kept as
 `fill` and is never deleted while that is so. A spare whose start can't be told counts as starting earlier,

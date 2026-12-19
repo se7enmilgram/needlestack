@@ -21,11 +21,13 @@ import subprocess
 
 from .keeper import side_of
 
-VERSION = 1          # bump when the algorithm changes: cached cuts are recomputed
+VERSION = 2          # bump when the algorithm changes: cached cuts are recomputed
 HOP_S = 0.05         # loudness resolution
 RATE = 8000          # analysis rate (mono)
 SMOOTH = 5           # frames averaged (power) before looking for a valley: 0.25 s
 RATIO = (0.9, 1.1)   # plausible (side span / published lengths)
+LIFT_SLACK = (8.0, 0.03)  # ... for the first songs only (needle lifted early): within max(8 s, 3 %), tight so a
+                          # song cut short isn't taken for a whole one
 GAP_DEPTH_DB = 15.0  # a gap is at least this far below the side's typical music level ...
 GAP_MIN_S = 0.3      # ... for at least this long
 WINDOW_S = 10.0      # how far from a length prediction a gap may be
@@ -103,10 +105,11 @@ def opener(m, tracks):
 
 
 def predict(m, tracks):
-    """-> plan {"first", "start", "end", "pins": {track index: file time}, "ratio"} or raises ValueError(why).
+    """-> plan {"first", "last", "start", "end", "pins": {track index: file time}, "ratio"} or raises ValueError(why).
 
     "first" > 0 when the needle went down later in the side: a Shazam mark puts a later song at the take's start and
-    the songs from there to the side's end fit the take."""
+    the songs from there to the side's end fit the take. "last" < len(tracks) when the needle was lifted early: the
+    side doesn't fit, but its songs from "first" up to "last" (exclusive) fit within LIFT_SLACK."""
     trim = m.get("trim")
     if not trim:
         raise ValueError("no music found in the take")
@@ -115,18 +118,24 @@ def predict(m, tracks):
     start, end = float(trim["start_s"]), float(trim["end_s"])
     lens = [t["len"] for t in tracks]
     marks = _marks_at(m, tracks)
-    first = 0
+    first, last = 0, len(lens)
     if all(lens) and _fit(lens, start, end) is None:
         opener = [i for i, t in marks if abs(t - start) <= PIN_WINDOW_S + 2 and i > 0]
-        if opener and _fit(lens[opener[0]:], start, end):
-            first = opener[0]
+        f0 = opener[0] if opener else 0
+        if opener and _fit(lens[f0:], start, end):
+            first = f0
         else:
-            raise ValueError(f"track lengths don't fit the side ({(end - start) / sum(lens):.2f}x)")
-    lens = lens[first:]
+            lifted = [(abs(end - start - sum(lens[f0:n])), n) for n in range(f0 + 1, len(lens))
+                      if abs(end - start - sum(lens[f0:n])) <= max(LIFT_SLACK[0], LIFT_SLACK[1] * sum(lens[f0:n]))]
+            if not lifted:
+                raise ValueError(f"track lengths don't fit the side ({(end - start) / sum(lens):.2f}x)")
+            first, last = f0, min(lifted)[1]
+    lens = lens[first:last]
     k = len(lens)
     if k < 2:
-        if first:
-            return {"first": first, "start": start, "end": end, "pins": {}, "ratio": _fit(lens, start, end), "lens": lens}
+        if first or last < len(tracks):
+            return {"first": first, "last": last, "start": start, "end": end, "pins": {},
+                    "ratio": (end - start) / lens[0], "lens": lens}
         raise ValueError("one song")
     pins = {}
     for i, t in marks:
@@ -150,7 +159,7 @@ def predict(m, tracks):
             raise ValueError(f"track lengths don't fit {tracks[first + a]['n']}..{tracks[first + b - 1]['n']} "
                              f"({(tb - ta) / sum(lens[a:b]):.2f}x)")
         ratio = ratio or r
-    return {"first": first, "start": start, "end": end, "pins": pins, "ratio": ratio, "lens": lens}
+    return {"first": first, "last": last, "start": start, "end": end, "pins": pins, "ratio": ratio, "lens": lens}
 
 
 def _smooth(loud):
@@ -277,7 +286,7 @@ def cuts(m, tracks, loud):
         songs.append({"n": tr["n"], "title": tr["title"], "start_s": edges[i], "end_s": edges[i + 1],
                       "cut": b["cut"] if b else "trim", **({"from": b["from"], "depth_db": b["depth_db"],
                                                             "predicted": b["predicted"]} if b else {})})
-    return {"songs": songs, "ratio": round(p["ratio"], 4) if p["ratio"] else None, "first": first,
+    return {"songs": songs, "ratio": round(p["ratio"], 4) if p["ratio"] else None, "first": first, "last": p["last"],
             "span": [start, end], "music_db": round(music_db, 1)}
 
 
