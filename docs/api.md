@@ -139,6 +139,9 @@ by age (`web_api.retention_days`, default 14); seq is never reused. Implementati
     question lists `sides`; answer with a record choice naming the record and one of them. The answer labels the
     play.
 - **`catalog.json`:** served with an `ETag`; `If-None-Match` gives 304.
+- **Play history:** after a migration, `python -m needlestack.catalog.importer ... --plays OLD/plays.json --as-of TIME`
+  keeps the old catalog's play counts, last-played dates and heard tracks. Plays before that time count from it, later
+  ones from the events (decision 54).
 - **Covers:** served from `[catalog] covers` with a one-day cache.
 - **Events:** `record.added`, `record.removed` and `catalog.updated` are written to an outbox in the catalog's
   database and posted to web-api in order. An event stays queued until web-api accepts it.

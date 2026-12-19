@@ -64,7 +64,9 @@ class CatalogService:
 
     # ---------- derived documents ----------
     def plays(self):
+        h = self.store.kv_get("play_history")
         return plays_from_events(self.store.feed_all(), {"albums": [album_doc(r) for r in self.store.list()]},
+                                 history=json.loads(h) if h else None,
                                  tz=self.cfg["site"]["timezone"])
 
     def catalog(self):

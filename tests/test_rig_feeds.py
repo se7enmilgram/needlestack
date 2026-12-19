@@ -1,5 +1,6 @@
 """Test rig for the derived feeds: the synthetic evening -> recent.rss and plays.json, checked against
 their contracts and against what the evening actually contained."""
+import json
 from pathlib import Path
 
 import pytest
@@ -83,3 +84,53 @@ def test_rss_orders_by_time_when_an_outbox_delivers_late(evening):
     items = feeds.recent_tracks(evening + [late])
     assert items[-1]["title"] == "Earlier Song"
     assert rss_errors(feeds.render_rss(items, "t", "https://e.org/")) == []
+
+
+def _ev(seq, ts, typ, **data):
+    return {"seq": seq, "v": 1, "ts": ts, "type": typ, "source": "identifier", "data": data}
+
+
+def test_play_history_from_the_old_catalog_counts_until_as_of():
+    cat = scenario.catalog()
+    up = scenario.UP["record_id"]
+    n = len(next(a for a in cat["albums"] if a["id"] == up)["tracks"])
+    history = {"as_of": "2026-12-10T20:00:00Z", "plays": {"version": 1, "generated": "2026-12-10T20:00:00Z", "records": {
+        up: {"last_played": "2026-11-26", "heard": [0], "ntracks": n, "plays": 3},
+        "rg:not-in-the-catalog": {"last_played": "2026-11-01", "heard": [], "ntracks": 1, "plays": 1}}}}
+    evs = [_ev(1, "2026-12-10T19:00:00Z", "play.started", play_id=1),          # before as_of: in the history already
+           _ev(2, "2026-12-10T19:05:00Z", "play.labelled", play_id=1, record_id=up, side="A"),
+           _ev(3, "2026-12-10T21:00:00Z", "play.started", play_id=2),
+           _ev(4, "2026-12-10T21:01:00Z", "track.identified", play_id=2, index=0, method="recognizer",
+               track={"title": cat_title(cat, up, 1)}),                         # no record id: the label names it
+           _ev(5, "2026-12-10T21:09:00Z", "play.labelled", play_id=2, record_id=up, side="A")]
+    doc = plays_from_events(evs, cat, tz="America/Denver", history=history)
+    vc.validate("plays", doc)
+    r = doc["records"][up]
+    assert r["plays"] == 4 and r["last_played"] == "2026-12-10" and r["heard"] == [0, 1]
+    assert "rg:not-in-the-catalog" not in doc["records"]
+    changed = json.loads(json.dumps(history))
+    changed["plays"]["records"][up]["ntracks"] = n + 1                          # tracklist changed since: indices unsafe
+    assert plays_from_events(evs, cat, history=changed)["records"][up]["heard"] == [1]
+
+
+def cat_title(cat, rid, i):
+    return next(a for a in cat["albums"] if a["id"] == rid)["tracks"][i]["title"]
+
+
+def test_play_history_import_reaches_catalog_json(tmp_path):
+    from needlestack.catalog.importer import import_play_history
+    from needlestack.catalog.service import CatalogService
+    from needlestack.catalog.store import CatalogStore
+    cfg = vc.load_config({"catalog": {"db": str(tmp_path / "c.sqlite3"), "covers": str(tmp_path / "covers")}})
+    store = CatalogStore(cfg["catalog"]["db"])
+    up = scenario.UP
+    a = next(x for x in scenario.catalog()["albums"] if x["id"] == up["record_id"])
+    store.add({k: a[k] for k in ("id", "kind", "artist", "title", "tracks")}, status="confirmed")
+    doc = {"version": 1, "generated": "2026-12-18T00:00:00Z",
+           "records": {a["id"]: {"last_played": "2026-12-08", "heard": [0], "ntracks": len(a["tracks"]), "plays": 3}}}
+    assert import_play_history(store, doc, "2026-12-19T03:00:00Z") == 1
+    svc = CatalogService(cfg, store=store)
+    alb = next(x for x in svc.catalog()["albums"] if x["id"] == a["id"])
+    assert alb["plays"] == 3 and alb["last_played"] == "2026-12-08" and alb["tracks"][0]["heard"]
+    with pytest.raises(ValueError):
+        import_play_history(store, doc, "yesterday")
