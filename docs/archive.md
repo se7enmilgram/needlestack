@@ -9,7 +9,7 @@ console, as an alternative to filling a request at the turntable.
 | Piece | Runs on | Does |
 |---|---|---|
 | `needlestack.archive.recorder` | the capture host | Reads the same input as the stream encoder (through an ALSA `dsnoop` device, so both can read it), follows the identifier's side state, and writes one FLAC (16-bit, 44.1 kHz, stereo) and one manifest per take into a spool directory. |
-| upload | the capture host | Any one-way copy of the spool into `<archive>/incoming` (rsync with a write-only key is the suggestion). Manifests are written last, so a take whose manifest has arrived is complete. |
+| upload | the capture host | Any one-way copy of the spool into `<archive>/incoming`. With the archive on a share the capture host can mount, `needlestack.archive.mover` does it (below); otherwise rsync with a write-only key. Manifests are written last, so a take whose manifest has arrived is complete. |
 | `needlestack.archive.keeper` | the archive host | Files attributed takes under `masters/<record>/<side>/`, picks the best take of each side, marks the rest spare (or fill, when one holds songs the best take lacks) and deletes spares after a grace period. |
 
 ## Takes
@@ -142,3 +142,20 @@ The audio comes from the capture host's session tap, not from Icecast, so a sess
 Run the tap with `python -m needlestack.archive.capture --device turntable` (port 8084) and the service with
 `python -m needlestack.archive.sessions --config needlestack.toml` (port 8083). Set `[urls] capture` and
 `[urls] sessions`, and give both `NEEDLESTACK_ADMIN_TOKEN`.
+
+## Chunks and the mover (decision 56)
+
+For a capture host with little disk or a card you'd rather not wear: put the spool on a RAM disk, mount the archive's
+share, and run
+
+    python -m needlestack.archive.recorder --device turntable --state side.json --spool /run/vinyl-spool --chunk 300
+    python -m needlestack.archive.mover --spool /run/vinyl-spool --dest /mnt/archive/incoming
+
+- A take is written as 5-minute FLAC chunks (`take-T.c001.flac`, ...). A chunk appears in the spool only when it
+  closes, and the mover ships it within seconds. The RAM disk holds the chunk being written plus whatever couldn't
+  be shipped yet. 512 MB is about 50 minutes of takes with the share away.
+- The manifest goes last, only once all its chunks are across. The keeper joins them into `take-T.flac` before
+  anything else, so masters, ranking, splitting and the export never see chunks.
+- If the share is away, the mover retries every pass and says so once. The recorder never waits on it. A power cut
+  loses only audio not yet shipped: at most the chunk being written and anything queued behind it.
+- Chunks with no manifest, from a discarded take or a crash mid-take, are swept from `incoming` after 6 hours.

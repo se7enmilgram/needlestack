@@ -1,0 +1,184 @@
+"""Chunked takes, the spool mover and the keeper's join: a RAM spool holds minutes, not a whole side."""
+import json
+import os
+import shutil
+import subprocess
+
+import numpy as np
+import pytest
+
+import needlestack.contracts as vc
+from needlestack.archive import mover
+from needlestack.archive.keeper import ORPHAN_S, Keeper
+from needlestack.archive.recorder import Recorder
+
+RATE = 44100
+BPS = RATE * 4
+
+
+class Writer:
+    def __init__(self, path, rate, channels):
+        self.path, self.buf = path, bytearray()
+
+    def write(self, b):
+        self.buf += b
+
+    def close(self):
+        self.path.write_bytes(bytes(self.buf))
+
+
+def tone(seconds, level=8000):
+    t = np.arange(int(RATE * seconds)) / RATE
+    return np.repeat((np.sin(2 * np.pi * 440 * t) * level).astype("<i2"), 2).tobytes()
+
+
+def record(spool, seconds=9.0, chunk_s=2.0, status="labelled", on_feed=None):
+    t = [1000.0]
+    rec = Recorder(spool, pre_s=1, post_s=0.5, writer=Writer, clock=lambda: t[0], log=lambda *a: None,
+                   validate=lambda m: vc.validate("archive", m), chunk_s=chunk_s)
+    pcm = tone(seconds)
+    step = BPS // 2
+    st = None
+    for i in range(0, len(pcm), step):
+        if i >= BPS * 1 and st is None:
+            st = {"take": 12, "state": "building", "started": t[0]}
+        rec.feed(pcm[i:i + step], st)
+        t[0] += 0.5
+        if on_feed:
+            on_feed()
+    st = {"take": 12, "state": "closed", "status": status, "record_id": "local:1", "side": "A", "quality": 0.8}
+    for _ in range(4):
+        rec.feed(bytes(step), st)
+        t[0] += 0.5
+    return rec, pcm
+
+
+def test_a_chunked_take_is_short_files_then_a_manifest_naming_them(tmp_path):
+    rec, _ = record(tmp_path)
+    man = json.loads((tmp_path / "take-12.json").read_text())
+    vc.validate("archive", man)
+    chunks = man["audio"]["chunks"]
+    assert chunks == [f"take-12.c{i:03d}.flac" for i in range(1, len(chunks) + 1)] and len(chunks) >= 4
+    sizes = [(tmp_path / c).stat().st_size for c in chunks]
+    assert all(s <= 2 * BPS for s in sizes) and sum(sizes) == round(man["audio"]["seconds"] * BPS)
+    assert man["audio"]["file"] == "take-12.flac" and not (tmp_path / "take-12.flac").exists()
+    assert not list(tmp_path.glob("*.part"))
+
+
+def test_a_chunk_is_visible_as_soon_as_it_closes_mid_take(tmp_path):
+    seen = []
+    record(tmp_path, on_feed=lambda: seen.append((sorted(p.name for p in tmp_path.glob("take-12.c*.flac")),
+                                                  (tmp_path / "take-12.json").exists())))
+    mid = [names for names, done in seen if names and not done]
+    assert mid and mid[0] == ["take-12.c001.flac"]                        # shipped long before the side ends
+
+
+def test_a_discarded_chunked_take_leaves_nothing_in_the_spool(tmp_path):
+    record(tmp_path, status="rejected")
+    assert not list(tmp_path.iterdir())
+
+
+def test_unchunked_takes_are_unchanged(tmp_path):
+    record(tmp_path, chunk_s=0)
+    man = json.loads((tmp_path / "take-12.json").read_text())
+    assert "chunks" not in man["audio"] and (tmp_path / "take-12.flac").exists() and man["audio"]["bytes"] > 0
+
+
+# ---------- mover ----------
+
+def test_the_mover_ships_audio_as_it_closes_and_the_manifest_last(tmp_path):
+    spool, dest = tmp_path / "spool", tmp_path / "incoming"
+    spool.mkdir()
+    dest.mkdir()
+    (spool / "take-12.c001.flac").write_bytes(b"a" * 10)
+    (spool / "take-12.c002.flac.part").write_bytes(b"b")               # still being written
+    (spool / "take-12.json").write_text("{}")                          # (as if) the manifest raced ahead
+    (spool / "archive-index.json").write_text('{"12": {}}')
+    r = mover.step(spool, dest)
+    assert r == {"audio": 1, "manifests": 0, "index": True}
+    assert sorted(p.name for p in dest.iterdir()) == ["archive-index.json", "take-12.c001.flac"]
+    assert (spool / "archive-index.json").exists()                     # the identifier keeps writing it
+    os.replace(spool / "take-12.c002.flac.part", spool / "take-12.c002.flac")
+    assert mover.step(spool, dest) == {"audio": 1, "manifests": 1, "index": False}
+    assert sorted(p.name for p in spool.iterdir()) == ["archive-index.json"]
+    assert not list(dest.glob(".*"))                                   # no temp files left behind
+
+
+def test_the_mover_leaves_everything_when_the_share_is_gone(tmp_path):
+    spool = tmp_path / "spool"
+    spool.mkdir()
+    (spool / "take-1.flac").write_bytes(b"x")
+    with pytest.raises(OSError):
+        mover.step(spool, tmp_path / "not-mounted")
+    assert (spool / "take-1.flac").exists()
+    logs = []
+    mover.run(spool, tmp_path / "not-mounted", log=logs.append, sleep=lambda s: None, passes=3)
+    assert len([x for x in logs if "can't ship" in x]) == 1             # said once, not every pass
+
+
+# ---------- keeper ----------
+
+def test_the_keeper_joins_chunks_then_files_the_take(tmp_path):
+    spool, root = tmp_path / "spool", tmp_path / "archive"
+    record(spool)
+    (root / "incoming").mkdir(parents=True)
+    while mover.step(spool, root / "incoming")["audio"]:
+        pass
+    joined = []
+
+    def join(files, out):
+        joined.append([f.name for f in files])
+        out.write_bytes(b"".join(f.read_bytes() for f in files))
+    k = Keeper(root, log=lambda *a: None, join=join, validate=lambda m: vc.validate("archive", m))
+    rep = k.run(index={"12": {"status": "labelled", "record_id": "local:1", "side": "A"}})
+    assert rep["joined"] == 1 and rep["attributed"] == 1 and len(joined[0]) >= 4
+    d = root / "masters" / "local_1" / "A"
+    man = json.loads((d / "take-12.json").read_text())
+    assert "chunks" not in man["audio"] and man["audio"]["bytes"] == (d / "take-12.flac").stat().st_size
+    assert not list((root / "incoming").glob("take-12*"))
+
+
+def test_a_take_whose_chunks_are_still_arriving_waits(tmp_path):
+    root = tmp_path / "a"
+    inc = root / "incoming"
+    inc.mkdir(parents=True)
+    m = {"v": 1, "take": "5", "status": "labelled", "record_id": "local:1", "side": "A", "replay": False,
+         "audio": {"file": "take-5.flac", "rate": RATE, "bits": 16, "channels": 2, "seconds": 4.0,
+                   "chunks": ["take-5.c001.flac", "take-5.c002.flac"]},
+         "recorded": {"start": 1.0, "end": 5.0, "take_start": 2.0},
+         "levels": {"peak_db": -3.0, "rms_db": -20.0, "floor_db": -58.0, "clipped": 0}, "envelope": [],
+         "trim": None, "quality": 0.5, "marks": [], "overlap": None, "kept": None}
+    vc.validate("archive", m)
+    (inc / "take-5.json").write_text(json.dumps(m))
+    (inc / "take-5.c001.flac").write_bytes(b"x")
+    rep = Keeper(root, log=lambda *a: None, join=lambda f, o: 1 / 0).run()
+    assert rep["joined"] == 0 and rep["waiting"] == 1 and (inc / "take-5.json").exists()
+
+
+def test_chunks_nobody_claims_are_swept_after_six_hours(tmp_path):
+    inc = tmp_path / "incoming"
+    inc.mkdir()
+    old, new = inc / "take-8.c001.flac", inc / "take-9.c001.flac"
+    old.write_bytes(b"x")
+    new.write_bytes(b"x")
+    now = old.stat().st_mtime
+    os.utime(old, (now - ORPHAN_S - 60, now - ORPHAN_S - 60))
+    k = Keeper(tmp_path, log=lambda *a: None, clock=lambda: now)
+    assert k.join_chunks() == (0, 1) and not old.exists() and new.exists()
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_ffmpeg_join_is_lossless_and_sample_exact(tmp_path):
+    from needlestack.archive.keeper import ffmpeg_join
+    pcm = tone(5.3)
+    parts, n = [], BPS * 2
+    for i in range(0, len(pcm), n):
+        f = tmp_path / f"take-1.c{i // n + 1:03d}.flac"
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "s16le", "-ar", str(RATE), "-ac", "2", "-i", "-",
+                        "-c:a", "flac", str(f)], input=pcm[i:i + n], check=True)
+        parts.append(f)
+    out = tmp_path / "take-1.flac"
+    ffmpeg_join(parts, out)
+    back = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(out), "-f", "s16le", "-"], capture_output=True,
+                          check=True).stdout
+    assert back == pcm and not list(tmp_path.glob("*.list"))

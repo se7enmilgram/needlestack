@@ -35,7 +35,7 @@ def ffmpeg_writer(path, rate, channels):
 
 class Recorder:
     def __init__(self, spool, rate=44100, channels=2, pre_s=20, post_s=10, max_s=3600, writer=ffmpeg_writer,
-                 clock=time.time, log=None, validate=None):
+                 clock=time.time, log=None, validate=None, chunk_s=0):
         self.spool = Path(spool)
         self.spool.mkdir(parents=True, exist_ok=True)
         self.rate, self.channels = rate, channels
@@ -43,6 +43,7 @@ class Recorder:
         self.pre = collections.deque()
         self.pre_bytes, self.pre_max = 0, int(pre_s * self.bps)
         self.post_s, self.max_s = post_s, max_s
+        self.chunk_bytes = int(chunk_s * self.bps) if chunk_s else 0   # 0 = one FLAC per take; else close a chunk this often
         self.writer, self.clock, self.log, self.validate = writer, clock, log or (lambda *a: print(*a, flush=True)), validate
         self.cur = None                                    # the take being recorded
         self.finished = set()                              # takes already written (don't restart on a stale file)
@@ -59,9 +60,8 @@ class Recorder:
             self._open(take, st, now)
         if self.cur is not None:
             c = self.cur
-            c["w"].write(pcm)
+            self._write(c, pcm)
             c["meter"].feed(pcm)
-            c["bytes"] += len(pcm)
             c["replay"] = c["replay"] or bool(st.get("replay"))
             if take == c["take"] and st.get("state") == "closed" and c["closing_at"] is None:
                 c["closing_at"] = now + self.post_s
@@ -74,15 +74,41 @@ class Recorder:
         while self.pre_bytes - len(self.pre[0]) >= self.pre_max:
             self.pre_bytes -= len(self.pre.popleft())
 
+    def _chunk_name(self, c, n):
+        return f"take-{c['take']}.c{n:03d}.flac"
+
+    def _start_file(self, c):
+        """Open the take's FLAC (or its next chunk) as a .part: the mover never touches a .part."""
+        if self.chunk_bytes:
+            c["chunks"].append(self._chunk_name(c, len(c["chunks"]) + 1))
+            c["part"] = self.spool / (c["chunks"][-1] + ".part")
+        else:
+            c["part"] = self.spool / f"take-{c['take']}.flac.part"
+        c["w"], c["in_chunk"] = self.writer(c["part"], self.rate, self.channels), 0
+
+    def _end_file(self, c, keep=True):
+        c["w"].close()
+        if not keep:
+            c["part"].unlink(missing_ok=True)
+        elif self.chunk_bytes:
+            os.replace(c["part"], self.spool / c["chunks"][-1])           # finished: the mover may ship it now
+
+    def _write(self, c, pcm):
+        if self.chunk_bytes and c["in_chunk"] + len(pcm) > self.chunk_bytes and c["in_chunk"]:
+            self._end_file(c)
+            self._start_file(c)
+        c["w"].write(pcm)
+        c["bytes"] += len(pcm)
+        c["in_chunk"] += len(pcm)
+
     def _open(self, take, st, now):
-        part = self.spool / f"take-{take}.flac.part"
-        c = {"take": take, "part": part, "w": self.writer(part, self.rate, self.channels), "meter": Meter(self.rate, self.channels),
+        c = {"take": take, "chunks": [], "meter": Meter(self.rate, self.channels),
              "bytes": 0, "start": now - self.pre_bytes / self.bps, "take_start": st.get("started"), "closing_at": None,
              "final": None, "replay": bool(st.get("replay"))}
+        self._start_file(c)
         for b in self.pre:
-            c["w"].write(b)
+            self._write(c, b)
             c["meter"].feed(b)
-            c["bytes"] += len(b)
         self.pre.clear()
         self.pre_bytes = 0
         self.cur = c
@@ -91,19 +117,23 @@ class Recorder:
     def _close(self, c, status):
         self.cur = None
         self.finished.add(c["take"])
-        c["w"].close()
         flac = self.spool / f"take-{c['take']}.flac"
         if status == "rejected" or c["replay"]:
-            c["part"].unlink(missing_ok=True)
+            self._end_file(c, keep=False)
+            for ch in c["chunks"]:                     # chunks already shipped have no manifest: the keeper sweeps them
+                (self.spool / ch).unlink(missing_ok=True)
             self.log(f"archive: take {c['take']} discarded ({'replay' if c['replay'] else status})")
             return None
-        os.replace(c["part"], flac)
+        self._end_file(c)
+        if not self.chunk_bytes:
+            os.replace(c["part"], flac)
         f = c["final"] or {}
         lv = c["meter"].summary()
         man = {"v": 1, "take": c["take"], "status": status, "record_id": f.get("record_id"), "side": f.get("side"),
                "replay": False,
                "audio": {"file": flac.name, "rate": self.rate, "bits": 16, "channels": self.channels,
-                         "seconds": round(c["bytes"] / self.bps, 2), "bytes": flac.stat().st_size},
+                         "seconds": round(c["bytes"] / self.bps, 2),
+                         **({"chunks": c["chunks"]} if self.chunk_bytes else {"bytes": flac.stat().st_size})},
                "recorded": {"start": round(c["start"], 3), "end": round(self.clock(), 3), "take_start": c["take_start"]},
                "levels": lv, "envelope": c["meter"].envelope,
                "trim": trim(c["meter"].envelope, lv["floor_db"]), "quality": f.get("quality"),
@@ -161,8 +191,10 @@ def main(argv=None):
     ap.add_argument("--pre", type=float, default=20)
     ap.add_argument("--post", type=float, default=10)
     ap.add_argument("--max", type=float, default=3600)
+    ap.add_argument("--chunk", type=float, default=0,
+                    help="close a FLAC chunk every N seconds (e.g. 300), so a RAM spool holds little; the keeper joins them")
     a = ap.parse_args(argv)
-    run(a.device, a.state, a.spool, pre_s=a.pre, post_s=a.post, max_s=a.max)
+    run(a.device, a.state, a.spool, pre_s=a.pre, post_s=a.post, max_s=a.max, chunk_s=a.chunk)
 
 
 if __name__ == "__main__":

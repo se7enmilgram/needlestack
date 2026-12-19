@@ -1,6 +1,7 @@
 """Keep each side's best take (decision 48). Layout under the archive root:
 
     incoming/take-N.{flac,json}               uploaded, not yet known which record/side
+    incoming/take-N.cNNN.flac                 a take recorded in chunks: joined into take-N.flac when its manifest is in
     masters/<record>/<side>/take-N.{flac,json} attributed; one per side has kept = "best", the rest "spare" or "fill"
 
 `index` = what the identifier knows now about each take ({take: {status, record_id, side, quality}}): takes
@@ -16,9 +17,23 @@ from __future__ import annotations
 import json
 import os
 import re
+import subprocess
+import time
 from pathlib import Path
 
 KEEPABLE = {"labelled", "provisional"}
+ORPHAN_S = 6 * 3600      # a chunk with no manifest this long after it arrived belongs to a discarded or crashed take
+
+
+def ffmpeg_join(chunks, out):
+    """Chunks -> one FLAC: decoded and re-encoded, so it is lossless and sample-exact (no seams at the joins)."""
+    lst = out.with_suffix(".list")
+    lst.write_text("".join(f"file '{c.name}'\n" for c in chunks))
+    try:
+        subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(lst),
+                        "-c:a", "flac", "-compression_level", "5", "-f", "flac", str(out)], check=True, cwd=out.parent)
+    finally:
+        lst.unlink(missing_ok=True)
 
 
 def safe(s):
@@ -37,7 +52,8 @@ def score(m, expected_s=None, longest_s=None):
 
 
 class Keeper:
-    def __init__(self, root, validate=None, log=print):
+    def __init__(self, root, validate=None, log=print, join=ffmpeg_join, clock=time.time):
+        self.join, self.clock = join, clock
         self.root = Path(root)
         self.incoming, self.masters = self.root / "incoming", self.root / "masters"
         for d in (self.incoming, self.masters):
@@ -55,6 +71,36 @@ class Keeper:
         tmp.write_text(json.dumps(m))
         os.replace(tmp, path)
 
+    def join_chunks(self):
+        """Takes recorded in chunks: once the manifest is in (it comes last), join the chunks into the take's FLAC.
+        Chunks nobody claims (a discarded take, a crash mid-take) go after ORPHAN_S. -> (joined, swept)."""
+        joined, claimed = 0, set()
+        for path in sorted(self.incoming.glob("take-*.json")):
+            m = json.loads(path.read_text())
+            chunks = m["audio"].get("chunks")
+            if not chunks:
+                continue
+            files = [self.incoming / c for c in chunks]
+            claimed.update(f.name for f in files)
+            if not all(f.exists() for f in files):
+                self.log(f"keeper: take {m['take']}: waiting for {sum(not f.exists() for f in files)} chunk(s)")
+                continue
+            out = self.incoming / m["audio"]["file"]
+            tmp = out.with_name(out.name + ".joining")
+            self.join(files, tmp)
+            os.replace(tmp, out)
+            m["audio"] = {**{k: v for k, v in m["audio"].items() if k != "chunks"}, "bytes": out.stat().st_size}
+            self._save(path, m)
+            for f in files:
+                f.unlink()
+            joined += 1
+        swept = 0
+        for f in self.incoming.glob("take-*.c[0-9][0-9][0-9].flac"):
+            if f.name not in claimed and self.clock() - f.stat().st_mtime > ORPHAN_S:
+                f.unlink()
+                swept += 1
+        return joined, swept
+
     def _move(self, path, m, dest_dir):
         dest_dir.mkdir(parents=True, exist_ok=True)
         flac = path.with_name(m["audio"]["file"])
@@ -70,8 +116,12 @@ class Keeper:
         import time
         now = time.time() if now is None else now
         index, report = index or {}, {"attributed": 0, "best": 0, "pruned": 0, "waiting": 0, "rejected": 0, "fill": 0}
+        report["joined"], report["orphan_chunks"] = self.join_chunks()
         sides = {}
         for path, m in list(self.manifests()):
+            if m["audio"].get("chunks"):                 # not all its chunks are here yet: next run
+                report["waiting"] += 1
+                continue
             info = index.get(m["take"])
             if info:
                 changed = {k: info[k] for k in ("status", "record_id", "side", "quality") if k in info and m.get(k) != info[k]}
