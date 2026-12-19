@@ -75,6 +75,11 @@ class CatalogService:
 
     def plays_changed(self):
         """Play stats are part of catalog.json: announce the new etag when they moved it."""
+        self.catch_up()
+
+    def catch_up(self):
+        """Announce catalog.json if it isn't what was last announced. Run at start, it covers anything written to
+        the database while the service was down (a migration, `import`, a restored backup)."""
         with self._lock:
             self._doc = None
             doc = self.catalog()

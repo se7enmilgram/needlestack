@@ -171,6 +171,7 @@ def main():
     gone = svc.sweep_candidates()
     if gone:
         print(f"catalog: {len(gone)} candidate(s) are plays of records you own; removed: {', '.join(gone)}", flush=True)
+    svc.catch_up()                                      # changed while we were down: tell web-api (delivered below)
     follower = FeedFollower(svc, http_fetch(cfg["urls"]["web_api"]))
 
     def deliver():

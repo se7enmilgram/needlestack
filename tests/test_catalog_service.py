@@ -288,6 +288,24 @@ def test_outbox_survives_web_api_down_and_a_restart(rig):
     assert rig.svc.flush() == 0
 
 
+def test_a_database_changed_while_down_is_announced_at_start(rig):
+    rig.svc.catch_up()
+    assert rig.svc.flush() == 1                           # first start: the empty catalog
+    rig.stop()
+    CatalogStore(rig.cfg["catalog"]["db"]).add(          # a migration writes the database directly
+        {"id": "local:holly", "kind": "LP", "artist": "Dolly Parton", "title": "A Holly Dolly Christmas",
+         "tracks": [{"n": "A1", "title": "Holly Jolly Christmas"}]},
+        status="confirmed")
+    rig.start()
+    rig.svc.catch_up()
+    assert rig.svc.flush() == 1 and rig.feed.log[-1]["type"] == "catalog.updated"
+    assert rig.feed.log[-1]["data"]["count"] == 1
+    rig.stop()
+    rig.start()
+    rig.svc.catch_up()
+    assert rig.svc.flush() == 0                           # nothing new: nothing said
+
+
 def test_store_migrates_an_old_database(tmp_path):
     import sqlite3
     from needlestack.catalog.store import MIGRATIONS

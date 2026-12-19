@@ -142,3 +142,5 @@ by age (`web_api.retention_days`, default 14); seq is never reused. Implementati
 - **Covers:** served from `[catalog] covers` with a one-day cache.
 - **Events:** `record.added`, `record.removed` and `catalog.updated` are written to an outbox in the catalog's
   database and posted to web-api in order. An event stays queued until web-api accepts it.
+  - At start the catalog announces `catalog.updated` if `catalog.json` changed while it was down (a migration,
+    `import`, a restored backup).
