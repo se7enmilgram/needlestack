@@ -1,11 +1,16 @@
 """Keep each side's best take (decision 48). Layout under the archive root:
 
     incoming/take-N.{flac,json}               uploaded, not yet known which record/side
-    masters/<record>/<side>/take-N.{flac,json} attributed; one per side has kept = "best", the rest "spare"
+    masters/<record>/<side>/take-N.{flac,json} attributed; one per side has kept = "best", the rest "spare" or "fill"
 
 `index` = what the identifier knows now about each take ({take: {status, record_id, side, quality}}): takes
 recorded before their record was in the catalog get attributed later. Spare takes are deleted `grace_days` after
-they were recorded; best takes and unattributed takes never are. Records are never pruned."""
+they were recorded; best takes and unattributed takes never are. Records are never pruned.
+
+A best take can start late on the side (the needle went down on song 2). A spare that starts earlier holds songs the
+best take lacks: it is kept as "fill" (never pruned while that is so) and the library export takes those songs from
+it. `first(record_id, side, manifest)` -> index of the take's first song on the side, or None when unknown (a spare
+whose start is unknown may hold the missing songs: keeping one costs disk, pruning it could lose music)."""
 from __future__ import annotations
 
 import json
@@ -59,11 +64,12 @@ class Keeper:
         path.unlink()
         return new
 
-    def run(self, index=None, expected=None, now=None, grace_days=30, overlap=None):
-        """index: {take: info}; expected(record_id, side) -> seconds | None; overlap(record_id) -> bool | None."""
+    def run(self, index=None, expected=None, now=None, grace_days=30, overlap=None, first=None):
+        """index: {take: info}; expected(record_id, side) -> seconds | None; overlap(record_id) -> bool | None;
+        first(record_id, side, manifest) -> first song index | None."""
         import time
         now = time.time() if now is None else now
-        index, report = index or {}, {"attributed": 0, "best": 0, "pruned": 0, "waiting": 0, "rejected": 0}
+        index, report = index or {}, {"attributed": 0, "best": 0, "pruned": 0, "waiting": 0, "rejected": 0, "fill": 0}
         sides = {}
         for path, m in list(self.manifests()):
             info = index.get(m["take"])
@@ -95,8 +101,16 @@ class Keeper:
                           - (x[1].get("trim") or {"start_s": 0})["start_s"] for x in takes)
             ranked = sorted(takes, key=lambda x: score(x[1], exp, longest), reverse=True)
             ov = overlap(rid) if overlap else None
+            need = None                                  # first song the kept takes so far hold
             for i, (path, m) in enumerate(ranked):
-                kept = "best" if i == 0 else "spare"
+                f = first(rid, side, m) if first else None
+                if i == 0:
+                    kept, need = "best", f
+                elif need and (f or 0) < need:           # may start earlier than everything kept: songs nobody else has
+                    kept, need = "fill", f
+                    report["fill"] += 1
+                else:
+                    kept = "spare"
                 if kept == "spare" and m["recorded"]["end"] < now - grace_days * 86400:
                     path.with_name(m["audio"]["file"]).unlink(missing_ok=True)
                     path.unlink()
@@ -108,6 +122,7 @@ class Keeper:
             report["best"] += 1
         self.log(f"archive keeper: {report['best']} side(s) with a best take, {report['attributed']} newly attributed, "
                  f"{report['waiting']} waiting for their record, {report['pruned']} spare take(s) pruned, "
+                 f"{report['fill']} kept for songs the best take lacks, "
                  f"{report['rejected']} rejected take(s) deleted")
         return report
 
@@ -159,9 +174,34 @@ def main(argv=None):
             index = doc["takes"]
         except FileNotFoundError:
             print(f"archive keeper: no index at {a.index} yet")
-    lengths = side_lengths(_load(a.catalog)) if a.catalog else {}
+    catalog = _load(a.catalog) if a.catalog else {}
+    lengths = side_lengths(catalog)
     Keeper(a.root, validate=lambda m: vc.validate("archive", m)).run(
-        index=index, expected=lambda r, s: lengths.get((r, s)), grace_days=a.grace_days)
+        index=index, expected=lambda r, s: lengths.get((r, s)), grace_days=a.grace_days, first=first_song(catalog))
+
+
+def first_song(catalog):
+    """first(record_id, side, manifest) for Keeper.run: where the take starts among the side's songs. A Shazam mark
+    near the take start says so directly; otherwise the export's length prediction (decision 52) without the audio.
+    None when the songs can't be placed."""
+    from needlestack.archive import split
+    albums = {x["id"]: x for x in catalog.get("albums", [])}
+
+    def first(rid, side, m):
+        a = albums.get(rid)
+        if a is None:
+            return None
+        tracks = split.side_tracks(a, side)
+        if len(tracks) < 2:
+            return None
+        o = split.opener(m, tracks)
+        if o is not None:
+            return o
+        try:
+            return split.predict(m, tracks)["first"]
+        except ValueError:
+            return None
+    return first
 
 
 if __name__ == "__main__":

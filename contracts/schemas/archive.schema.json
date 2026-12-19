@@ -53,6 +53,6 @@
                 "artist": {"type": ["string", "null"]}, "source": {"type": ["string", "null"]}}}
     },
     "overlap": {"type": ["boolean", "null"], "description": "Also in the site's main music library (kept, tagged)."},
-    "kept": {"enum": ["best", "spare", null], "description": "Set by the keeper."}
+    "kept": {"enum": ["best", "spare", "fill", null], "description": "Set by the keeper. fill = a spare holding songs the best take lacks (kept, exported for those songs)."}
   }
 }

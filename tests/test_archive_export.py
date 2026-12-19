@@ -232,3 +232,21 @@ def test_ffmpeg_song_cuts_are_sample_exact_and_contiguous(tmp_path):
                                       capture_output=True, check=True).stdout)["streams"][0]
         n.append(int(p["duration_ts"]))
     assert sum(n) == round(9.5 * 44100) - round(0.5 * 44100)        # no sample lost or doubled between songs
+
+
+def test_a_late_best_take_gets_the_songs_it_lacks_from_a_fill_take(tmp_path):
+    sp = Splitter({"319": {"first": 1, "songs": [{"n": "A2", "title": "Why You Wanna Treat Me So Bad?", "start_s": 20.0,
+                                                  "end_s": 250.0, "cut": "trim"}]},
+                   "318": songs(("A1", "I Wanna Be Your Lover", 19.0, 360.5, "trim"),
+                                ("A2", "Why You Wanna Treat Me So Bad?", 360.5, 586.0, "gap")),
+                   "317": songs(("A1", "I Wanna Be Your Lover", 19.0, 360.5, "trim"),
+                                ("A2", "Why You Wanna Treat Me So Bad?", 360.5, 586.0, "gap")),
+                   "330": songs(("B1", "With You", 19.0, 260.0, "trim"), ("B2", "Bambi", 260.0, 515.0, "gap"))})
+    rep, w, _ = run(tmp_path, [take(318, "rg:prince", "A", kept="fill"), take(319, "rg:prince", "A"),
+                               take(317, "rg:prince", "A", kept="spare"), take(330, "rg:prince", "B", kept="fill")],
+                    catalog=PRINCE, split=sp)
+    assert files(tmp_path) == [".needlestack-export.json", "Prince/Prince (1979)/01 - I Wanna Be Your Lover.flac",
+                               "Prince/Prince (1979)/02 - Why You Wanna Treat Me So Bad_.flac"]
+    by = {d: t["NEEDLESTACK_TAKE"] for _, d, _, t in w.calls}
+    assert by == {"01 - I Wanna Be Your Lover.flac": "318", "02 - Why You Wanna Treat Me So Bad_.flac": "319"}
+    assert "317" not in sp.calls and "330" in sp.calls                # side B has no best take: its fill adds nothing

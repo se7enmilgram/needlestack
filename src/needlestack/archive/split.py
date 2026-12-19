@@ -91,6 +91,17 @@ def _fit(lens, start, end):
     return r if RATIO[0] <= r <= RATIO[1] else None
 
 
+def opener(m, tracks):
+    """Index of the song the take starts on, from its Shazam marks alone (no audio, so cheap enough for the keeper):
+    the earliest song a mark names near the identifier's take start. None when no mark is there."""
+    rec = m.get("recorded") or {}
+    if rec.get("take_start") is None or rec.get("start") is None:
+        return None
+    off = rec["take_start"] - rec["start"]
+    near = [i for i, t in _marks_at(m, tracks) if abs(t - off) <= PIN_WINDOW_S + 2]
+    return min(near) if near else None
+
+
 def predict(m, tracks):
     """-> plan {"first", "start", "end", "pins": {track index: file time}, "ratio"} or raises ValueError(why).
 

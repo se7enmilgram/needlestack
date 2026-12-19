@@ -258,3 +258,38 @@ def test_rejected_takes_are_deleted_once_the_index_says_so(tmp_path):
     drop(tmp_path, manifest(17, 1000, status="unknown", seconds=16))
     r = k.run(index={"17": {"status": "rejected"}}, now=2000)
     assert r["rejected"] == 1 and not list((tmp_path / "incoming").iterdir())
+
+
+def test_a_spare_holding_songs_the_best_take_lacks_is_kept_as_fill(tmp_path):
+    k = Keeper(tmp_path, validate=lambda m: vc.validate("archive", m), log=lambda *a: None)
+    starts = {"1": None, "2": 1, "3": 0, "4": None}                # take -> first song heard (None: can't tell)
+    first = lambda rid, side, m: starts[m["take"]]
+    drop(tmp_path, manifest(1, 1000, quality=0.2))                  # poor, start unknown
+    drop(tmp_path, manifest(2, 2000, quality=0.9))                  # needle went down on song 2: best anyway
+    drop(tmp_path, manifest(3, 3000, quality=0.5))                  # whole side again
+    drop(tmp_path, manifest(4, 3500, quality=0.4))
+    r = k.run(now=4000 + 31 * DAY, grace_days=30, first=first)
+    assert kept(tmp_path) == {"2": "best", "3": "fill"}             # one fill is enough: 1 and 4 go
+    assert r["fill"] == 1 and r["pruned"] == 2
+    drop(tmp_path, manifest(5, 5000, quality=0.95))                 # a complete better play
+    starts["5"] = 0
+    k.run(now=5000 + 31 * DAY, grace_days=30, first=first)
+    assert kept(tmp_path) == {"5": "best"}
+
+
+def test_first_song_comes_from_the_split_prediction():
+    from needlestack.archive.keeper import first_song
+    cat = {"albums": [{"id": "rg:prince", "tracks": [{"n": "A1", "title": "I Wanna Be Your Lover", "len": 350.0},
+                                                    {"n": "A2", "title": "Why You Wanna Treat Me So Bad?", "len": 229.4},
+                                                    {"n": "B1", "title": "With You", "len": 240.0}]}]}
+    first = first_song(cat)
+    late = manifest(319, 1000, music=(0, 250), rid="rg:prince")         # trim swallowed the pre-roll: no fit
+    late["marks"] = [{"t": -1.4, "title": "Why You Wanna Treat Me So Bad?"}, {"t": 120, "title": "With You"}]
+    assert first("rg:prince", "A", late) == 1                         # the mark at the take start says so
+    early = manifest(318, 1000, music=(18, 365), rid="rg:prince")      # needle lifted after song 1
+    early["marks"] = [{"t": 3.7, "title": "I Wanna Be Your Lover"}]
+    assert first("rg:prince", "A", early) == 0
+    assert first("rg:prince", "A", manifest(319, 1000, music=(20, 600), rid="rg:prince")) == 0
+    assert first("rg:prince", "B", late) is None                    # one song on the side
+    assert first("rg:none", "A", late) is None
+    assert first("rg:prince", "A", manifest(320, 1000, music=(20, 100), rid="rg:prince")) is None   # doesn't fit

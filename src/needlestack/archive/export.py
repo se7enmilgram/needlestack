@@ -9,6 +9,7 @@ Song boundaries come from `split` (catalog lengths + Shazam marks, snapped to th
 the whole side, cut sample-exact with no fades, so gapless playback sounds like the record; songs that run into each
 other are cut at the estimate. A side `split` can't place (no lengths, lengths that don't fit) stays one file
 ("Side A: song / song", numbered as its first song) so nothing heard is ever missing from the library.
+A best take that starts late on the side gets its missing songs from the keeper's "fill" takes, song by song.
 Tags come from the catalog, so a renamed record or a better take rewrites its files on the next run. Only files this
 exporter wrote are ever changed or removed (it keeps a list in <out>/.needlestack-export.json, with the cached cuts)."""
 from __future__ import annotations
@@ -25,6 +26,7 @@ from . import split as splitter
 from .keeper import side_of
 
 STATE = ".needlestack-export.json"
+LIBRARY = ("best", "fill")                         # keeper verdicts the library is made from
 BAD = re.compile(r'[/\\:*?"<>|\x00-\x1f]')
 
 
@@ -64,14 +66,15 @@ def numbering(record):
 
 
 def plan(manifests, catalog, splits=None):
-    """manifests: [(flac path, manifest)] of best takes; catalog: catalog.json; splits: {take: split.cuts() result}
-    (a take without one is exported as one file). -> ({relpath: job}, skipped)."""
+    """manifests: [(flac path, manifest)] of best and fill takes; catalog: catalog.json; splits: {take: split.cuts()
+    result} (a best take without one is exported as one file; a fill take without one adds nothing).
+    -> ({relpath: job}, skipped)."""
     splits = splits or {}
     albums = {a["id"]: a for a in catalog.get("albums", [])}
     jobs, skipped, dirs = {}, [], {}
     by_record = {}
     for flac, m in manifests:
-        if m.get("kept") != "best" or not m.get("record_id") or not m.get("side"):
+        if m.get("kept") not in LIBRARY or not m.get("record_id") or not m.get("side"):
             continue
         a = albums.get(m["record_id"])
         if a is None or not re.fullmatch(r"[A-Z]{1,8}", m["side"]):
@@ -91,11 +94,19 @@ def plan(manifests, catalog, splits=None):
                 **({"GENRE": a["genre"]} if a.get("genre") else {}),
                 "NEEDLESTACK_RECORD": rid}
         unknown = sorted({m["side"] for _, m in takes if not any(side_of(n) == m["side"] for n in nums)})
-        for flac, m in takes:
+        covered = {}                                    # side -> positions already exported
+        for flac, m in sorted(takes, key=lambda x: (x[1]["side"], x[1]["kept"] != "best")):
             side, tk = m["side"], str(m["take"])
             r = splits.get(tk) or {}
             pieces = []                                 # (position or None, title, trim, how)
-            if r.get("songs"):
+            have = covered.setdefault(side, set())
+            if m["kept"] == "fill":                     # only the songs the side's best take lacks
+                if not have:
+                    continue                            # no best take for the side here: a fill alone adds nothing
+                for sg in r.get("songs") or []:
+                    if sg["n"] not in have:
+                        pieces.append((sg["n"], sg["title"], {"start_s": sg["start_s"], "end_s": sg["end_s"]}, sg["cut"]))
+            elif r.get("songs"):
                 for sg in r["songs"]:
                     pieces.append((sg["n"], sg["title"], {"start_s": sg["start_s"], "end_s": sg["end_s"]}, sg["cut"]))
             else:
@@ -104,6 +115,8 @@ def plan(manifests, catalog, splits=None):
                     pieces.append((on_side[0], side_title(a, side), m.get("trim"), "side"))
                 else:
                     pieces.append((on_side[0] if on_side else None, side_title(a, side), m.get("trim"), None))
+                have.update(on_side)                    # the whole side is in this file
+            have.update(pc[0] for pc in pieces)
             for pos, title, trim, how in pieces:
                 if pos in nums:
                     d, n, total = nums[pos]
@@ -154,7 +167,7 @@ class Exporter:
         out, fresh = {}, {}
         for flac, m in manifests:
             a = albums.get(m.get("record_id"))
-            if m.get("kept") != "best" or a is None or not m.get("side"):
+            if m.get("kept") not in LIBRARY or a is None or not m.get("side"):
                 continue
             tracks = splitter.side_tracks(a, m["side"])
             key, tk = splitter.cache_key(m, tracks), str(m["take"])
@@ -238,9 +251,10 @@ class Exporter:
 
 
 def best_takes(root):
+    """The takes the library is made from: each side's best take and its fill takes."""
     for p in sorted(Path(root).glob("masters/*/*/take-*.json")):
         m = json.loads(p.read_text())
-        if m.get("kept") == "best":
+        if m.get("kept") in LIBRARY:
             yield p.with_name(m["audio"]["file"]), m
 
 

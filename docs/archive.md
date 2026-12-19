@@ -10,7 +10,7 @@ console, as an alternative to filling a request at the turntable.
 |---|---|---|
 | `needlestack.archive.recorder` | the capture host | Reads the same input as the stream encoder (through an ALSA `dsnoop` device, so both can read it), follows the identifier's side state, and writes one FLAC (16-bit, 44.1 kHz, stereo) and one manifest per take into a spool directory. |
 | upload | the capture host | Any one-way copy of the spool into `<archive>/incoming` (rsync with a write-only key is the suggestion). Manifests are written last, so a take whose manifest has arrived is complete. |
-| `needlestack.archive.keeper` | the archive host | Files attributed takes under `masters/<record>/<side>/`, picks the best take of each side, marks the rest spare and deletes spares after a grace period. |
+| `needlestack.archive.keeper` | the archive host | Files attributed takes under `masters/<record>/<side>/`, picks the best take of each side, marks the rest spare (or fill, when one holds songs the best take lacks) and deletes spares after a grace period. |
 
 ## Takes
 
@@ -37,7 +37,14 @@ Takes of one side are ranked in this order:
 6. the later play.
 
 A later play that ranks higher becomes the best take, and the previous best becomes a spare. Spares
-are deleted `grace_days` (30) after they were recorded. The best take is never deleted. Takes still
+are deleted `grace_days` (30) after they were recorded. The best take is never deleted.
+
+A best take can start late on the side, because the needle went down on song 2. A Shazam mark at the take start
+shows this, with no audio analysis. A spare that starts earlier holds songs the best take lacks. It is kept as
+`fill` and is never deleted while that is so. A spare whose start can't be told counts as starting earlier,
+since keeping one costs disk and deleting it could lose music. Only the highest-ranked such spare is kept. Once a
+complete play becomes the best take, the fill goes back to being an ordinary spare. The library export takes from
+a fill only the songs the best take lacks. Takes still
 `pending` (record not yet known) wait in `incoming` until the identifier attributes them, however long
 that takes.
 
