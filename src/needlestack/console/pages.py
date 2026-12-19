@@ -50,7 +50,42 @@ def _btn(action, label, csrf, cls="", **fields):
             f'<button class="{cls}">{e(label)}</button></form>')
 
 
-def requests_live(now, csrf, tz="UTC"):
+def side_times(tracks):
+    """[(label, seconds, complete)] per side from a record's tracks: "A1"/"A" -> side A, "AA 1" -> AA, "1-3" -> disc 1,
+    plain numbers -> one total. complete = every track on it has a length (else the time is a lower bound)."""
+    import re
+    order, acc = [], {}
+    for t in tracks or []:
+        n = str(t.get("n") or "")
+        m = re.match(r"^([A-Z]{1,3})\s*\d*$", n)
+        d = re.match(r"^(\d+)-\d+$", n)
+        label = m.group(1) if m else f"disc {d.group(1)}" if d else "total"
+        if label not in acc:
+            order.append(label)
+            acc[label] = [0.0, True, 0]
+        a = acc[label]
+        if t.get("len"):
+            a[0] += float(t["len"])
+            a[2] += 1
+        else:
+            a[1] = False
+    return [(k, acc[k][0] if acc[k][2] else None, acc[k][1]) for k in order]
+
+
+def _mmss(sec):
+    sec = int(round(sec))
+    return f"{sec // 3600}:{sec // 60 % 60:02d}:{sec % 60:02d}" if sec >= 3600 else f"{sec // 60}:{sec % 60:02d}"
+
+
+def sides_line(st):
+    if not st:
+        return ""
+    parts = [f'{e(k if k.startswith(("disc", "total")) else "side " + k)} '
+             + ("?" if sec is None else _mmss(sec) + ("" if full else "+")) for k, sec, full in st]
+    return '<div class="muted">' + " · ".join(parts) + "</div>"
+
+
+def requests_live(now, csrf, tz="UTC", sides=None):
     mode = now.get("requests_mode", "auto")
     head = (f'<div class="card"><b>Party</b> {"on" if now.get("party") else "off"} · requests <b>{e(mode)}</b>'
             + (f' · ends {datetime.fromtimestamp(now["party_ends"], ZoneInfo(tz)):%H:%M}' if now.get("party_ends") else "")
@@ -64,7 +99,7 @@ def requests_live(now, csrf, tz="UTC"):
         age = max(0, int(time.time() - r.get("at", time.time())) // 60)
         rid = r["id"]
         rows.append(f'<div class="card"><b>{e(r["artist"])} – {e(r["title"])}</b> '
-                    f'<span class="muted">{r["votes"]} vote(s) · {age} min ago</span><div class="row">'
+                    f'<span class="muted">{r["votes"]} vote(s) · {age} min ago</span>{sides_line((sides or {}).get(rid))}<div class="row">'
                     + _btn(_act("requests", rid, "fill"), "I'll put it on", csrf, "go", how="turntable")
                     + _btn(_act("requests", rid, "fill"), "Play from archive", csrf, how="archive")
                     + _btn(_act("requests", rid, "drop"), "Decline", csrf) + "</div></div>")

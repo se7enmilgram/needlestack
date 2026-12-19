@@ -63,6 +63,29 @@ class Console:
         self.guard = Guard(c["allow"], c["trusted_proxies"])
         self.sessions = Sessions(c["session_hours"])
         self.backoff = Backoff()
+        self._sides = {}                                    # record id -> (fetched at, side_times or None)
+
+    def sides_for(self, now, clock=None):
+        """Side times of each requested record, from the catalog (getRecord), cached: lengths rarely change and the
+        requests view refreshes every few seconds. A record the catalog can't give stays blank."""
+        import time
+        t = (clock or time.time)()
+        out = {}
+        for r in now.get("requests") or []:
+            rid = r.get("record_id") or (r["id"] if re.match(r"^[a-z][a-z0-9]*:.+$", r["id"]) else None)
+            if not rid:
+                continue                                    # a request for something not in the catalog
+            hit = self._sides.get(rid)
+            if hit is None or t - hit[0] > (600 if hit[1] is not None else 60):
+                try:
+                    code, rec = self.api("getRecord", id=rid)
+                    hit = (t, pages.side_times(rec["tracks"]) if code == 200 else None)
+                except Exception:
+                    hit = (t, None)
+                self._sides[rid] = hit
+            if hit[1]:
+                out[r["id"]] = hit[1]
+        return out
 
 
 def make_handler(con):
@@ -154,9 +177,9 @@ def make_handler(con):
                 body = f'<p class="msg err">{pages.e(VIEWS[path])}: {code} {pages.e((out or {}).get("error"))}</p>'
                 return self._send(200, pages.page(con.title, body))
             if path == "/requests.live":
-                return self._send(200, pages.requests_live(out, s["csrf"], con.tz))
+                return self._send(200, pages.requests_live(out, s["csrf"], con.tz, con.sides_for(out)))
             if path == "/requests":
-                inner = f'<div id="live">{pages.requests_live(out, s["csrf"], con.tz)}</div>'
+                inner = f'<div id="live">{pages.requests_live(out, s["csrf"], con.tz, con.sides_for(out))}</div>'
                 return self._send(200, pages.page(con.title, inner, msg=msg, err=err, refresh="/requests.live"))
             if path == "/questions":
                 return self._send(200, pages.page(con.title, pages.questions(out["questions"], s["csrf"]), msg=msg, err=err))

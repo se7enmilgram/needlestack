@@ -359,3 +359,37 @@ def test_one_click_confirm_reaches_the_catalog_as_that_record(console):
     assert st == 303 and console.fake.calls[-1][:3] == ("POST", "/questions/q-5/answer", {"answer": "record", "record": {"record_id": "rg:x"}})
     console.req("POST", "/questions/q-5/answer", {"csrf": tok, "answer": "undo"})
     assert console.fake.calls[-1][2] == {"answer": "undo"}
+
+
+def test_side_times_from_track_lengths():
+    from needlestack.console import pages
+    lp = [{"n": "A1", "len": 200}, {"n": "A2", "len": 190.4}, {"n": "B1", "len": 300}, {"n": "B2"}]
+    assert pages.side_times(lp) == [("A", 390.4, True), ("B", 300.0, False)]
+    assert pages.side_times([{"n": "A", "len": 181}, {"n": "B", "len": 175}]) == [("A", 181.0, True), ("B", 175.0, True)]
+    assert pages.side_times([{"n": "1-1", "len": 60}, {"n": "1-2", "len": 60}, {"n": "2-1", "len": 90}]) == \
+        [("disc 1", 120.0, True), ("disc 2", 90.0, True)]
+    assert pages.side_times([{"n": "1", "len": 100}, {"n": "2", "len": 50}]) == [("total", 150.0, True)]
+    assert pages.side_times([{"n": "AA 1"}, {"n": "AA 2"}]) == [("AA", None, False)]
+    line = pages.sides_line(pages.side_times(lp) + [("C", None, False)])
+    assert "side A 6:30" in line and "side B 5:00+" in line and "side C ?" in line
+
+
+def test_requests_show_each_sides_time_and_the_catalog_is_asked_once(console):
+    rec = fixture("api", "getRecord", "response.json")
+    rec["tracks"] = [{"n": "A1", "title": "One", "len": 250, "heard": False}, {"n": "B1", "title": "Two", "len": 245, "heard": False}]
+    asked = []
+    orig = console.fake.__call__
+
+    def call(base, method, path, body=None, token=None, timeout=20):
+        if path.startswith("/records/"):
+            asked.append(path)
+            return 200, rec
+        return orig(base, method, path, body, token, timeout)
+    console.con.api._call = call
+    console.login()
+    _, _, body = console.req("GET", "/requests")
+    assert body.count("side A 4:10") == 1 and "side B 4:05" in body
+    n = len(asked)
+    assert asked == ["/records/rg%3A0d78f9b4-0000-4000-8000-000000000001"]    # the one request naming a record
+    console.req("GET", "/requests.live")
+    assert len(asked) == n                                                    # cached between refreshes
