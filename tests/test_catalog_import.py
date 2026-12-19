@@ -69,3 +69,33 @@ def test_command_line(tmp_path, capsys):
     (tmp_path / "n.toml").write_text(f'[catalog]\ndb = "{tmp_path}/c.sqlite3"\ncovers = "{tmp_path}/covers"\n')
     assert main(["--config", str(tmp_path / "n.toml"), str(tmp_path / "catalog.json")]) == 0
     assert "disc-qualified 1, refused 0" in capsys.readouterr().out
+
+
+def test_update_mode_lets_the_file_win_over_what_the_store_worked_out(tmp_path):
+    # Kool & The Gang - Open Sesame (owned 45): the store's own guess from Discogs vs the owner's hand-fixed record
+    store = CatalogStore()
+    store.add({"id": "discogs:12853188", "kind": '7"', "rpm": 45, "artist": "Kool", "title": "Open Sesame [Part1]",
+               "tracks": [{"n": "1", "title": "Open Sesame [Part 1]", "len": 228.0},
+                          {"n": "2", "title": "Open Sesame [Part 1]", "len": 228.0}]}, status="candidate")
+    fixed = {"id": "discogs:12853188", "kind": '7"', "rpm": 45, "artist": "Kool & The Gang",
+             "title": "Open Sesame (Part 1) / Open Sesame (Part 2)", "year": "1976", "genre": "Funk / Soul",
+             "styles": ["Disco", "Funk"], "cover": None,
+             "tracks": [{"n": "A", "title": "Open Sesame (Part 1)", "len": 228.0}, {"n": "B", "title": "Open Sesame (Part 2)"}]}
+    doc = {"albums": [fixed]}
+    assert import_catalog(store, doc)["skipped"] == 1                          # a first import leaves it alone
+    assert store.get("discogs:12853188")["artist"] == "Kool"
+    res = import_catalog(store, doc, update=True)
+    r = store.get("discogs:12853188")
+    assert res["updated"] == ["discogs:12853188"] and r["status"] == "confirmed"
+    assert (r["artist"], r["title"], r["year"], r["genre"], r["styles"]) == (fixed["artist"], fixed["title"], "1976",
+                                                                             "Funk / Soul", ["Disco", "Funk"])
+    assert [(t["n"], t["title"]) for t in r["tracks"]] == [("A", "Open Sesame (Part 1)"), ("B", "Open Sesame (Part 2)")]
+    again = import_catalog(store, doc, update=True)
+    assert again["updated"] == [] and again["skipped"] == 1                    # nothing left to change
+
+
+def test_update_mode_still_adds_new_records(tmp_path):
+    src = vc.examples("catalog")["small"]
+    store = CatalogStore()
+    res = import_catalog(store, src, update=True)
+    assert res["added"] == src["count"] and res["updated"] == []

@@ -228,7 +228,8 @@ class CatalogService:
         if not self._single_side(a, c["single_side_max_s"]) or b["start"] - a["end"] > c["flip_window_s"]:
             return
         (ta, aa), (tb, ab) = a["songs"][0], b["songs"][0]
-        artist = main_artist(aa or ab)
+        credited = (aa or ab).strip()                                 # the name on the record: "Kool & The Gang"
+        artist = main_artist(credited)                                # for matching only: "Kool"
         if not artist or not same(main_artist(ab or aa), artist):
             return
         owned = self.store.list()
@@ -263,7 +264,7 @@ class CatalogService:
         else:
             sides = {ta: "A", tb: "B"} if not twin else {}
         if c["commit_rule"] == "never":
-            rec = (to_record(res) if d else self._local_single(artist, ta, tb, twin))
+            rec = (to_record(res) if d else self._local_single(credited, ta, tb, twin))
             if d and existing:
                 self.store.set_candidate(d["id"], evidence, [ta, tb])
             else:
@@ -277,7 +278,7 @@ class CatalogService:
             else:
                 r = self._add_resolved(res)
         else:
-            r = self.store.add(self._local_single(artist, ta, tb, twin))
+            r = self.store.add(self._local_single(credited, ta, tb, twin))
         self.store.mark_committed(r["id"], "both_sides", play_id)
         q = self.store.question_add("confirm_record", f"Added {r['artist']} - {r['title']} automatically "
                                     f"({evidence[0]}). Right?", play_id, r["id"])

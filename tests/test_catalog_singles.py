@@ -137,3 +137,13 @@ def test_a_later_play_labelled_by_title_on_a_same_title_single_is_asked_about(tm
     ev.play(10, "Galaxy", "War")
     ev.ev("play.labelled", {"play_id": 10, "record_id": "local:3", "side": "B", "how": "local"})   # fingerprints know
     assert len([q for q in emitted(svc, out, "question.asked") if q["kind"] == "which_side"]) == 1
+
+
+def test_a_local_single_keeps_the_credited_artist_not_the_matching_form(tmp_path):
+    # Kool & The Gang (owned): "&" splits the name for matching, but the record keeps the whole credit
+    svc, out, labels = make(tmp_path)
+    ev = Evening(svc)
+    ev.play(1, "Open Sesame (Part 1)", "Kool & The Gang")
+    ev.play(2, "Open Sesame (Part 2)", "Kool & The Gang")
+    [r] = svc.store.list()
+    assert r["id"].startswith("local:") and r["artist"] == "Kool & The Gang"

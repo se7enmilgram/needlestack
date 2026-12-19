@@ -22,11 +22,25 @@ from .resolve import cover_file
 from .store import CatalogStore
 
 
-def import_catalog(store, doc, covers_from=None, covers_to=None):
-    """-> {"added", "skipped", "refused": [str], "requalified": [id], "covers": n}."""
-    out = {"added": 0, "skipped": 0, "refused": [], "requalified": [], "covers": 0}
+# what a catalog.json says about a record that the store can take as an edit (a key the file leaves out = it says
+# nothing about it: other migration steps may fill it, e.g. genres from the old database)
+FROM_FILE = ("kind", "rpm", "artist", "title", "year", "cover", "shelf", "shelf_pos", "genre", "genres", "styles",
+             "musicbrainz")
+
+
+def _tracks_key(tracks):
+    return [(t.get("n"), t.get("title"), t.get("len")) for t in tracks or []]
+
+
+def import_catalog(store, doc, covers_from=None, covers_to=None, update=False):
+    """-> {"added", "skipped", "refused": [str], "requalified": [id], "covers": n} (+ "updated": [id] with `update`).
+
+    update=False: records already in the store are left alone (a first import). update=True: the file is the record
+    of truth (moving from another catalog): a record already in the store takes the file's details, tracks and
+    cover, and is confirmed - so edits made by hand in the old catalog win over what this one worked out itself."""
+    out = {"added": 0, "skipped": 0, "refused": [], "requalified": [], "covers": 0, **({"updated": []} if update else {})}
     for a in doc.get("albums", []):
-        if store.exists(a["id"]):
+        if store.exists(a["id"]) and not update:
             out["skipped"] += 1
             continue
         album = dict(a)
@@ -46,6 +60,12 @@ def import_catalog(store, doc, covers_from=None, covers_to=None):
             else:
                 album["cover"] = None
         try:
+            if store.exists(a["id"]):
+                if _update(store, album):
+                    out["updated"].append(a["id"])
+                else:
+                    out["skipped"] += 1
+                continue
             store.add_album(album)
             out["added"] += 1
         except vc.ContractError as e:
@@ -53,18 +73,33 @@ def import_catalog(store, doc, covers_from=None, covers_to=None):
     return out
 
 
+def _update(store, album):
+    """Bring a stored record in line with the file's. -> True if anything changed."""
+    r = store.get(album["id"])
+    fields = {k: album[k] for k in FROM_FILE if k in album and album[k] != r.get(k)}
+    tracks = album["tracks"] if _tracks_key(album.get("tracks")) != _tracks_key(r.get("tracks")) else None
+    if fields or tracks is not None:
+        store.update(album["id"], tracks=tracks, **fields)
+    if r["status"] != "confirmed":
+        store.set_status(album["id"], "confirmed")
+    return bool(fields) or tracks is not None or r["status"] != "confirmed"
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Import a catalog.json into the catalog database")
     ap.add_argument("--config")
     ap.add_argument("catalog")
     ap.add_argument("--covers", help="directory holding the covers the file refers to (default: <catalog dir>/covers)")
+    ap.add_argument("--update", action="store_true",
+                    help="the file wins: records already in the database take its details, tracks and cover")
     a = ap.parse_args(argv)
     cfg = vc.load_config(a.config)["catalog"]
     path = Path(a.catalog)
     doc = json.loads(path.read_text())
     vc.validate("catalog", doc, mode="tolerant")
-    res = import_catalog(CatalogStore(cfg["db"]), doc, a.covers or path.parent / "covers", cfg["covers"])
-    print(f"added {res['added']}, already there {res['skipped']}, covers copied {res['covers']}, "
+    res = import_catalog(CatalogStore(cfg["db"]), doc, a.covers or path.parent / "covers", cfg["covers"], update=a.update)
+    print(f"added {res['added']}, already there {res['skipped']}, "
+          + (f"updated {len(res['updated'])}, " if a.update else "") + f"covers copied {res['covers']}, "
           f"disc-qualified {len(res['requalified'])}, refused {len(res['refused'])}")
     for r in res["refused"]:
         print(f"  refused: {r}")
