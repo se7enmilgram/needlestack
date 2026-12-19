@@ -1,530 +1,561 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://se7enmilgram.github.io/needlestack/schemas/config.schema.json",
-  "title": "needlestack.toml",
-  "description": "One file, a section per component. Every key has a default, and the defaults are the local-only posture: one host, local fingerprints only (no recognizers), records attributed by hand from the CLI or LAN page, the catalog filled from MusicBrainz or Discogs links, the page on the LAN, nothing exposed, no outputs. Secrets come from NEEDLESTACK_* env vars, never this file.",
-  "type": "object",
-  "additionalProperties": false,
-  "default": {},
-  "properties": {
-    "site": {
-      "type": "object",
-      "additionalProperties": false,
-      "default": {},
-      "properties": {
-        "title": {
-          "type": "string",
-          "default": "Now spinning"
-        },
-        "timezone": {
-          "type": "string",
-          "default": "UTC",
-          "description": "IANA zone for local dates (last played)."
-        }
-      }
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://se7enmilgram.github.io/needlestack/schemas/config.schema.json",
+ "title": "needlestack.toml",
+ "description": "One file, a section per component. Every key has a default, and the defaults are the local-only posture: one host, local fingerprints only (no recognizers), records attributed by hand from the CLI or LAN page, the catalog filled from MusicBrainz or Discogs links, the page on the LAN, nothing exposed, no outputs. Secrets come from NEEDLESTACK_* env vars, never this file.",
+ "type": "object",
+ "additionalProperties": false,
+ "default": {},
+ "properties": {
+  "site": {
+   "type": "object",
+   "additionalProperties": false,
+   "default": {},
+   "properties": {
+    "title": {
+     "type": "string",
+     "default": "Now spinning"
     },
-    "urls": {
-      "type": "object",
-      "additionalProperties": false,
-      "default": {},
-      "description": "Where each component is reachable from the others. Defaults = one Compose project.",
-      "properties": {
-        "web_api": {
-          "type": "string",
-          "format": "uri",
-          "default": "http://web-api:8080"
-        },
-        "catalog": {
-          "type": "string",
-          "format": "uri",
-          "default": "http://catalog:8081"
-        },
-        "identifier": {
-          "type": "string",
-          "format": "uri",
-          "default": "http://identifier:8082"
-        },
-        "stream": {
-          "type": "string",
-          "format": "uri",
-          "default": "http://icecast:8000/live.mp3"
-        }
-      }
-    },
-    "capture": {
-      "type": "object",
-      "additionalProperties": false,
-      "default": {},
-      "properties": {
-        "device": {
-          "type": "string",
-          "default": "default",
-          "description": "ALSA device, e.g. hw:1,0."
-        },
-        "bitrate": {
-          "type": "integer",
-          "enum": [
-            128,
-            160,
-            192,
-            256,
-            320
-          ],
-          "default": 192
-        },
-        "sample_rate": {
-          "enum": [
-            44100,
-            48000
-          ],
-          "default": 44100
-        }
-      }
-    },
-    "identifier": {
-      "type": "object",
-      "additionalProperties": false,
-      "default": {},
-      "properties": {
-        "retain_days": {
-          "type": "integer",
-          "minimum": 1,
-          "default": 180,
-          "description": "Keep rejected plays this long."
-        },
-        "pending_days": {
-          "type": "integer",
-          "minimum": 1,
-          "default": 365,
-          "description": "Keep unlabelled plays this long."
-        },
-        "recognizers": {
-          "type": "array",
-          "uniqueItems": true,
-          "default": [],
-          "items": {
-            "x-open-enum": true,
-            "enum": [
-              "shazam",
-              "acoustid"
-            ]
-          },
-          "description": "Opt-in. shazam uses an unofficial API: personal use only."
-        },
-        "outbox_max": {
-          "type": "integer",
-          "minimum": 100,
-          "default": 100000,
-          "description": "Events queued locally while web-api is unreachable."
-        }
-      }
+    "timezone": {
+     "type": "string",
+     "default": "UTC",
+     "description": "IANA zone for local dates (last played)."
+    }
+   }
+  },
+  "urls": {
+   "type": "object",
+   "additionalProperties": false,
+   "default": {},
+   "description": "Where each component is reachable from the others. Defaults = one Compose project.",
+   "properties": {
+    "web_api": {
+     "type": "string",
+     "format": "uri",
+     "default": "http://web-api:8080"
     },
     "catalog": {
-      "type": "object",
-      "additionalProperties": false,
-      "default": {},
-      "properties": {
-        "commit_rule": {
-          "enum": [
-            "never",
-            "handful",
-            "whole_side"
-          ],
-          "default": "never",
-          "description": "never (default) = every record is attributed by hand; handful/whole_side auto-commit records a recognizer has named (needs identifier.recognizers), and both also auto-commit a single whose two sides were heard back to back (decision 49). With never, such a single is kept as a candidate."
-        },
-        "handful": {
-          "type": "integer",
-          "minimum": 2,
-          "maximum": 10,
-          "default": 3
-        },
-        "lookups": {
-          "type": "array",
-          "uniqueItems": true,
-          "minItems": 1,
-          "default": [
-            "musicbrainz"
-          ],
-          "items": {
-            "x-open-enum": true,
-            "enum": [
-              "musicbrainz",
-              "discogs",
-              "apple",
-              "wikipedia"
-            ]
-          },
-          "description": "Where record details (tracklist, lengths, year, genre) come from, in order of preference: for each field the first source that has it wins. MusicBrainz is the default and the fallback."
-        },
-        "artwork": {
-          "type": "array",
-          "uniqueItems": true,
-          "minItems": 1,
-          "default": [
-            "musicbrainz"
-          ],
-          "items": {
-            "x-open-enum": true,
-            "enum": [
-              "musicbrainz",
-              "discogs",
-              "apple",
-              "wikipedia"
-            ]
-          },
-          "description": "Cover art sources in order of preference (musicbrainz = Cover Art Archive; wikipedia = the article's lead image)."
-        },
-        "contact": {
-          "type": "string",
-          "default": "https://github.com/se7enmilgram/needlestack",
-          "description": "Contact in the User-Agent sent to MusicBrainz and Discogs (their rules require one). The project URL by default; set your own URL or email to be reachable."
-        },
-        "wikipedia_lang": {
-          "type": "string",
-          "pattern": "^[a-z]{2,3}$",
-          "default": "en",
-          "description": "Wikipedia language edition searched by name (links name their own)."
-        },
-        "db": {
-          "type": "string",
-          "default": "/data/catalog.sqlite3",
-          "description": "The catalog's database (records, lookup cache, outbox)."
-        },
-        "covers": {
-          "type": "string",
-          "default": "/data/covers",
-          "description": "Directory of saved covers, served as /covers/<file>."
-        },
-        "single_side_max_s": {
-          "type": "number",
-          "minimum": 60,
-          "default": 480,
-          "description": "Longest side (seconds, as measured by the identifier) that can be one side of a single."
-        },
-        "flip_window_s": {
-          "type": "number",
-          "minimum": 30,
-          "default": 600,
-          "description": "A single's second side must start within this many seconds of the first side ending."
-        }
-      }
+     "type": "string",
+     "format": "uri",
+     "default": "http://catalog:8081"
     },
-    "web_api": {
-      "type": "object",
-      "additionalProperties": false,
-      "default": {},
-      "properties": {
-        "db": {
-          "type": "string",
-          "default": "/data/events.sqlite3"
-        },
-        "retention_days": {
-          "type": "integer",
-          "minimum": 1,
-          "default": 14
-        },
-        "requests": {
-          "type": "boolean",
-          "default": false,
-          "description": "Party requests (off by default)."
-        },
-        "presence": {
-          "type": "boolean",
-          "default": false,
-          "description": "Listener places (off by default)."
-        },
-        "party_idle_minutes": {
-          "type": "integer",
-          "minimum": 1,
-          "default": 30,
-          "description": "Party (requests) closes this long after the music stops, unless held open by hand."
-        },
-        "live_window_s": {
-          "type": "integer",
-          "minimum": 10,
-          "default": 300,
-          "description": "How long after the last music the stream still counts as live."
-        },
-        "presence_level": {
-          "enum": [
-            "city",
-            "region",
-            "country"
-          ],
-          "default": "region",
-          "description": "Granularity of listener places when presence is on (shown publicly)."
-        }
-      }
+    "identifier": {
+     "type": "string",
+     "format": "uri",
+     "default": "http://identifier:8082"
     },
-    "exposure": {
-      "type": "object",
-      "additionalProperties": false,
-      "default": {},
-      "properties": {
-        "kind": {
-          "enum": [
-            "none",
-            "tailscale-funnel",
-            "proxy"
-          ],
-          "default": "none"
-        },
-        "public_operations": {
-          "type": "array",
-          "uniqueItems": true,
-          "default": [
-            "getNow",
-            "getEvents",
-            "getStream",
-            "getRecent",
-            "getPlays",
-            "addRequest",
-            "voteRequest",
-            "postPresence",
-            "getCover"
-          ],
-          "items": {
-            "type": "string"
-          },
-          "description": "operationIds reachable from the internet. Must be a subset of x-access=public in openapi.json (tested). Admin operations can never be listed."
-        },
-        "cors_origins": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "default": []
-        }
-      }
+    "stream": {
+     "type": "string",
+     "format": "uri",
+     "default": "http://icecast:8000/live.mp3"
     },
-    "outputs": {
-      "type": "object",
-      "additionalProperties": false,
-      "default": {},
-      "properties": {
-        "site_publish": {
-          "type": "object",
-          "additionalProperties": false,
-          "default": {},
-          "properties": {
-            "enabled": {
-              "type": "boolean",
-              "default": false
-            },
-            "forge": {
-              "enum": [
-                "github",
-                "forgejo"
-              ],
-              "default": "github"
-            },
-            "repo": {
-              "type": "string",
-              "default": ""
-            }
-          }
-        },
-        "events": {
-          "type": "object",
-          "additionalProperties": false,
-          "default": {},
-          "properties": {
-            "enabled": {
-              "type": "boolean",
-              "default": false
-            },
-            "mqtt": {
-              "anyOf": [
-                {
-                  "const": ""
-                },
-                {
-                  "$ref": "#/$defs/url_or_env"
-                }
-              ],
-              "default": "",
-              "description": "mqtt://user@host:1883/prefix (password from NEEDLESTACK_MQTT_PASSWORD), env:NAME, or empty = off."
-            },
-            "webhooks": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/url_or_env"
-              },
-              "default": []
-            },
-            "types": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              },
-              "default": [
-                "*"
-              ]
-            }
-          }
-        },
-        "hls": {
-          "type": "object",
-          "additionalProperties": false,
-          "default": {},
-          "properties": {
-            "enabled": {
-              "type": "boolean",
-              "default": false
-            },
-            "segment_s": {
-              "type": "integer",
-              "minimum": 2,
-              "maximum": 10,
-              "default": 6
-            }
-          }
-        },
-        "relay": {
-          "type": "object",
-          "additionalProperties": false,
-          "default": {},
-          "description": "Relay the turntable to an external Icecast mount while a record plays. Off by default. The source password comes from NEEDLESTACK_RELAY_PASSWORD, never from the URL.",
-          "properties": {
-            "enabled": {
-              "type": "boolean",
-              "default": false
-            },
-            "url": {
-              "anyOf": [
-                {
-                  "const": ""
-                },
-                {
-                  "type": "string",
-                  "pattern": "^icecasts?://[^:@/\\s]+@[^/:@\\s]+(:[0-9]{1,5})?/[^\\s]+$",
-                  "description": "icecast://user@host:port/mount (no password)"
-                },
-                {
-                  "type": "string",
-                  "pattern": "^env:[A-Z][A-Z0-9_]*$"
-                }
-              ],
-              "default": ""
-            },
-            "format": {
-              "enum": [
-                "mp3",
-                "ogg"
-              ],
-              "default": "mp3",
-              "description": "mp3 passes the local stream through as is; ogg re-encodes to Vorbis."
-            },
-            "name": {
-              "type": "string",
-              "default": "Needlestack"
-            },
-            "precedence": {
-              "type": "string",
-              "pattern": "^(/[^\\s]+)?$",
-              "default": "",
-              "description": "A mount on the same server that takes precedence over this one (a live mount whose fallback is ours); shown in status."
-            },
-            "idle_s": {
-              "type": "integer",
-              "minimum": 30,
-              "default": 300,
-              "description": "Disconnect after this long without music."
-            }
-          }
-        }
-      }
+    "sessions": {
+     "type": "string",
+     "format": "uri",
+     "default": "http://sessions:8083"
     },
-    "stack": {
-      "type": "object",
-      "additionalProperties": false,
-      "default": {},
-      "description": "Where this install's images and CI live. A stack-level choice, not code.",
-      "properties": {
-        "registry": {
-          "type": "string",
-          "default": "",
-          "description": "Image prefix to pull from (any OCI registry). Empty = build images locally."
-        },
-        "tag": {
-          "type": "string",
-          "default": "latest"
-        },
-        "ci": {
-          "enum": [
-            "none",
-            "github",
-            "forgejo"
-          ],
-          "default": "none"
-        }
-      }
-    },
-    "console": {
-      "type": "object",
-      "additionalProperties": false,
-      "default": {},
-      "description": "The private admin UI (decision 45). Local only: answers only from `allow`; login with NEEDLESTACK_CONSOLE_PASSPHRASE (or the admin token).",
-      "properties": {
-        "allow": {
-          "type": "array",
-          "items": {
-            "anyOf": [
-              {
-                "enum": [
-                  "loopback",
-                  "private"
-                ]
-              },
-              {
-                "type": "string",
-                "pattern": "^[0-9a-fA-F:.]+/[0-9]{1,3}$"
-              }
-            ]
-          },
-          "default": [
-            "loopback",
-            "private"
-          ],
-          "description": "Who the console answers: CIDR ranges, `loopback`, and `private` (all private IPv4 ranges + IPv6 ULA). A guest Wi-Fi network is 'private' too: if you run one, list only the networks you trust instead."
-        },
-        "trusted_proxies": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "pattern": "^[0-9a-fA-F:.]+/[0-9]{1,3}$"
-          },
-          "default": [],
-          "description": "Proxies whose X-Forwarded-For is believed (e.g. a tailnet-only HTTPS proxy). Without one, a forwarded request is refused."
-        },
-        "session_hours": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 720,
-          "default": 12
-        },
-        "title": {
-          "type": "string",
-          "default": "Needlestack console"
-        }
-      }
+    "capture": {
+     "type": "string",
+     "format": "uri",
+     "default": "http://capture:8084",
+     "description": "The capture host's session tap (python -m needlestack.archive.capture)."
     }
+   }
   },
-  "$defs": {
-    "url_or_env": {
-      "description": "A URL, or env:NAME to read it from the environment (for URLs that embed secrets, e.g. webhook ids).",
-      "anyOf": [
+  "capture": {
+   "type": "object",
+   "additionalProperties": false,
+   "default": {},
+   "properties": {
+    "device": {
+     "type": "string",
+     "default": "default",
+     "description": "ALSA device, e.g. hw:1,0."
+    },
+    "bitrate": {
+     "type": "integer",
+     "enum": [
+      128,
+      160,
+      192,
+      256,
+      320
+     ],
+     "default": 192
+    },
+    "sample_rate": {
+     "enum": [
+      44100,
+      48000
+     ],
+     "default": 44100
+    }
+   }
+  },
+  "identifier": {
+   "type": "object",
+   "additionalProperties": false,
+   "default": {},
+   "properties": {
+    "retain_days": {
+     "type": "integer",
+     "minimum": 1,
+     "default": 180,
+     "description": "Keep rejected plays this long."
+    },
+    "pending_days": {
+     "type": "integer",
+     "minimum": 1,
+     "default": 365,
+     "description": "Keep unlabelled plays this long."
+    },
+    "recognizers": {
+     "type": "array",
+     "uniqueItems": true,
+     "default": [],
+     "items": {
+      "x-open-enum": true,
+      "enum": [
+       "shazam",
+       "acoustid"
+      ]
+     },
+     "description": "Opt-in. shazam uses an unofficial API: personal use only."
+    },
+    "outbox_max": {
+     "type": "integer",
+     "minimum": 100,
+     "default": 100000,
+     "description": "Events queued locally while web-api is unreachable."
+    }
+   }
+  },
+  "catalog": {
+   "type": "object",
+   "additionalProperties": false,
+   "default": {},
+   "properties": {
+    "commit_rule": {
+     "enum": [
+      "never",
+      "handful",
+      "whole_side"
+     ],
+     "default": "never",
+     "description": "never (default) = every record is attributed by hand; handful/whole_side auto-commit records a recognizer has named (needs identifier.recognizers), and both also auto-commit a single whose two sides were heard back to back (decision 49). With never, such a single is kept as a candidate."
+    },
+    "handful": {
+     "type": "integer",
+     "minimum": 2,
+     "maximum": 10,
+     "default": 3
+    },
+    "lookups": {
+     "type": "array",
+     "uniqueItems": true,
+     "minItems": 1,
+     "default": [
+      "musicbrainz"
+     ],
+     "items": {
+      "x-open-enum": true,
+      "enum": [
+       "musicbrainz",
+       "discogs",
+       "apple",
+       "wikipedia"
+      ]
+     },
+     "description": "Where record details (tracklist, lengths, year, genre) come from, in order of preference: for each field the first source that has it wins. MusicBrainz is the default and the fallback."
+    },
+    "artwork": {
+     "type": "array",
+     "uniqueItems": true,
+     "minItems": 1,
+     "default": [
+      "musicbrainz"
+     ],
+     "items": {
+      "x-open-enum": true,
+      "enum": [
+       "musicbrainz",
+       "discogs",
+       "apple",
+       "wikipedia"
+      ]
+     },
+     "description": "Cover art sources in order of preference (musicbrainz = Cover Art Archive; wikipedia = the article's lead image)."
+    },
+    "contact": {
+     "type": "string",
+     "default": "https://github.com/se7enmilgram/needlestack",
+     "description": "Contact in the User-Agent sent to MusicBrainz and Discogs (their rules require one). The project URL by default; set your own URL or email to be reachable."
+    },
+    "wikipedia_lang": {
+     "type": "string",
+     "pattern": "^[a-z]{2,3}$",
+     "default": "en",
+     "description": "Wikipedia language edition searched by name (links name their own)."
+    },
+    "db": {
+     "type": "string",
+     "default": "/data/catalog.sqlite3",
+     "description": "The catalog's database (records, lookup cache, outbox)."
+    },
+    "covers": {
+     "type": "string",
+     "default": "/data/covers",
+     "description": "Directory of saved covers, served as /covers/<file>."
+    },
+    "single_side_max_s": {
+     "type": "number",
+     "minimum": 60,
+     "default": 480,
+     "description": "Longest side (seconds, as measured by the identifier) that can be one side of a single."
+    },
+    "flip_window_s": {
+     "type": "number",
+     "minimum": 30,
+     "default": 600,
+     "description": "A single's second side must start within this many seconds of the first side ending."
+    }
+   }
+  },
+  "web_api": {
+   "type": "object",
+   "additionalProperties": false,
+   "default": {},
+   "properties": {
+    "db": {
+     "type": "string",
+     "default": "/data/events.sqlite3"
+    },
+    "retention_days": {
+     "type": "integer",
+     "minimum": 1,
+     "default": 14
+    },
+    "requests": {
+     "type": "boolean",
+     "default": false,
+     "description": "Party requests (off by default)."
+    },
+    "presence": {
+     "type": "boolean",
+     "default": false,
+     "description": "Listener places (off by default)."
+    },
+    "party_idle_minutes": {
+     "type": "integer",
+     "minimum": 1,
+     "default": 30,
+     "description": "Party (requests) closes this long after the music stops, unless held open by hand."
+    },
+    "live_window_s": {
+     "type": "integer",
+     "minimum": 10,
+     "default": 300,
+     "description": "How long after the last music the stream still counts as live."
+    },
+    "presence_level": {
+     "enum": [
+      "city",
+      "region",
+      "country"
+     ],
+     "default": "region",
+     "description": "Granularity of listener places when presence is on (shown publicly)."
+    }
+   }
+  },
+  "exposure": {
+   "type": "object",
+   "additionalProperties": false,
+   "default": {},
+   "properties": {
+    "kind": {
+     "enum": [
+      "none",
+      "tailscale-funnel",
+      "proxy"
+     ],
+     "default": "none"
+    },
+    "public_operations": {
+     "type": "array",
+     "uniqueItems": true,
+     "default": [
+      "getNow",
+      "getEvents",
+      "getStream",
+      "getRecent",
+      "getPlays",
+      "addRequest",
+      "voteRequest",
+      "postPresence",
+      "getCover"
+     ],
+     "items": {
+      "type": "string"
+     },
+     "description": "operationIds reachable from the internet. Must be a subset of x-access=public in openapi.json (tested). Admin operations can never be listed."
+    },
+    "cors_origins": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "default": []
+    }
+   }
+  },
+  "outputs": {
+   "type": "object",
+   "additionalProperties": false,
+   "default": {},
+   "properties": {
+    "site_publish": {
+     "type": "object",
+     "additionalProperties": false,
+     "default": {},
+     "properties": {
+      "enabled": {
+       "type": "boolean",
+       "default": false
+      },
+      "forge": {
+       "enum": [
+        "github",
+        "forgejo"
+       ],
+       "default": "github"
+      },
+      "repo": {
+       "type": "string",
+       "default": ""
+      }
+     }
+    },
+    "events": {
+     "type": "object",
+     "additionalProperties": false,
+     "default": {},
+     "properties": {
+      "enabled": {
+       "type": "boolean",
+       "default": false
+      },
+      "mqtt": {
+       "anyOf": [
         {
-          "type": "string",
-          "format": "uri",
-          "pattern": "^[a-z][a-z0-9+.-]*://"
+         "const": ""
         },
         {
-          "type": "string",
-          "pattern": "^env:[A-Z][A-Z0-9_]*$"
+         "$ref": "#/$defs/url_or_env"
         }
-      ]
+       ],
+       "default": "",
+       "description": "mqtt://user@host:1883/prefix (password from NEEDLESTACK_MQTT_PASSWORD), env:NAME, or empty = off."
+      },
+      "webhooks": {
+       "type": "array",
+       "items": {
+        "$ref": "#/$defs/url_or_env"
+       },
+       "default": []
+      },
+      "types": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       },
+       "default": [
+        "*"
+       ]
+      }
+     }
+    },
+    "hls": {
+     "type": "object",
+     "additionalProperties": false,
+     "default": {},
+     "properties": {
+      "enabled": {
+       "type": "boolean",
+       "default": false
+      },
+      "segment_s": {
+       "type": "integer",
+       "minimum": 2,
+       "maximum": 10,
+       "default": 6
+      }
+     }
+    },
+    "relay": {
+     "type": "object",
+     "additionalProperties": false,
+     "default": {},
+     "description": "Relay the turntable to an external Icecast mount while a record plays. Off by default. The source password comes from NEEDLESTACK_RELAY_PASSWORD, never from the URL.",
+     "properties": {
+      "enabled": {
+       "type": "boolean",
+       "default": false
+      },
+      "url": {
+       "anyOf": [
+        {
+         "const": ""
+        },
+        {
+         "type": "string",
+         "pattern": "^icecasts?://[^:@/\\s]+@[^/:@\\s]+(:[0-9]{1,5})?/[^\\s]+$",
+         "description": "icecast://user@host:port/mount (no password)"
+        },
+        {
+         "type": "string",
+         "pattern": "^env:[A-Z][A-Z0-9_]*$"
+        }
+       ],
+       "default": ""
+      },
+      "format": {
+       "enum": [
+        "mp3",
+        "ogg"
+       ],
+       "default": "mp3",
+       "description": "mp3 passes the local stream through as is; ogg re-encodes to Vorbis."
+      },
+      "name": {
+       "type": "string",
+       "default": "Needlestack"
+      },
+      "precedence": {
+       "type": "string",
+       "pattern": "^(/[^\\s]+)?$",
+       "default": "",
+       "description": "A mount on the same server that takes precedence over this one (a live mount whose fallback is ours); shown in status."
+      },
+      "idle_s": {
+       "type": "integer",
+       "minimum": 30,
+       "default": 300,
+       "description": "Disconnect after this long without music."
+      }
+     }
     }
+   }
+  },
+  "stack": {
+   "type": "object",
+   "additionalProperties": false,
+   "default": {},
+   "description": "Where this install's images and CI live. A stack-level choice, not code.",
+   "properties": {
+    "registry": {
+     "type": "string",
+     "default": "",
+     "description": "Image prefix to pull from (any OCI registry). Empty = build images locally."
+    },
+    "tag": {
+     "type": "string",
+     "default": "latest"
+    },
+    "ci": {
+     "enum": [
+      "none",
+      "github",
+      "forgejo"
+     ],
+     "default": "none"
+    }
+   }
+  },
+  "console": {
+   "type": "object",
+   "additionalProperties": false,
+   "default": {},
+   "description": "The private admin UI (decision 45). Local only: answers only from `allow`; login with NEEDLESTACK_CONSOLE_PASSPHRASE (or the admin token).",
+   "properties": {
+    "allow": {
+     "type": "array",
+     "items": {
+      "anyOf": [
+       {
+        "enum": [
+         "loopback",
+         "private"
+        ]
+       },
+       {
+        "type": "string",
+        "pattern": "^[0-9a-fA-F:.]+/[0-9]{1,3}$"
+       }
+      ]
+     },
+     "default": [
+      "loopback",
+      "private"
+     ],
+     "description": "Who the console answers: CIDR ranges, `loopback`, and `private` (all private IPv4 ranges + IPv6 ULA). A guest Wi-Fi network is 'private' too: if you run one, list only the networks you trust instead."
+    },
+    "trusted_proxies": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F:.]+/[0-9]{1,3}$"
+     },
+     "default": [],
+     "description": "Proxies whose X-Forwarded-For is believed (e.g. a tailnet-only HTTPS proxy). Without one, a forwarded request is refused."
+    },
+    "session_hours": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 720,
+     "default": 12
+    },
+    "title": {
+     "type": "string",
+     "default": "Needlestack console"
+    }
+   }
+  },
+  "sessions": {
+   "type": "object",
+   "additionalProperties": false,
+   "default": {},
+   "description": "Private listening sessions (decision 55): MP3 + chapters of everything played between start and stop.",
+   "properties": {
+    "dir": {
+     "type": "string",
+     "default": "/data/sessions",
+     "description": "Where sessions are kept (one folder each)."
+    },
+    "max_hours": {
+     "type": "number",
+     "minimum": 0.1,
+     "maximum": 48,
+     "default": 12,
+     "description": "A session left running stops itself after this long."
+    }
+   }
   }
+ },
+ "$defs": {
+  "url_or_env": {
+   "description": "A URL, or env:NAME to read it from the environment (for URLs that embed secrets, e.g. webhook ids).",
+   "anyOf": [
+    {
+     "type": "string",
+     "format": "uri",
+     "pattern": "^[a-z][a-z0-9+.-]*://"
+    },
+    {
+     "type": "string",
+     "pattern": "^env:[A-Z][A-Z0-9_]*$"
+    }
+   ]
+  }
+ }
 }

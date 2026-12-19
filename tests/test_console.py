@@ -1,5 +1,6 @@
 """The console (decision 45): only contract operations, local-only, logged-in, CSRF-protected."""
 import http.client
+import io
 import json
 import re
 import threading
@@ -17,7 +18,8 @@ from needlestack.console.guard import Backoff, Guard, Sessions
 EX = vc.EXAMPLES
 OPS = {o["id"]: o for o in vc.operations()}
 CLI_FOR = {"setParty": "party", "fillRequest": "fill", "dropRequest": "drop", "answerQuestion": "answer",
-           "confirmCandidate": "confirm", "rejectCandidate": "reject"}
+           "confirmCandidate": "confirm", "rejectCandidate": "reject",
+           "startSession": "session", "stopSession": "session", "deleteSession": "session"}
 
 
 # ---------- the console only speaks the contract ----------
@@ -28,12 +30,14 @@ def test_every_action_is_one_admin_operation_with_a_cli_command():
         assert OPS[op_id]["access"] == "admin", op_id
         assert CLI_FOR[op_id] in cmds, f"{op_id}: the console can't do what the CLI can't"
         path = re.sub(r"\(\?P<(\w+)>[^)]*\)", r"{\1}", pat)
-        assert OPS[op_id]["path"].replace("{id}", "{id}") in (path, path.replace("/drop", "")), (op_id, path)
+        assert OPS[op_id]["path"].replace("{id}", "{id}") in (path, path.replace("/drop", ""), path.replace("/delete", "")), (op_id, path)
 
 
 def test_views_are_reads():
     for op_id in S.VIEWS.values():
-        assert OPS[op_id]["method"] == "GET" and OPS[op_id]["access"] in ("lan", "public")
+        assert OPS[op_id]["method"] == "GET" and (OPS[op_id]["access"] in ("lan", "public") or OPS[op_id]["component"] == "sessions")
+    for op_id in S.DOWNLOADS.values():
+        assert OPS[op_id]["method"] == "GET" and OPS[op_id]["response"] is None
 
 
 def test_api_refuses_unknown_operations_and_invalid_bodies():
@@ -95,6 +99,8 @@ class FakeComponents:
         self.calls, self.fill_status = [], 200
         self.now = fixture("now", "party.json")
         self.now["requests"][1]["artist"] = "<script>alert(1)</script>"
+        self.sessions = fixture("api", "listSessions", "response.json")
+        self.sessions["sessions"][1]["chapters"][1]["title"] = "<b>Galaxy</b>"
 
     def __call__(self, base, method, path, body=None, token=None, timeout=20):
         self.calls.append((method, path, body, token))
@@ -109,6 +115,14 @@ class FakeComponents:
                     if self.fill_status == 200 else {"error": "no archived take"})
         if path == "/party":
             return 200, {"active": True, "mode": body["mode"]}
+        if path == "/sessions" and method == "GET":
+            return 200, self.sessions
+        if path == "/sessions" and method == "POST":
+            return 201, fixture("api", "startSession", "response.json")
+        if path == "/sessions/current/stop":
+            return 200, fixture("api", "stopSession", "response.json")
+        if method == "DELETE":
+            return 200, fixture("api", "deleteSession", "response.json")
         return 200, {"id": path.split("/")[2], "reason": "dropped"}
 
 
@@ -269,3 +283,54 @@ def test_which_side_questions_are_side_buttons_naming_the_record():
     assert html.count('name="record_id" value="local:12"') == 2 and 'value="B"' in html and 'placeholder="Album"' not in html
     assert _record({"answer": "record", "record_id": "local:12", "side": "b"}) == \
         {"answer": "record", "record": {"record_id": "local:12", "side": "B"}}
+
+
+# ---------- listening sessions (decision 55) ----------
+
+def test_sessions_page_shows_the_recording_and_the_finished_ones_escaped(console):
+    console.login()
+    st, _, body = console.req("GET", "/sessions")
+    assert st == 200 and "Stop session" in body and "Saturday night" in body and "/sessions.live" in body
+    assert "&lt;b&gt;Galaxy&lt;/b&gt;" in body and "<b>Galaxy</b>" not in body
+    assert 'href="/sessions/20261219-201500/audio"' in body and 'href="/sessions/20261219-201500/cue"' in body
+    get = [c for c in console.fake.calls if c[1] == "/sessions"][-1]
+    assert get[0] == "GET" and get[3] == "admin-tok"                       # an admin read: the token goes along
+    console.fake.sessions = {"recording": None, "sessions": []}
+    st, _, body = console.req("GET", "/sessions")
+    assert "Start recording" in body and "/sessions.live" not in body and "No finished sessions" in body
+
+
+def test_start_stop_and_delete_session_from_the_console(console):
+    console.login()
+    tok = console.csrf()
+    st, h, _ = console.req("POST", "/sessions", {"csrf": tok, "title": "  Friday  "})
+    assert st == 303 and "Recording" in urllib.parse.unquote(h["Location"])
+    assert console.fake.calls[-1][:3] == ("POST", "/sessions", {"title": "Friday"})
+    console.req("POST", "/sessions", {"csrf": tok, "title": ""})
+    assert console.fake.calls[-1][:3] == ("POST", "/sessions", {})
+    console.req("POST", "/sessions/current/stop", {"csrf": tok})
+    assert console.fake.calls[-1][:2] == ("POST", "/sessions/current/stop")
+    console.req("POST", "/sessions/20261219-201500/delete", {"csrf": tok})
+    assert console.fake.calls[-1][:2] == ("DELETE", "/sessions/20261219-201500")
+    n = len(console.fake.calls)
+    assert console.req("POST", "/sessions/../../x/delete", {"csrf": tok})[0] == 404 and len(console.fake.calls) == n
+
+
+def test_session_downloads_stream_through_with_the_token(console, monkeypatch):
+    seen = []
+
+    class Resp(io.BytesIO):
+        status = 200
+        headers = {"Content-Type": "audio/mpeg", "Content-Length": "6", "Content-Disposition": "attachment; filename*=UTF-8''Sat.mp3"}
+
+    def fake_open(req):
+        seen.append((req.full_url, req.get_header("Authorization")))
+        return Resp(b"ID3abc")
+    monkeypatch.setattr(Api, "_open", staticmethod(fake_open))
+    assert console.req("GET", "/sessions/20261219-201500/audio")[0] == 303      # not logged in: to the login page
+    assert not seen
+    console.login()
+    st, h, body = console.req("GET", "/sessions/20261219-201500/audio")
+    assert st == 200 and body == "ID3abc" and h["Content-Type"] == "audio/mpeg" and "Sat.mp3" in h["Content-Disposition"]
+    assert seen == [("http://sessions:8083/sessions/20261219-201500/audio", "Bearer admin-tok")]
+    assert console.req("GET", "/sessions/nope/audio")[0] == 404

@@ -27,6 +27,29 @@ class Api:
         return status, out
 
 
+    def open(self, op_id, **params):
+        """A non-JSON GET (a download): -> an open response with .status/.headers/.read(); the caller closes it."""
+        import urllib.error
+        import urllib.request
+        op = self.ops[op_id]
+        assert op["method"] == "GET" and op["response"] is None, f"{op_id} is not a download"
+        path = op["path"]
+        for k, v in params.items():
+            path = path.replace("{" + k + "}", _quote(str(v)))
+        base = self.urls[op["component"].replace("-", "_")]
+        req = urllib.request.Request(base.rstrip("/") + path,
+                                     headers={"Authorization": f"Bearer {self.token}"} if op["security"] else {})
+        try:
+            return self._open(req)
+        except urllib.error.HTTPError as e:
+            return e
+
+    @staticmethod
+    def _open(req):
+        import urllib.request
+        return urllib.request.urlopen(req, timeout=60)
+
+
 def _quote(s):
     import urllib.parse
     return urllib.parse.quote(s, safe="")

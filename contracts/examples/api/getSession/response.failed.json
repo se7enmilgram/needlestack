@@ -1,0 +1,14 @@
+{
+ "id": "20261219-201500",
+ "title": "Saturday night",
+ "status": "failed",
+ "started": "2026-12-20T03:15:00Z",
+ "stopped": "2026-12-20T04:02:10Z",
+ "audio_s": 2830.0,
+ "connected": false,
+ "dropouts": 0,
+ "stopped_by": "you",
+ "error": "RuntimeError: no audio arrived from the capture tap",
+ "bytes": null,
+ "chapters": []
+}

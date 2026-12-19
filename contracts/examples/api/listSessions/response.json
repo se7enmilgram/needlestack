@@ -1,0 +1,68 @@
+{
+ "recording": {
+  "id": "20261220-190000",
+  "title": "Listening session 2026-12-20 19:00",
+  "status": "recording",
+  "started": "2026-12-21T02:00:00Z",
+  "stopped": null,
+  "audio_s": 61.5,
+  "connected": true,
+  "dropouts": 0,
+  "stopped_by": null,
+  "error": null,
+  "bytes": null,
+  "chapters": []
+ },
+ "sessions": [
+  {
+   "id": "20261220-190000",
+   "title": "Listening session 2026-12-20 19:00",
+   "status": "recording",
+   "started": "2026-12-21T02:00:00Z",
+   "stopped": null,
+   "audio_s": 61.5,
+   "connected": true,
+   "dropouts": 0,
+   "stopped_by": null,
+   "error": null,
+   "bytes": null,
+   "chapters": []
+  },
+  {
+   "id": "20261219-201500",
+   "title": "Saturday night",
+   "status": "done",
+   "started": "2026-12-20T03:15:00Z",
+   "stopped": "2026-12-20T04:02:10Z",
+   "audio_s": 2830.0,
+   "connected": false,
+   "dropouts": 0,
+   "stopped_by": "you",
+   "error": null,
+   "bytes": 113200000,
+   "chapters": [
+    {
+     "start_s": 0.0,
+     "end_s": 14.2,
+     "title": "Before the first track",
+     "artist": null,
+     "how": "start"
+    },
+    {
+     "start_s": 14.2,
+     "end_s": 262.5,
+     "title": "Galaxy",
+     "artist": "War",
+     "how": "gap"
+    },
+    {
+     "start_s": 262.5,
+     "end_s": 2830.0,
+     "title": "Track 3",
+     "artist": null,
+     "how": "estimated"
+    }
+   ]
+  }
+ ]
+}

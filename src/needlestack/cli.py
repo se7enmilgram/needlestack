@@ -7,6 +7,7 @@
     needlestack candidates | confirm ID | reject ID
     needlestack questions | answer Q LINK|ID|"ARTIST" "TITLE"|guest|skip [--side B]
     needlestack now
+    needlestack session start [TITLE] | stop | status | list | show ID | download ID [--cue] [-o FILE] | delete ID
 
 Config: --config or NEEDLESTACK_CONFIG (for [urls]); admin token: NEEDLESTACK_ADMIN_TOKEN.
 Exit codes: 0 done, 1 refused / not found, 2 usage or not built yet, 3 service unreachable."""
@@ -103,6 +104,11 @@ def parser():
     p.add_argument("what", nargs="+")
     p.add_argument("--side", help="which side it was (default A)")
     sub.add_parser("now", help="what's playing")
+    p = sub.add_parser("session", help="private listening sessions: an MP3 with track chapters, start to stop")
+    p.add_argument("action", choices=["start", "stop", "status", "list", "show", "download", "delete"])
+    p.add_argument("arg", nargs="?", help="start: a title; show / download / delete: a session id")
+    p.add_argument("--cue", action="store_true", help="download: the cue sheet instead of the MP3")
+    p.add_argument("-o", "--out", help="download: where to write it (default: the session's title in this directory)")
     for name in LATER:
         sub.add_parser(name, help=f"(not built yet: {LATER[name]})").add_argument("args", nargs="*")
     return ap
@@ -127,6 +133,16 @@ def main(argv=None, out=None):
         return 2
     cfg = vc.load_config(a.config)
     cat = a.catalog or cfg["urls"]["catalog"]
+    if a.cmd == "session":
+        try:
+            return session(a, cfg["urls"]["sessions"], os.environ.get("NEEDLESTACK_ADMIN_TOKEN") or None, out,
+                           (lambda body: out.write(json.dumps(body, indent=1, ensure_ascii=False) + "\n")) if a.json else None)
+        except Unreachable as e:
+            out.write(f"error: can't reach {e}\n")
+            return 3
+        except ValueError as e:
+            out.write(f"error: {e}\n")
+            return 2
     web = a.web_api or cfg["urls"]["web_api"]
     tok = os.environ.get("NEEDLESTACK_ADMIN_TOKEN") or None
     show = (lambda body: out.write(json.dumps(body, indent=1, ensure_ascii=False) + "\n")) if a.json else None
@@ -138,6 +154,101 @@ def main(argv=None, out=None):
     except ValueError as e:
         out.write(f"error: {e}\n")
         return 2
+
+
+def _hms(s):
+    s = int(s or 0)
+    return f"{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
+
+
+def fmt_session(x, chapters=False):
+    line = f"{x['id']}  {x['status']:<9}  {_hms(x['audio_s']):>8}  {x['title']}"
+    if x["status"] == "recording":
+        line += "  (tap connected)" if x["connected"] else "  (waiting for the capture tap)"
+    if x.get("dropouts"):
+        line += f"  {x['dropouts']} dropout(s)"
+    if x.get("error"):
+        line += f"\n  error: {x['error']}"
+    if chapters:
+        for c in x.get("chapters") or []:
+            name = f"{c['artist']} – {c['title']}" if c.get("artist") else c["title"]
+            line += f"\n  {_hms(c['start_s']):>8}  {name}" + ("  ~" if c.get("how") == "estimated" else "")
+    return line
+
+
+def download(base, path, token, dest, out):
+    """Stream an admin download to a file (the CLI's only non-JSON call)."""
+    import re
+    import shutil
+    import urllib.parse
+    req = urllib.request.Request(base.rstrip("/") + path, headers={"Authorization": f"Bearer {token}"} if token else {})
+    try:
+        r = urllib.request.urlopen(req, timeout=60)
+    except urllib.error.HTTPError as e:
+        try:
+            return fail(out, e.code, json.loads(e.read()))
+        except ValueError:
+            return fail(out, e.code, {"error": f"HTTP {e.code}"})
+    except (urllib.error.URLError, OSError) as e:
+        raise Unreachable(f"{base}: {getattr(e, 'reason', e)}") from None
+    with r:
+        if not dest:
+            m = re.search(r"filename\*=UTF-8''([^;]+)", r.headers.get("Content-Disposition") or "")
+            dest = urllib.parse.unquote(m.group(1)) if m else path.rsplit("/", 2)[-2]
+            dest = dest.replace("/", "_")
+        with open(dest + ".part", "wb") as f:
+            shutil.copyfileobj(r, f, 1 << 20)
+    os.replace(dest + ".part", dest)
+    out.write(f"wrote {dest} ({os.path.getsize(dest) / 1e6:.1f} MB)\n")
+    return 0
+
+
+def session(a, base, tok, out, show):
+    act = a.action
+    if act in ("show", "download", "delete") and not a.arg:
+        raise ValueError(f"needlestack session {act} needs a session id (see: needlestack session list)")
+    if act == "start":
+        code, b = call(base, "POST", "/sessions", {"title": a.arg} if a.arg else {}, tok)
+        if code != 201:
+            return fail(out, code, b)
+        out.write(json.dumps(b) + "\n" if show else f"recording {b['id']}: {b['title']}\n  stop with: needlestack session stop\n")
+        return 0
+    if act == "stop":
+        code, b = call(base, "POST", "/sessions/current/stop", None, tok)
+        if code != 200:
+            return fail(out, code, b)
+        out.write(json.dumps(b) + "\n" if show else
+                  f"stopped {b['id']} after {_hms(b['audio_s'])}; building chapters (needlestack session show {b['id']})\n")
+        return 0
+    if act in ("status", "list"):
+        code, b = call(base, "GET", "/sessions", None, tok)
+        if code != 200:
+            return fail(out, code, b)
+        if show:
+            show(b if act == "list" else b["recording"])
+            return 0
+        if act == "status":
+            out.write((fmt_session(b["recording"]) if b["recording"] else "no session recording") + "\n")
+            return 0
+        for x in b["sessions"]:
+            out.write(fmt_session(x) + "\n")
+        out.write(f"{len(b['sessions'])} session(s)\n")
+        return 0
+    if act == "show":
+        code, b = call(base, "GET", f"/sessions/{a.arg}", None, tok)
+        if code != 200:
+            return fail(out, code, b)
+        out.write((json.dumps(b, indent=1, ensure_ascii=False) if show else fmt_session(b, chapters=True)) + "\n")
+        return 0
+    if act == "download":
+        return download(base, f"/sessions/{a.arg}/{'cue' if a.cue else 'audio'}", tok, a.out, out)
+    if act == "delete":
+        code, b = call(base, "DELETE", f"/sessions/{a.arg}", None, tok)
+        if code != 200:
+            return fail(out, code, b)
+        out.write(f"deleted {b['id']}: {b['title']}\n")
+        return 0
+    raise ValueError(f"unknown session action {act}")
 
 
 def add_body(what):

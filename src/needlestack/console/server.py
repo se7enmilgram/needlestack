@@ -41,10 +41,18 @@ ACTIONS = {
                                          lambda f: _record(f) if f.get("answer") == "record" else {"answer": f.get("answer", "")}, "/questions"),
     r"/candidates/(?P<id>[^/]+)/confirm": ("confirmCandidate", lambda m, f: {"id": m["id"]}, lambda f: None, "/candidates"),
     r"/candidates/(?P<id>[^/]+)/reject": ("rejectCandidate", lambda m, f: {"id": m["id"]}, lambda f: None, "/candidates"),
+    r"/sessions": ("startSession", lambda m, f: {}, lambda f: {"title": f["title"].strip()} if f.get("title", "").strip() else {}, "/sessions"),
+    r"/sessions/current/stop": ("stopSession", lambda m, f: {}, lambda f: None, "/sessions"),
+    r"/sessions/(?P<id>[0-9]{8}-[0-9]{6})/delete": ("deleteSession", lambda m, f: {"id": m["id"]}, lambda f: None, "/sessions"),
 }
-VIEWS = {"/requests": "getNow", "/requests.live": "getNow", "/questions": "listQuestions", "/candidates": "listCandidates"}
+VIEWS = {"/requests": "getNow", "/requests.live": "getNow", "/questions": "listQuestions", "/candidates": "listCandidates",
+         "/sessions": "listSessions", "/sessions.live": "listSessions"}
+DOWNLOADS = {r"/sessions/(?P<id>[0-9]{8}-[0-9]{6})/audio": "getSessionAudio", r"/sessions/(?P<id>[0-9]{8}-[0-9]{6})/cue": "getSessionCue"}
 DONE = {"setParty": "Requests are now {mode}.", "fillRequest": "Request filled.", "dropRequest": "Request declined.",
-        "answerQuestion": "Answered.", "confirmCandidate": "Added to the catalog.", "rejectCandidate": "Marked not yours."}
+        "answerQuestion": "Answered.", "confirmCandidate": "Added to the catalog.", "rejectCandidate": "Marked not yours.",
+        "startSession": "Recording. Stop it here (or: needlestack session stop) when you're done.",
+        "stopSession": "Stopped. Chapters are being built; the download appears below in a moment.",
+        "deleteSession": "Session deleted."}
 
 
 class Console:
@@ -131,6 +139,10 @@ def make_handler(con):
                 return self._go("/login")
             if path == "/":
                 return self._go("/requests")
+            for pat, op_id in DOWNLOADS.items():
+                m = re.fullmatch(pat, path)
+                if m:
+                    return self._download(op_id, m["id"])
             if path not in VIEWS:
                 return self._send(404, pages.page(con.title, "<p>Not here.</p>"))
             msg, err = self._msg()
@@ -148,7 +160,34 @@ def make_handler(con):
                 return self._send(200, pages.page(con.title, inner, msg=msg, err=err, refresh="/requests.live"))
             if path == "/questions":
                 return self._send(200, pages.page(con.title, pages.questions(out["questions"], s["csrf"]), msg=msg, err=err))
+            if path == "/sessions.live":
+                return self._send(200, pages.sessions_live(out, s["csrf"], con.tz))
+            if path == "/sessions":
+                return self._send(200, pages.page(con.title, pages.sessions(out, s["csrf"], con.tz), msg=msg, err=err,
+                                                  refresh="/sessions.live" if out.get("recording") else None))
             return self._send(200, pages.page(con.title, pages.candidates(out["candidates"], s["csrf"]), msg=msg, err=err))
+
+        def _download(self, op_id, sid):
+            """Stream a session file through from the sessions component (never buffered: an MP3 can be ~1 GB)."""
+            import shutil
+            try:
+                r = con.api.open(op_id, id=sid)
+            except Exception as ex:
+                return self._send(502, pages.page(con.title, f'<p class="msg err">{pages.e(ex)}</p>'))
+            with r:
+                if r.status != 200:
+                    return self._send(r.status, pages.page(con.title, f'<p class="msg err">{r.status}: {pages.e(r.read(500))}</p>'))
+                self.send_response(200)
+                for k in ("Content-Type", "Content-Length", "Content-Disposition"):
+                    if r.headers.get(k):
+                        self.send_header(k, r.headers[k])
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
+                try:
+                    shutil.copyfileobj(r, self.wfile, 1 << 20)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
 
         # ---------- POST ----------
         def do_POST(self):

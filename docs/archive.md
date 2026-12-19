@@ -112,3 +112,33 @@ Navidrome) expect:
   with a player that writes its own files there.
 - Best takes whose record isn't in the catalog yet are skipped until it is. So are unlettered sides (`?1`).
 - Run it after the keeper. Point the player at `<library>` read-only.
+
+## Listening sessions (decision 55)
+
+Separate from takes: a session is everything you play between **start** and **stop**, as one MP3 (320k CBR) with a
+chapter per track (ID3 `CHAP`, shown by VLC, podcast apps and most players) and a `.cue` sheet with the same marks.
+It is private. Every operation needs the admin token. Nothing about a session goes on the event feed, `/now`, the page or the RSS.
+The audio comes from the capture host's session tap, not from Icecast, so a session never counts as a listener.
+
+| Piece | Runs on | Does |
+|---|---|---|
+| `needlestack.archive.capture` | the capture host | `GET /capture.pcm` (admin): raw PCM from the shared input (`dsnoop`) while one client is connected. Stores nothing. |
+| `needlestack.archive.sessions` | any host with ffmpeg (numpy) | The sessions API. It encodes the tap's PCM to `[sessions] dir/<id>/` while recording, then builds chapters from the feed and writes `session.mp3` + `session.cue`. |
+
+    needlestack session start "Saturday night"      # or the console's Sessions page
+    needlestack session stop
+    needlestack session list | show ID | download ID [--cue] [-o FILE] | delete ID
+
+- **Chapters:** each track event between start and stop (`track.started`, named by `track.identified`) is moved
+  back by the identifier's lag (15 s), then to the music onset after the deepest gap within 25 s. A segue has no
+  gap, so it keeps the estimate and the console marks it `~`. Unnamed tracks are numbered. If the first track starts
+  more than 30 s in, the time before it gets its own chapter.
+- **Robust:** a dropped tap is retried every 2 s (`dropouts` counts them), and audio while it was down is simply
+  absent. A restart of the sessions service resumes the session in a new part, and the parts are joined without
+  re-encoding. A session left running stops itself after `max_hours` (12).
+- **Separate:** takes, the keeper and the library export never read `sessions/`, and a session doesn't change
+  what they record.
+
+Run the tap with `python -m needlestack.archive.capture --device turntable` (port 8084) and the service with
+`python -m needlestack.archive.sessions --config needlestack.toml` (port 8083). Set `[urls] capture` and
+`[urls] sessions`, and give both `NEEDLESTACK_ADMIN_TOKEN`.

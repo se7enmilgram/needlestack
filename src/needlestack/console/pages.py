@@ -24,7 +24,7 @@ def e(s):
 def page(title, body, nav=True, msg=None, err=False, refresh=None):
     js = f"""<script>setInterval(async()=>{{try{{const r=await fetch('{refresh}',{{credentials:'same-origin'}});
 if(r.ok){{document.getElementById('live').innerHTML=await r.text()}}}}catch(_){{}}}},4000)</script>""" if refresh else ""
-    links = ('<nav><a href="/requests">Requests</a><a href="/questions">Questions</a><a href="/candidates">Candidates</a></nav>'
+    links = ('<nav><a href="/requests">Requests</a><a href="/questions">Questions</a><a href="/candidates">Candidates</a><a href="/sessions">Sessions</a></nav>'
              '<form method="post" action="/logout"><button>Log out</button></form>') if nav else ""
     note = f'<p class="msg{" err" if err else ""}">{e(msg)}</p>' if msg else ""
     return (f'<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
@@ -102,3 +102,54 @@ def candidates(cs, csrf):
         + f'{e("; ".join(c.get("evidence", [])))}</div>'
         f'<div class="row">' + _btn(_act("candidates", c["id"], "confirm"), "Mine – add it", csrf, "go")
         + _btn(_act("candidates", c["id"], "reject"), "Not mine", csrf) + "</div></div>" for c in cs)
+
+
+def _hms(sec):
+    sec = int(sec or 0)
+    return f"{sec // 3600}:{sec // 60 % 60:02d}:{sec % 60:02d}" if sec >= 3600 else f"{sec // 60}:{sec % 60:02d}"
+
+
+def _when(iso, tz):
+    if not iso:
+        return ""
+    return datetime.fromisoformat(iso.replace("Z", "+00:00")).astimezone(ZoneInfo(tz)).strftime("%a %d %b %H:%M")
+
+
+def sessions_live(page, csrf, tz="UTC"):
+    """The recording card (refreshed every few seconds while a session runs) or the start form."""
+    r = page.get("recording")
+    if r:
+        tap = "recording" if r["connected"] else "waiting for the capture tap…"
+        return (f'<div class="card"><b>● {e(r["title"])}</b> <span class="muted">{e(tap)} · {_hms(r["audio_s"])}'
+                + (f' · {r["dropouts"]} dropout(s)' if r.get("dropouts") else "") + f' · since {e(_when(r["started"], tz))}</span>'
+                f'<div class="row">' + _btn("/sessions/current/stop", "Stop session", csrf, "go") + "</div></div>")
+    return (f'<form method="post" action="/sessions" class="card"><input type="hidden" name="csrf" value="{e(csrf)}">'
+            '<b>Start a listening session</b><p class="muted">Records everything you play to an MP3 with a chapter per track, '
+            'until you stop it. Private: listeners and visitors never see it.</p><div class="row">'
+            '<input name="title" placeholder="Title (optional)" maxlength="200"><button class="go">Start recording</button></div></form>')
+
+
+def sessions(page, csrf, tz="UTC"):
+    out = [f'<div id="live">{sessions_live(page, csrf, tz)}</div>']
+    done = [x for x in page.get("sessions") or [] if x["status"] != "recording"]
+    if not done:
+        out.append('<p class="muted">No finished sessions yet.</p>')
+    for x in done:
+        sid = x["id"]
+        head = (f'<div class="card"><b>{e(x["title"])}</b> <span class="muted">{e(_when(x["started"], tz))} · {_hms(x["audio_s"])}'
+                + (f' · {x["bytes"] / 1e6:.0f} MB' if x.get("bytes") else "") + "</span>")
+        if x["status"] == "finishing":
+            out.append(head + '<p class="muted">Building chapters… reload in a moment.</p></div>')
+            continue
+        if x["status"] == "failed":
+            out.append(head + f'<p class="msg err">{e(x.get("error") or "failed")}</p><div class="row">'
+                       + _btn(_act("sessions", sid, "delete"), "Delete", csrf) + "</div></div>")
+            continue
+        chs = "".join(f'<li><span class="muted">{_hms(c["start_s"])}</span> '
+                      + (f'{e(c["artist"])} – ' if c.get("artist") else "") + f'{e(c["title"])}'
+                      + (' <span class="muted">~</span>' if c.get("how") == "estimated" else "") + "</li>" for c in x["chapters"])
+        out.append(head + f'<details><summary>{len(x["chapters"])} chapter(s)</summary><ol>{chs}</ol></details>'
+                   f'<div class="row"><a href="{e(_act("sessions", sid, "audio"))}">Download MP3</a>'
+                   f'<a href="{e(_act("sessions", sid, "cue"))}">Cue sheet</a>'
+                   + _btn(_act("sessions", sid, "delete"), "Delete", csrf) + "</div></div>")
+    return "".join(out)

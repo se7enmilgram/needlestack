@@ -84,6 +84,27 @@ With `Accept: text/event-stream` the same events stream as SSE (`id:` = seq, `La
 by age (`web_api.retention_days`, default 14); seq is never reused. Implementations: `needlestack.webapi.eventlog.EventLog`
 (SQLite) and `tests/fakes/feed.py`, both run through `tests/contract/test_feed_contract.py`.
 
+## sessions
+
+Private listening sessions (decision 55): every operation is admin, nothing here is on the event feed, `/now` or the
+page, and the audio comes from the capture tap, so a session is never a listener.
+
+| operationId | call | access | purpose |
+|---|---|---|---|
+| `listSessions` | `GET /sessions` | admin | The session recording now (if any) and the finished ones, newest first |
+| `startSession` | `POST /sessions` | admin | Start recording `{title?}`; 409 if one is already recording, 503 if the event feed can't be read |
+| `stopSession` | `POST /sessions/current/stop` | admin | Stop it; status `finishing` while chapters and files are built, then `done` (or `failed` with `error`) |
+| `getSession` | `GET /sessions/{id}` | admin | One session with its chapters |
+| `getSessionAudio` | `GET /sessions/{id}/audio` | admin | The MP3 (320k CBR, ID3 chapters) as a download |
+| `getSessionCue` | `GET /sessions/{id}/cue` | admin | The cue sheet (same marks as the chapters) |
+| `deleteSession` | `DELETE /sessions/{id}` | admin | Delete a finished session and its files |
+
+## capture
+
+| operationId | call | access | purpose |
+|---|---|---|---|
+| `getCaptureAudio` | `GET /capture.pcm` | admin | Raw PCM from the shared input for as long as the client stays connected (one at a time); the sessions service is its client |
+
 ## cli
 
 `needlestack now | announce | label | plays | restore | questions | answer | add | import | show | edit | remove | candidates | confirm | reject | undo | party | drop | calibrate`
@@ -96,6 +117,8 @@ by age (`web_api.retention_days`, default 14); seq is never reused. Implementati
   - `candidates`, `confirm ID`, `reject ID`, `now`;
   - `questions`, `answer Q <link | id | ARTIST TITLE | guest | skip> [--side B]`. A link is added first, or
     reused if you already own it.
+  - `session start [TITLE] | stop | status | list | show ID | download ID [--cue] [-o FILE] | delete ID`:
+    private listening sessions.
 - **Not built yet:** the rest exit 2 and say so.
 - `--json` prints the raw response.
 - **Exit codes:** 0 done, 1 refused or not found, 2 usage error or not built yet, 3 service unreachable.
