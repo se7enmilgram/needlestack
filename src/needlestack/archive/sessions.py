@@ -193,7 +193,10 @@ def chapters(events, segments, loud, audio_s):
                 merged[-1] = {**c, "start_s": merged[-1]["start_s"]}
             continue
         merged.append(c)
-    if not merged or merged[0]["start_s"] > LEAD_S:
+    if not merged:
+        return [{"start_s": 0.0, "end_s": round(audio_s, 2), "title": "Session", "artist": None, "how": "start",
+                 "play_id": None, "index": None}]
+    if merged[0]["start_s"] > LEAD_S:
         merged.insert(0, {"start_s": 0.0, "how": "start", "play_id": None, "index": None, "title": "Before the first track"})
     merged[0]["start_s"] = 0.0
     for i, c in enumerate(merged):

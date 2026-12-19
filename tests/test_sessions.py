@@ -83,7 +83,7 @@ def test_a_long_quiet_start_gets_its_own_chapter_and_no_events_still_make_one():
     chs = S.chapters(events, [{"wall": W, "at_s": 0.0}], loud, 300.0)
     assert chs[0]["title"] == "Before the first track" and abs(chs[1]["start_s"] - 95) < 0.2
     only = S.chapters([], [{"wall": W, "at_s": 0.0}], loud, 300.0)
-    assert len(only) == 1 and only[0]["start_s"] == 0.0 and only[0]["end_s"] == 300.0
+    assert len(only) == 1 and only[0]["start_s"] == 0.0 and only[0]["end_s"] == 300.0 and only[0]["title"] == "Session"
 
 
 def test_events_while_the_tap_was_down_are_dropped_and_times_follow_the_segments():
