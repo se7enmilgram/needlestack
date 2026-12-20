@@ -64,6 +64,7 @@ class Console:
         self.sessions = Sessions(c["session_hours"])
         self.backoff = Backoff()
         self._sides = {}                                    # record id -> (fetched at, side_times or None)
+        self._catalog = (None, None)                        # (fetched at, albums or None): for where requests are shelved
 
     def sides_for(self, now, clock=None):
         """Side times of each requested record, from the catalog (getRecord), cached: lengths rarely change and the
@@ -85,6 +86,34 @@ class Console:
                 self._sides[rid] = hit
             if hit[1]:
                 out[r["id"]] = hit[1]
+        return out
+
+
+    def where_for(self, now, clock=None):
+        """Where each requested record is shelved ("Shelf · between X and Y"), from the catalog (getCatalog: one call
+        for every record and its neighbours), cached 10 min (1 min after a failure). Unshelved records stay blank."""
+        import time
+        t = (clock or time.time)()
+        reqs = now.get("requests") or []
+        if not reqs:
+            return {}
+        at, albums = self._catalog
+        if at is None or t - at > (600 if albums is not None else 60):
+            try:
+                code, cat = self.api("getCatalog")
+                albums = cat["albums"] if code == 200 else None
+            except Exception:
+                albums = None
+            self._catalog = (t, albums)
+        if not albums:
+            return {}
+        by_id = {a["id"]: a for a in albums}
+        out = {}
+        for r in reqs:
+            rid = r.get("record_id") or r["id"]
+            w = pages.where(by_id.get(rid), albums)
+            if w:
+                out[r["id"]] = w
         return out
 
 
@@ -177,9 +206,9 @@ def make_handler(con):
                 body = f'<p class="msg err">{pages.e(VIEWS[path])}: {code} {pages.e((out or {}).get("error"))}</p>'
                 return self._send(200, pages.page(con.title, body))
             if path == "/requests.live":
-                return self._send(200, pages.requests_live(out, s["csrf"], con.tz, con.sides_for(out)))
+                return self._send(200, pages.requests_live(out, s["csrf"], con.tz, con.sides_for(out), con.where_for(out)))
             if path == "/requests":
-                inner = f'<div id="live">{pages.requests_live(out, s["csrf"], con.tz, con.sides_for(out))}</div>'
+                inner = f'<div id="live">{pages.requests_live(out, s["csrf"], con.tz, con.sides_for(out), con.where_for(out))}</div>'
                 return self._send(200, pages.page(con.title, inner, msg=msg, err=err, refresh="/requests.live"))
             if path == "/questions":
                 return self._send(200, pages.page(con.title, pages.questions(out["questions"], s["csrf"]), msg=msg, err=err))

@@ -393,3 +393,36 @@ def test_requests_show_each_sides_time_and_the_catalog_is_asked_once(console):
     assert asked == ["/records/rg%3A0d78f9b4-0000-4000-8000-000000000001"]    # the one request naming a record
     console.req("GET", "/requests.live")
     assert len(asked) == n                                                    # cached between refreshes
+
+
+def test_where_a_record_is_shelved_reads_like_the_public_page():
+    from needlestack.console import pages
+    albums = [{"id": "a", "title": "Left", "shelf": "Post-punk", "shelf_pos": 1},
+              {"id": "b", "title": "Mid <b>", "shelf": "Post-punk", "shelf_pos": 2},
+              {"id": "c", "title": "Right", "shelf": "Post-punk", "shelf_pos": 3},
+              {"id": "d", "title": "Alone", "shelf": "45s crate", "shelf_pos": 1},
+              {"id": "e", "title": "Loose", "shelf": None, "shelf_pos": None}]
+    by = {a["id"]: a for a in albums}
+    assert pages.where(by["b"], albums) == "Post-punk · between <i>Left</i> and <i>Right</i>"
+    assert pages.where(by["a"], albums) == "Post-punk · before <i>Mid &lt;b&gt;</i> (start of shelf)"
+    assert pages.where(by["c"], albums) == "Post-punk · after <i>Mid &lt;b&gt;</i> (end of shelf)"
+    assert pages.where(by["d"], albums) == "45s crate"
+    assert pages.where(by["e"], albums) is None and pages.where(None, albums) is None
+
+
+def test_requests_say_where_each_record_is_shelved_and_the_catalog_is_read_once(console):
+    cat = fixture("api", "getCatalog", "response.json")
+    asked = []
+    orig = console.fake.__call__
+
+    def call(base, method, path, body=None, token=None, timeout=20):
+        if path == "/catalog.json":
+            asked.append(path)
+            return 200, cat
+        return orig(base, method, path, body, token, timeout)
+    console.con.api._call = call
+    console.login()
+    _, _, body = console.req("GET", "/requests")
+    assert "📍 Post-punk" in body                                   # the fixture's one shelved, requested record
+    console.req("GET", "/requests.live")
+    assert asked == ["/catalog.json"]                                 # cached between refreshes

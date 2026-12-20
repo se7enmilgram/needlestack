@@ -85,7 +85,23 @@ def sides_line(st):
     return '<div class="muted">' + " · ".join(parts) + "</div>"
 
 
-def requests_live(now, csrf, tz="UTC", sides=None):
+def where(rec, albums):
+    """Where a record lives, as the public catalog page says it: "Shelf · between X and Y" (neighbours are the quickest
+    way to find a spine). None if it isn't shelved."""
+    if not rec or not rec.get("shelf"):
+        return None
+    row = sorted((a for a in albums if a.get("shelf") == rec["shelf"]),
+                 key=lambda a: (a.get("shelf_pos") is None, a.get("shelf_pos") or 0))
+    i = next((k for k, a in enumerate(row) if a["id"] == rec["id"]), None)
+    left = row[i - 1] if i else None
+    right = row[i + 1] if i is not None and i + 1 < len(row) else None
+    name = lambda a: f"<i>{e(a['title'])}</i>"
+    near = (f"between {name(left)} and {name(right)}" if left and right else f"after {name(left)} (end of shelf)" if left
+            else f"before {name(right)} (start of shelf)" if right else "")
+    return e(rec["shelf"]) + (" · " + near if near else "")
+
+
+def requests_live(now, csrf, tz="UTC", sides=None, where=None):
     mode = now.get("requests_mode", "auto")
     head = (f'<div class="card"><b>Party</b> {"on" if now.get("party") else "off"} · requests <b>{e(mode)}</b>'
             + (f' · ends {datetime.fromtimestamp(now["party_ends"], ZoneInfo(tz)):%H:%M}' if now.get("party_ends") else "")
@@ -99,7 +115,9 @@ def requests_live(now, csrf, tz="UTC", sides=None):
         age = max(0, int(time.time() - r.get("at", time.time())) // 60)
         rid = r["id"]
         rows.append(f'<div class="card"><b>{e(r["artist"])} – {e(r["title"])}</b> '
-                    f'<span class="muted">{r["votes"]} vote(s) · {age} min ago</span>{sides_line((sides or {}).get(rid))}<div class="row">'
+                    f'<span class="muted">{r["votes"]} vote(s) · {age} min ago</span>{sides_line((sides or {}).get(rid))}'
+                    + (f'<div class="muted">📍 {(where or {})[rid]}</div>' if (where or {}).get(rid) else "")
+                    + '<div class="row">'
                     + _btn(_act("requests", rid, "fill"), "I'll put it on", csrf, "go", how="turntable")
                     + _btn(_act("requests", rid, "fill"), "Play from archive", csrf, how="archive")
                     + _btn(_act("requests", rid, "drop"), "Decline", csrf) + "</div></div>")
