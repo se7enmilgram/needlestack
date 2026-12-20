@@ -192,7 +192,7 @@ class Exporter:
         except (OSError, ValueError):
             return {"files": {}, "covers": {}}
 
-    def run(self, manifests, catalog, catalog_src=None):
+    def run(self, manifests, catalog, catalog_src=None, on_change=None):
         st = self._state()
         files, covers = st.get("files", {}), st.get("covers", {})
         splits, cache = self._splits(manifests, catalog, st.get("splits", {}))
@@ -247,6 +247,13 @@ class Exporter:
                  f"{report['removed']} removed, {report['covers']} cover(s); {report['split']} side(s) split into songs "
                  f"({report['estimated']} cut(s) estimated), {report['whole']} multi-song side(s) kept whole; {report['skipped']} best "
                  "take(s) not in the catalog yet")
+        if on_change and (report["written"] or report["removed"] or report["covers"]):
+            try:                                     # e.g. ask the music server to rescan (it may not see NFS writes)
+                r = subprocess.run(on_change, shell=True, capture_output=True, text=True, timeout=120)
+                if r.returncode:
+                    self.log(f"archive export: --on-change exited {r.returncode}: {(r.stderr or r.stdout).strip()[-200:]}")
+            except (OSError, subprocess.TimeoutExpired) as e:
+                self.log(f"archive export: --on-change failed: {e}")
         return report
 
 
@@ -265,12 +272,14 @@ def main(argv=None):
     ap.add_argument("--root", required=True, help="archive root (holds masters/)")
     ap.add_argument("--catalog", required=True, help="catalog.json, path or URL (tags; covers relative to it)")
     ap.add_argument("--out", required=True, help="the music library folder to write")
+    ap.add_argument("--on-change", metavar="CMD", help="shell command run after a run that wrote, removed or re-covered "
+                    "files (e.g. tell the music server to rescan: file watchers often miss NFS writes)")
     a = ap.parse_args(argv)
     takes = []
     for flac, m in best_takes(a.root):
         vc.validate("archive", m)
         takes.append((flac, m))
-    Exporter(a.out).run(takes, json.loads(fetch(a.catalog)), catalog_src=a.catalog)
+    Exporter(a.out).run(takes, json.loads(fetch(a.catalog)), catalog_src=a.catalog, on_change=a.on_change)
 
 
 if __name__ == "__main__":

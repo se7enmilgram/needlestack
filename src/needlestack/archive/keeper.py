@@ -199,6 +199,38 @@ def side_lengths(catalog):
     return {k: v for k, v in out.items() if k not in bad}
 
 
+def signature(root, index=None):
+    """What a keeper run depends on that changes when a take arrives or the identifier learns something: incoming/
+    (names + sizes) and the index file (size + mtime). Cheap: one directory listing, no audio read."""
+    inc = Path(root) / "incoming"
+    entries = sorted([e.name, e.stat().st_size] for e in inc.iterdir() if not e.name.startswith(".")) if inc.is_dir() else []
+    idx = None
+    if index and not str(index).startswith(("http://", "https://")) and Path(index).exists():
+        st = Path(index).stat()
+        idx = [st.st_size, round(st.st_mtime, 3)]
+    return {"incoming": entries, "index": idx}
+
+
+def gate(root, index, state, every=3600, now=None):
+    """Should a keeper run happen now? Yes when signature() changed since the last yes, or `every` seconds passed
+    (pruning, catalog changes). Records the yes. -> (bool, why). The unit runs this as ExecCondition, often."""
+    now = time.time() if now is None else now
+    state = Path(state)
+    sig = signature(root, index)
+    try:
+        last = json.loads(state.read_text())
+    except (OSError, ValueError):
+        last = {}
+    if last.get("sig") == sig and now - last.get("at", 0) < every:
+        return False, "nothing new"
+    why = "first run" if not last else "changed" if last.get("sig") != sig else f"{every / 60:.0f} min since the last run"
+    state.parent.mkdir(parents=True, exist_ok=True)
+    tmp = state.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"sig": sig, "at": now}))
+    os.replace(tmp, state)
+    return True, why
+
+
 def _load(src):
     if src.startswith(("http://", "https://")):
         import urllib.request
@@ -215,7 +247,15 @@ def main(argv=None):
     ap.add_argument("--index", help="take index JSON (archive_index contract), path or URL")
     ap.add_argument("--catalog", help="catalog.json, path or URL: expected side lengths")
     ap.add_argument("--grace-days", type=float, default=30)
+    ap.add_argument("--gate", metavar="STATE", help="don't run: exit 0 if a run is due (incoming/ or the index changed, "
+                    "or --every passed), else 1 - for a frequent timer's ExecCondition")
+    ap.add_argument("--every", type=float, default=3600, help="with --gate: run at least this often (seconds)")
     a = ap.parse_args(argv)
+    if a.gate:
+        go, why = gate(a.root, a.index, a.gate, every=a.every)
+        if go:
+            print(f"archive keeper: running ({why})")
+        raise SystemExit(0 if go else 1)
     index = None
     if a.index:
         try:

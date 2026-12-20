@@ -210,3 +210,28 @@ def test_the_command_line_chunk_reaches_the_recorder_not_the_read_size(monkeypat
         r.main(["--state", str(tmp_path / "side.json"), "--spool", str(tmp_path / "spool"), "--chunk", "300"])
     assert got["chunk_s"] == 300
     assert got["read"] <= 44100 * 2 * 2                                  # at most a second of audio per feed()
+
+
+def test_the_keeper_gate_runs_on_new_arrivals_and_hourly_otherwise(tmp_path):
+    from needlestack.archive.keeper import gate
+    inc = tmp_path / "incoming"
+    inc.mkdir()
+    idx, st = inc / "archive-index.json", tmp_path / "gate.json"
+    idx.write_text("{}")
+    assert gate(tmp_path, idx, st, now=1000) == (True, "first run")
+    assert gate(tmp_path, idx, st, now=1300)[0] is False                 # nothing new: the 5-minute timer skips
+    (inc / "take-9.c001.flac").write_bytes(b"x" * 10)
+    assert gate(tmp_path, idx, st, now=1301) == (True, "changed")         # a chunk arrived
+    (inc / ".take-9.c002.flac.moving").write_bytes(b"x")                  # the mover's hidden temp: not yet
+    assert gate(tmp_path, idx, st, now=1302)[0] is False
+    idx.write_text('{"takes": {}}')
+    assert gate(tmp_path, idx, st, now=1303)[0] is True                   # the identifier learned something
+    assert gate(tmp_path, idx, st, now=1303 + 3600)[1].endswith("since the last run")
+
+
+def test_export_runs_its_on_change_hook_only_when_files_changed(tmp_path):
+    from needlestack.archive.export import Exporter
+    hook = tmp_path / "hook.log"
+    ex = Exporter(tmp_path / "lib", log=lambda *a: None) if "log" in Exporter.__init__.__code__.co_varnames else Exporter(tmp_path / "lib")
+    ex.run([], {"albums": []}, on_change=f"echo ran >> {hook}")
+    assert not hook.exists()                                              # nothing written: Plex isn't bothered

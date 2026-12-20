@@ -159,3 +159,11 @@ share, and run
 - If the share is away, the mover retries every pass and says so once. The recorder never waits on it. A power cut
   loses only audio not yet shipped: at most the chunk being written and anything queued behind it.
 - Chunks with no manifest, from a discarded take or a crash mid-take, are swept from `incoming` after 6 hours.
+
+### Running often, cheaply
+
+`python -m needlestack.archive.keeper --root R --index I --gate STATE` exits 0 when a run is due (something new in
+`incoming/`, the index changed, or `--every` seconds passed, default 3600) and 1 otherwise. Use it as a systemd
+`ExecCondition=` on a frequent timer (every 5 min), so takes are filed minutes after the side ends but an idle archive
+costs a directory listing. `export --on-change CMD` runs CMD after a run that wrote or removed files: for a music
+server whose file watcher misses network-share writes, a rescan request.
