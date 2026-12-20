@@ -107,6 +107,15 @@ def requests_live(now, csrf, tz="UTC", sides=None, where=None):
             + (f' · ends {datetime.fromtimestamp(now["party_ends"], ZoneInfo(tz)):%H:%M}' if now.get("party_ends") else "")
             + '<div class="row">' + "".join(_btn("/party", f"Requests {m}", csrf, "go" if m == mode else "", mode=m)
                                            for m in ("auto", "open", "closed")) + "</div></div>")
+    deck = now.get("on_deck")
+    if deck:
+        rid = deck["id"]
+        since = datetime.fromtimestamp(deck["at"], ZoneInfo(tz)).strftime("%H:%M")
+        head += (f'<div class="card"><b>On deck:</b> {e(deck["artist"])} – {e(deck["title"])} '
+                 f'<span class="muted">since {since}: the identifier will expect it</span>'
+                 + sides_line((sides or {}).get(rid))
+                 + (f'<div class="muted">📍 {(where or {})[rid]}</div>' if (where or {}).get(rid) else "")
+                 + '<div class="row">' + _btn(_act("requests", rid, "drop"), "Not putting it on", csrf) + "</div></div>")
     reqs = now.get("requests") or []
     if not reqs:
         return head + '<p class="muted">No requests waiting.</p>'
@@ -119,7 +128,6 @@ def requests_live(now, csrf, tz="UTC", sides=None, where=None):
                     + (f'<div class="muted">📍 {(where or {})[rid]}</div>' if (where or {}).get(rid) else "")
                     + '<div class="row">'
                     + _btn(_act("requests", rid, "fill"), "I'll put it on", csrf, "go", how="turntable")
-                    + _btn(_act("requests", rid, "fill"), "Play from archive", csrf, how="archive")
                     + _btn(_act("requests", rid, "drop"), "Decline", csrf) + "</div></div>")
     return head + "".join(rows)
 

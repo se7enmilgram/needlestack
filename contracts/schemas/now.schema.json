@@ -1,30 +1,172 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://se7enmilgram.github.io/needlestack/schemas/now.schema.json",
-  "title": "GET /now (web-api)",
-  "description": "Live state for the page. Equal to fold_now(event feed) - see tests/contract/test_now_fold.py. Shape follows the existing now.json plus v/seq.",
-  "type": "object",
-  "required": ["v", "seq", "live", "playing", "listeners", "where", "party", "party_id", "party_manual", "requests_mode", "party_ends", "requests"],
-  "additionalProperties": false,
-  "properties": {
-    "v": {"const": 1},
-    "seq": {"type": "integer", "minimum": 0, "description": "Last event seq folded into this state."},
-    "live": {"type": "boolean"},
-    "playing": {"oneOf": [{"type": "null"}, {"$ref": "event.schema.json#/$defs/track"}],
-                "description": "Current track; null when not live or not yet identified."},
-    "play_id": {"$ref": "event.schema.json#/$defs/play_id"},
-    "listeners": {"type": "integer", "minimum": 0},
-    "where": {"type": "array", "items": {"$ref": "event.schema.json#/$defs/place"}},
-    "party": {"type": "boolean"},
-    "party_id": {"type": ["integer", "null"]},
-    "party_manual": {"type": "boolean"},
-    "requests_mode": {"enum": ["auto", "open", "closed"]},
-    "party_ends": {"type": ["integer", "null"]},
-    "requests": {"type": "array", "items": {"$ref": "event.schema.json#/$defs/request"},
-                 "description": "Open requests, most votes first then oldest; empty unless party."}
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://se7enmilgram.github.io/needlestack/schemas/now.schema.json",
+ "title": "GET /now (web-api)",
+ "description": "Live state for the page. Equal to fold_now(event feed) - see tests/contract/test_now_fold.py. Shape follows the existing now.json plus v/seq.",
+ "type": "object",
+ "required": [
+  "v",
+  "seq",
+  "live",
+  "playing",
+  "listeners",
+  "where",
+  "party",
+  "party_id",
+  "party_manual",
+  "requests_mode",
+  "party_ends",
+  "requests"
+ ],
+ "additionalProperties": false,
+ "properties": {
+  "v": {
+   "const": 1
   },
-  "allOf": [
-    {"if": {"properties": {"live": {"const": false}}}, "then": {"properties": {"playing": {"type": "null"}}}},
-    {"if": {"properties": {"party": {"const": false}}}, "then": {"properties": {"requests": {"maxItems": 0}, "party_id": {"type": "null"}}}}
-  ]
+  "seq": {
+   "type": "integer",
+   "minimum": 0,
+   "description": "Last event seq folded into this state."
+  },
+  "live": {
+   "type": "boolean"
+  },
+  "playing": {
+   "oneOf": [
+    {
+     "type": "null"
+    },
+    {
+     "$ref": "event.schema.json#/$defs/track"
+    }
+   ],
+   "description": "Current track; null when not live or not yet identified."
+  },
+  "play_id": {
+   "$ref": "event.schema.json#/$defs/play_id"
+  },
+  "listeners": {
+   "type": "integer",
+   "minimum": 0
+  },
+  "where": {
+   "type": "array",
+   "items": {
+    "$ref": "event.schema.json#/$defs/place"
+   }
+  },
+  "party": {
+   "type": "boolean"
+  },
+  "party_id": {
+   "type": [
+    "integer",
+    "null"
+   ]
+  },
+  "party_manual": {
+   "type": "boolean"
+  },
+  "requests_mode": {
+   "enum": [
+    "auto",
+    "open",
+    "closed"
+   ]
+  },
+  "party_ends": {
+   "type": [
+    "integer",
+    "null"
+   ]
+  },
+  "requests": {
+   "type": "array",
+   "items": {
+    "$ref": "event.schema.json#/$defs/request"
+   },
+   "description": "Open requests, most votes first then oldest; empty unless party."
+  },
+  "on_deck": {
+   "description": "A request the host said they're putting on (\"I'll put it on\"): out of the queue, shown as next until it plays or goes stale. Absent or null = nothing on deck. The identifier prefers this record.",
+   "oneOf": [
+    {
+     "type": "null"
+    },
+    {
+     "type": "object",
+     "required": [
+      "id",
+      "artist",
+      "title",
+      "at"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "id": {
+       "type": "string",
+       "minLength": 1
+      },
+      "artist": {
+       "type": "string"
+      },
+      "title": {
+       "type": "string",
+       "minLength": 1
+      },
+      "record_id": {
+       "$ref": "event.schema.json#/$defs/record_id"
+      },
+      "cover": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "at": {
+       "type": "number",
+       "description": "Epoch seconds: when it went on deck."
+      }
+     }
+    }
+   ]
+  }
+ },
+ "allOf": [
+  {
+   "if": {
+    "properties": {
+     "live": {
+      "const": false
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "playing": {
+      "type": "null"
+     }
+    }
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "party": {
+      "const": false
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "requests": {
+      "maxItems": 0
+     },
+     "party_id": {
+      "type": "null"
+     }
+    }
+   }
+  }
+ ]
 }

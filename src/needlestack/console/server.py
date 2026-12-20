@@ -48,7 +48,7 @@ ACTIONS = {
 VIEWS = {"/requests": "getNow", "/requests.live": "getNow", "/questions": "listQuestions", "/candidates": "listCandidates",
          "/sessions": "listSessions", "/sessions.live": "listSessions"}
 DOWNLOADS = {r"/sessions/(?P<id>[0-9]{8}-[0-9]{6})/audio": "getSessionAudio", r"/sessions/(?P<id>[0-9]{8}-[0-9]{6})/cue": "getSessionCue"}
-DONE = {"setParty": "Requests are now {mode}.", "fillRequest": "Request filled.", "dropRequest": "Request declined.",
+DONE = {"setParty": "Requests are now {mode}.", "fillRequest": "On deck: the identifier will expect it.", "fillRequest:archive": "Playing it from the archive.", "dropRequest": "Request declined.",
         "answerQuestion": "Answered.", "confirmCandidate": "Added to the catalog.", "rejectCandidate": "Marked not yours.",
         "startSession": "Recording. Stop it here (or: needlestack session stop) when you're done.",
         "stopSession": "Stopped. Chapters are being built; the download appears below in a moment.",
@@ -72,7 +72,7 @@ class Console:
         import time
         t = (clock or time.time)()
         out = {}
-        for r in now.get("requests") or []:
+        for r in (now.get("requests") or []) + ([now["on_deck"]] if now.get("on_deck") else []):
             rid = r.get("record_id") or (r["id"] if re.match(r"^[a-z][a-z0-9]*:.+$", r["id"]) else None)
             if not rid:
                 continue                                    # a request for something not in the catalog
@@ -94,7 +94,7 @@ class Console:
         for every record and its neighbours), cached 10 min (1 min after a failure). Unshelved records stay blank."""
         import time
         t = (clock or time.time)()
-        reqs = now.get("requests") or []
+        reqs = (now.get("requests") or []) + ([now["on_deck"]] if now.get("on_deck") else [])
         if not reqs:
             return {}
         at, albums = self._catalog
@@ -288,7 +288,8 @@ def make_handler(con):
                             else {"undo": "Undone: removed from the catalog.", "guest": "Marked as a guest's record.",
                                   "skip": "Skipped."}.get((out or {}).get("answer"), "Answered."))
                 elif 200 <= code < 300:
-                    note = DONE[op_id].format(**(payload or {}))
+                    key = f"{op_id}:archive" if op_id == "fillRequest" and (payload or {}).get("how") == "archive" else op_id
+                    note = DONE[key].format(**(payload or {}))
                 elif code == 409 and op_id == "fillRequest":
                     note = "No archived recording of that one yet: put the record on, or decline."
                 else:

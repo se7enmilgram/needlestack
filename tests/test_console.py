@@ -187,7 +187,7 @@ def test_login_cookie_and_backoff(console):
 def test_requests_page_shows_the_queue_escaped(console):
     console.login()
     st, h, body = console.req("GET", "/requests")
-    assert st == 200 and "Unknown Pleasures" in body and "Play from archive" in body
+    assert st == 200 and "Unknown Pleasures" in body and "Play from archive" not in body   # on hold: no playback yet
     assert "<script>alert(1)</script>" not in body and "&lt;script&gt;" in body
     assert "frame-ancestors 'none'" in h["Content-Security-Policy"] and h["Cache-Control"] == "no-store"
     st, _, frag = console.req("GET", "/requests.live")
@@ -198,7 +198,7 @@ def test_fill_from_archive_calls_the_operation_with_the_admin_token(console):
     console.login()
     tok = console.csrf()
     st, h, _ = console.req("POST", "/requests/r2/fill", {"csrf": tok, "how": "archive"})
-    assert st == 303 and "Request%20filled" in h["Location"]
+    assert st == 303 and "from%20the%20archive" in h["Location"]   # the route stays for when playback exists
     assert ("POST", "/requests/r2/fill", {"how": "archive"}, "admin-tok") in console.fake.calls
 
 
@@ -426,3 +426,16 @@ def test_requests_say_where_each_record_is_shelved_and_the_catalog_is_read_once(
     assert "📍 Post-punk" in body                                   # the fixture's one shelved, requested record
     console.req("GET", "/requests.live")
     assert asked == ["/catalog.json"]                                 # cached between refreshes
+
+
+def test_on_deck_is_shown_above_the_queue_and_can_be_taken_back():
+    from datetime import datetime, timezone
+    from needlestack.console import pages
+    now = vc.examples("now")["on-deck"]
+    html = pages.requests_live(now, "c", "UTC", where={"r2": "Post-punk"})
+    since = datetime.fromtimestamp(now["on_deck"]["at"], timezone.utc).strftime("%H:%M")
+    assert "On deck:</b> Joy Division – Unknown Pleasures" in html and f"since {since}" in html
+    assert html.index("On deck") < html.index("Stayin")                      # above the queue
+    assert "📍 Post-punk" in html and "Not putting it on" in html
+    assert "Play from archive" not in html                                    # on hold until archive playback exists
+    assert "ll put it on" in html
