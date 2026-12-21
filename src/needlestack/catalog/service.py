@@ -560,8 +560,11 @@ class CatalogService:
         return closed
 
     def listCandidates(self, **_):
+        # a candidate stored without evidence (an import, a hand edit) still says so: one bad row must not make the
+        # whole page invalid (the console refuses it) - 2026-12-20, local:1
         cands = [{"id": r["id"], "artist": r["artist"], "title": r["title"], "status": "candidate",
-                  "evidence": r["evidence"], "heard": r["heard"], **({"first_heard": r["first_heard"]} if r["first_heard"] else {})}
+                  "evidence": r["evidence"] or ["no evidence recorded"], "heard": r["heard"],
+                  **({"first_heard": r["first_heard"]} if r["first_heard"] else {})}
                  for r in self.store.list("candidate", order="heard")]
         return 200, {"candidates": cands}
 

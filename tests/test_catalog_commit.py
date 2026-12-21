@@ -214,3 +214,12 @@ def test_cli_undo(tmp_path, monkeypatch):
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_a_candidate_stored_without_evidence_keeps_the_page_valid(rig):
+    """2026-12-20: one candidate with evidence [] (an older import) made the console refuse the whole page."""
+    rig.store.add({"id": "local:9", "artist": "Bill Laswell", "title": "Hindsight / Uprising", "kind": '7"',
+                   "tracks": []}, status="candidate")
+    page = rig.svc.listCandidates()[1]
+    vc.validate("api#/$defs/candidates_page", page)
+    assert next(c for c in page["candidates"] if c["id"] == "local:9")["evidence"] == ["no evidence recorded"]
