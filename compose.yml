@@ -42,5 +42,6 @@ services:
     command: ["python", "-m", "needlestack.console.server", "--listen", "0.0.0.0:8090"]
     volumes:
       - ${NEEDLESTACK_TOML:-./needlestack.toml}:/config/needlestack.toml:ro
+      - ${NEEDLESTACK_DATA:-./data}:/data          # the private set planner ([console] plan_file)
     ports:
       - "${NEEDLESTACK_CONSOLE_BIND:-}${NEEDLESTACK_CONSOLE_PORT:-8090}:8090"

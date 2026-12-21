@@ -101,6 +101,12 @@ class FakeComponents:
         self.now["requests"][1]["artist"] = "<script>alert(1)</script>"
         self.sessions = fixture("api", "listSessions", "response.json")
         self.sessions["sessions"][1]["chapters"][1]["title"] = "<b>Galaxy</b>"
+        jd = fixture("api", "getRecord", "response.json")
+        jd["tracks"] = [{"n": "A1", "title": "Disorder", "len": 209.4, "heard": True},
+                        {"n": "A2", "title": "Day of the Lords", "len": 288.0, "heard": True},
+                        {"n": "A3", "title": "Candidate", "heard": False},
+                        {"n": "B1", "title": "Shadowplay", "len": 233.1, "heard": False}]
+        self.records = {jd["id"]: jd}
 
     def __call__(self, base, method, path, body=None, token=None, timeout=20):
         self.calls.append((method, path, body, token))
@@ -110,6 +116,9 @@ class FakeComponents:
             return 200, fixture("api", "listQuestions", "response.json")
         if path == "/candidates":
             return 200, fixture("api", "listCandidates", "response.json")
+        if path.startswith("/records/"):
+            rid = urllib.parse.unquote(path.split("/")[2])
+            return (200, self.records[rid]) if rid in self.records else (404, {"error": "no such record"})
         if path.endswith("/fill"):
             return (self.fill_status, {"id": path.split("/")[2], "reason": "from_archive" if body["how"] == "archive" else "played"}
                     if self.fill_status == 200 else {"error": "no archived take"})
@@ -127,9 +136,9 @@ class FakeComponents:
 
 
 @pytest.fixture
-def console():
+def console(tmp_path):
     fake = FakeComponents()
-    cfg = vc.load_config({"console": {"allow": ["127.0.0.0/8"]}})
+    cfg = vc.load_config({"console": {"allow": ["127.0.0.0/8"], "plan_file": str(tmp_path / "plan.json")}})
     con = S.Console(cfg, Api(cfg["urls"], "admin-tok", call=fake), "open sesame")
     srv = S.serve(con, "127.0.0.1:0")
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -439,3 +448,148 @@ def test_on_deck_is_shown_above_the_queue_and_can_be_taken_back():
     assert "📍 Post-punk" in html and "Not putting it on" in html
     assert "Play from archive" not in html                                    # on hold until archive playback exists
     assert "ll put it on" in html
+
+
+# ---------- the set planner (console-local, private) ----------
+
+JD = "rg:0d78f9b4-0000-4000-8000-000000000001"
+
+
+def test_plan_timing_full_partial_and_untimed_tracks():
+    from needlestack.console.plan import plan_items
+    tracks = {"x:1": [{"n": "A1", "title": "a", "len": 200}, {"n": "A2", "title": "b"}, {"n": "A3", "title": "c", "len": 100},
+                      {"n": "B1", "title": "d", "len": 300}, {"n": "B2", "title": "e", "len": 10}]}
+    items = [{"request_id": "r1", "record_id": "x:1", "side": "A", "from": "A1", "to": "A3", "artist": "X", "title": "Y"},
+             {"request_id": "r2", "record_id": "x:1", "side": "B", "from": "B1", "to": "B1", "artist": "X", "title": "Y"}]
+    p = plan_items(items, tracks, 1000, changeover_s=60)
+    a, b = p["items"]
+    assert [r["at"] for r in a["rows"]] == [1000, 1200, 1380] and [r["est"] for r in a["rows"]] == [False, True, False]
+    assert a["total"] == 480 and a["est"] == 1 and a["end"] == 1480
+    assert b["start"] == 1540 and b["total"] == 300 and [r["n"] for r in b["rows"]] == ["B1"]      # partial side
+    assert p["total"] == 840 and p["end"] == 1840 and p["tracks"] == 4 and p["est"] == 1
+
+
+def test_a_range_never_crosses_sides_or_runs_backwards():
+    from needlestack.console.plan import side_of, span
+    ts = [{"n": "A1"}, {"n": "A2"}, {"n": "B1"}, {"n": "1-1"}]
+    assert [t["n"] for t in span(ts, "A", "A1", "A2")] == ["A1", "A2"]
+    assert span(ts, "A", "A1", "B1") is None and span(ts, "A", "A2", "A1") is None and span(ts, "B", "A1", "A1") is None
+    assert (side_of("AA 2"), side_of("1-3"), side_of("7")) == ("AA", "disc 1", "total")
+
+
+def test_plan_store_orders_edits_in_place_prunes_and_persists(tmp_path):
+    from needlestack.console.plan import PlanStore
+    s = PlanStore(tmp_path / "p.json")
+    for r in ("a", "b", "c"):
+        s.put({"request_id": r, "side": "A", "from": "A1", "to": "A1"})
+    s.put({"request_id": "a", "side": "B", "from": "B1", "to": "B2"})            # Edit keeps its place
+    assert [x["request_id"] for x in s.items()] == ["a", "b", "c"] and s.items()[0]["side"] == "B"
+    s.move("c", -1)
+    s.move("a", -1)                                                              # already first: stays
+    assert [x["request_id"] for x in s.items()] == ["a", "c", "b"]
+    assert s.prune({"a", "b"}) == ["c"]
+    assert [x["request_id"] for x in PlanStore(tmp_path / "p.json").items()] == ["a", "b"]   # survives a restart
+    s.clear()
+    assert PlanStore(tmp_path / "p.json").items() == [] and PlanStore("").items() == []
+
+
+def _plan(console, **form):
+    return console.req("POST", "/plan/add", {"csrf": console.csrf(), "request_id": "r2", "side": "A", "from": "A1", "to": "A2", **form})
+
+
+def test_planning_moves_a_request_to_the_planned_column_and_never_writes_to_a_component(console):
+    console.login()
+    _, _, body = console.req("GET", "/requests")
+    assert "Plan songs…" in body and 'action="/plan/add"' in body and "data-len=" in body
+    assert "Nothing planned" in body
+    st, h, _ = _plan(console)
+    assert st == 303 and "Planned" in urllib.parse.unquote(h["Location"]) and "err=1" not in h["Location"]
+    _, _, frag = console.req("GET", "/requests.live")
+    queue, planned = frag.split('<div class="cols">')[1].split("<h3>Planned")
+    assert "Unknown Pleasures" not in queue and "Stayin" in queue                  # out of the queue …
+    assert "Unknown Pleasures" in planned and "Disorder" in planned and "Day of the Lords" in planned   # … into the plan
+    assert "Candidate" not in planned.split("<details>")[0] and "total 8:17" in planned                 # 209.4 + 288
+    assert "I&#x27;ll put these on" in planned
+    assert all(m == "GET" for m, *_ in console.fake.calls)                       # planning is console-only
+    assert {p for _, p, *_ in console.fake.calls} <= {"/now", "/catalog.json", f"/records/{urllib.parse.quote(JD, safe='')}"}
+
+
+def test_untimed_tracks_count_three_minutes(console):
+    console.login()
+    _plan(console, to="A3")
+    _, _, frag = console.req("GET", "/requests.live")
+    planned = frag.split("<h3>Planned")[1]
+    assert "≈11:17" in planned and "1 at 3:00" in planned and "≈3:00" in planned    # 497.4 + 180
+
+
+def test_a_range_across_sides_or_for_a_request_not_waiting_is_refused(console):
+    console.login()
+    st, h, _ = _plan(console, to="B1")
+    assert "err=1" in h["Location"] and "never%20crosses%20sides" in h["Location"]
+    st, h, _ = _plan(console, request_id="r9")
+    assert "err=1" in h["Location"] and console.con.plan.items() == []
+    st, h, _ = _plan(console, request_id="r1")                                     # not a catalog record
+    assert "err=1" in h["Location"] and "No%20track%20list" in h["Location"]
+
+
+def test_ill_put_these_on_is_todays_fill_and_the_item_drops_off_once_played(console):
+    console.login()
+    _plan(console)
+    n = len(console.fake.calls)
+    st, h, _ = console.req("POST", "/requests/r2/fill", {"csrf": console.csrf(), "how": "turntable"})
+    assert ("POST", "/requests/r2/fill", {"how": "turntable"}, "admin-tok") in console.fake.calls[n:]
+    r2 = console.fake.now["requests"].pop(0)                                       # the request goes on deck …
+    console.fake.now["on_deck"] = {k: v for k, v in r2.items() if k != "votes"}
+    _, _, frag = console.req("GET", "/requests.live")
+    assert "▶ on deck" in frag and "Disorder" in frag and "put these on" not in frag
+    assert [x["request_id"] for x in console.con.plan.items()] == ["r2"]
+    console.fake.now["on_deck"] = None                                             # … and the identifier recognises it
+    _, _, frag = console.req("GET", "/requests.live")
+    assert console.con.plan.items() == [] and "Disorder" not in frag
+
+
+def test_declined_requests_and_records_gone_from_the_catalog_drop_off_but_not_while_the_party_is_off(console):
+    console.login()
+    _plan(console)
+    console.fake.now = {**console.fake.now, "party": False, "requests": []}
+    console.req("GET", "/requests.live")
+    assert len(console.con.plan.items()) == 1                                      # queue hidden, not gone
+    console.fake.now = {**console.fake.now, "party": True, "requests": [r for r in fixture("now", "party.json")["requests"] if r["id"] != "r2"]}
+    console.req("GET", "/requests.live")
+    assert console.con.plan.items() == []                                          # declined
+    console.fake.now = fixture("now", "party.json")
+    _plan(console)
+    console.fake.records.clear()
+    console.con._tracks.clear()
+    console.req("GET", "/requests.live")
+    assert console.con.plan.items() == []                                          # its record left the catalog
+
+
+def test_reorder_edit_back_to_queue_and_clear(console):
+    console.fake.now["requests"][1]["record_id"] = JD                              # a second request for a known record
+    console.login()
+    _plan(console)
+    _plan(console, request_id="r1", side="B", **{"from": "B1", "to": "B1"})
+    order = lambda: [x["request_id"] for x in console.con.plan.items()]
+    assert order() == ["r2", "r1"]
+    tok = console.csrf()
+    console.req("POST", "/plan/r1/up", {"csrf": tok})
+    assert order() == ["r1", "r2"]
+    _, _, frag = console.req("GET", "/requests.live")
+    planned = frag.split("<h3>Planned")[1]
+    assert planned.index("Shadowplay") < planned.index("Disorder")
+    assert "+ 1:00" not in planned and "a minute is allowed between records" in planned
+    _plan(console, to="A1")                                                        # Edit keeps the place
+    assert order() == ["r1", "r2"] and console.con.plan.items()[1]["to"] == "A1"
+    console.req("POST", "/plan/r2/remove", {"csrf": tok})
+    assert order() == ["r1"]
+    console.req("POST", "/plan/clear", {"csrf": tok})
+    assert order() == []
+    assert console.req("POST", "/plan/r1/up", {"csrf": "forged"})[0] == 403
+    assert not any(m == "POST" for m, *_ in console.fake.calls)
+
+
+def test_plan_routes_are_not_api_operations():
+    for pat in S.LOCAL_ACTIONS:
+        path = re.sub(r"\(\?P<(\w+)>[^)]*\)", r"{\1}", pat)
+        assert not any(o["path"].startswith(path.split("{")[0]) for o in OPS.values()), path

@@ -518,6 +518,18 @@
     "title": {
      "type": "string",
      "default": "Needlestack console"
+    },
+    "plan_file": {
+     "type": "string",
+     "default": "/data/console/plan.json",
+     "description": "The set planner (private, console-local): which requests you mean to play and which tracks of one side of each. Empty = kept in memory only."
+    },
+    "changeover_s": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 600,
+     "default": 60,
+     "description": "Time the planner allows between planned records (pull, clean, cue)."
     }
    }
   },

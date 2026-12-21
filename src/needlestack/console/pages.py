@@ -14,22 +14,40 @@ header b{margin-right:auto}a{color:#9cf}nav a{margin-right:.8em}main{padding:1em
 .err{background:#422;border-color:#744}button{font:inherit;padding:.35em .8em;border-radius:6px;border:1px solid #555;
 background:#2a2a2a;color:#eee;cursor:pointer}button.go{background:#264;border-color:#386}form{display:inline}
 input{font:inherit;padding:.3em .5em;background:#222;color:#eee;border:1px solid #555;border-radius:6px}
-.row{display:flex;gap:.5em;flex-wrap:wrap;align-items:center;margin-top:.4em}"""
+.row{display:flex;gap:.5em;flex-wrap:wrap;align-items:center;margin-top:.4em}main.wide{max-width:84em}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:1em;align-items:start}@media(max-width:820px){.cols{grid-template-columns:1fr}}
+.cols h3{margin:.4em 0}select{font:inherit;padding:.25em;background:#222;color:#eee;border:1px solid #555;border-radius:6px;max-width:100%}
+table.tl{border-collapse:collapse;margin:.3em 0;font-size:.92em}table.tl td{padding:.05em .5em .05em 0}table.tl td.r{text-align:right}
+.deckmark{color:#8d8}"""
+
+# Live planning: pick a side and the From/To lists show only its tracks; the preview counts them (untimed = 3:00).
+PLAN_JS = """<script>function nsPlan(f){const s=f.side.value;for(const sel of [f.from,f.to]){let a=null,z=null;
+for(const o of sel.options){o.hidden=o.disabled=o.dataset.side!==s;if(!o.hidden){a=a||o;z=o}}
+if(!sel.selectedOptions[0]||sel.selectedOptions[0].hidden)(sel===f.from?a:z).selected=true}
+let on=false,n=0,t=0,k=0,ok=false;for(const o of f.from.options){if(o.hidden)continue;if(o.value===f.from.value)on=true;
+if(on){n++;const l=+o.dataset.len;if(l)t+=l;else{t+=180;k++}}if(o.value===f.to.value){ok=on;break}}
+t=Math.round(t);const m=Math.floor(t/60)+':'+String(t%60).padStart(2,'0');
+f.querySelector('.pv').textContent=ok?n+' track'+(n==1?'':'s')+' · '+(k?'≈':'')+m+(k?' ('+k+' at 3:00)':''):'To is before From'}
+document.addEventListener('change',ev=>{const f=ev.target.form;if(f&&f.classList.contains('plan'))nsPlan(f)})</script>"""
 
 
 def e(s):
     return html.escape("" if s is None else str(s), quote=True)
 
 
-def page(title, body, nav=True, msg=None, err=False, refresh=None):
-    js = f"""<script>setInterval(async()=>{{try{{const r=await fetch('{refresh}',{{credentials:'same-origin'}});
+def page(title, body, nav=True, msg=None, err=False, refresh=None, script="", wide=False):
+    # the refresh waits while a form in it is open or being used (it would throw away the selection)
+    js = f"""<script>setInterval(async()=>{{const a=document.activeElement;
+if(document.querySelector('#live details[open]')||(a&&a.closest&&a.closest('#live form')&&a.tagName!=='BUTTON'))return;
+try{{const r=await fetch('{refresh}',{{credentials:'same-origin'}});
 if(r.ok){{document.getElementById('live').innerHTML=await r.text()}}}}catch(_){{}}}},4000)</script>""" if refresh else ""
     links = ('<nav><a href="/requests">Requests</a><a href="/questions">Questions</a><a href="/candidates">Candidates</a><a href="/sessions">Sessions</a></nav>'
              '<form method="post" action="/logout"><button>Log out</button></form>') if nav else ""
     note = f'<p class="msg{" err" if err else ""}">{e(msg)}</p>' if msg else ""
+    cls = ' class="wide"' if wide else ""
     return (f'<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<meta name="robots" content="noindex"><title>{e(title)}</title><style>{CSS}</style></head><body>'
-            f'<header><b>{e(title)}</b>{links}</header><main>{note}{body}</main>{js}</body></html>')
+            f'<header><b>{e(title)}</b>{links}</header><main{cls}>{note}{body}</main>{js}{script}</body></html>')
 
 
 def login(title, msg=None):
@@ -101,7 +119,73 @@ def where(rec, albums):
     return e(rec["shelf"]) + (" · " + near if near else "")
 
 
-def requests_live(now, csrf, tz="UTC", sides=None, where=None):
+def _clock(ts, tz):
+    return datetime.fromtimestamp(ts, ZoneInfo(tz)).strftime("%H:%M")
+
+
+def _plan_form(rid, tracks, csrf, side=None, frm=None, to=None, label="Add to plan"):
+    """Side / From / To over one record's tracks (a range never crosses sides). Without JS every track is listed and
+    the server checks the range; with it, From/To show only the chosen side's tracks and a preview counts them."""
+    from .plan import EST_S, sides, span
+    by = sides(tracks)
+    if not by:
+        return ""
+    side = side if side in by else next(iter(by))
+    ns = [str(t.get("n") or "") for t in by[side]]
+    frm = frm if frm in ns else ns[0]
+    to = to if to in ns else ns[-1]
+    sel = lambda name, cur: (f'<select name="{name}">' + "".join(
+        f'<option value="{e(t.get("n"))}" data-side="{e(s)}" data-len="{e(t.get("len") or 0)}"'
+        + (" hidden disabled" if s != side else "") + (" selected" if s == side and str(t.get("n")) == cur else "")
+        + f'>{e(t.get("n"))} {e(t.get("title"))}</option>' for s, ts in by.items() for t in ts) + "</select>")
+    ts = span(tracks, side, frm, to) or []
+    k = sum(1 for t in ts if not t.get("len"))
+    sec = sum(float(t.get("len") or EST_S) for t in ts)
+    pv = f'{len(ts)} track{"" if len(ts) == 1 else "s"} · {"≈" if k else ""}{_mmss(sec)}' + (f" ({k} at 3:00)" if k else "")
+    label_of = lambda s: s if s.startswith(("disc", "total")) else f"Side {s}"
+    return (f'<form method="post" action="/plan/add" class="plan"><input type="hidden" name="csrf" value="{e(csrf)}">'
+            f'<input type="hidden" name="request_id" value="{e(rid)}"><div class="row">'
+            '<select name="side">' + "".join(f'<option value="{e(s)}"{" selected" if s == side else ""}>{e(label_of(s))}</option>'
+                                            for s in by) + "</select></div>"
+            f'<div class="row">From {sel("from", frm)}</div><div class="row">To {sel("to", to)}</div>'
+            f'<div class="row"><span class="pv muted">{e(pv)}</span><button class="go">{e(label)}</button></div></form>')
+
+
+def planned(plan, csrf, tz="UTC", deck_id=None, tracks=None):
+    """The Planned column: total time and clock span, then each item's tracks with presumptive times."""
+    items = plan["items"]
+    if not items:
+        return ('<h3>Planned</h3><p class="muted">Nothing planned. <b>Plan songs…</b> on a request picks a side and the '
+                'tracks to play, and moves it here.</p>')
+    est = f' ({plan["est"]} at 3:00, not yet timed)' if plan["est"] else ""
+    out = [f'<h3>Planned <span class="muted">· total {"≈" if plan["est"] else ""}{_mmss(plan["total"])} · '
+           f'~{_clock(plan["start"], tz)}–{_clock(plan["end"], tz)}</span></h3>'
+           f'<div class="muted">{len(items)} record{"" if len(items) == 1 else "s"} · {plan["tracks"]} track'
+           f'{"" if plan["tracks"] == 1 else "s"}{est}. Times are presumptive: vinyl runs a little off the published '
+           f'lengths, and a minute is allowed between records.</div>']
+    for i, it in enumerate(items, 1):
+        rid = it["request_id"]
+        side = it["side"] if it["side"].startswith(("disc", "total")) else f'side {it["side"]}'
+        rows = "".join(f'<tr><td>{e(r["n"])}</td><td>{e(r["title"])}</td><td class="muted">{_clock(r["at"], tz)}</td>'
+                       f'<td class="r">{"≈" if r["est"] else ""}{_mmss(r["len"])}</td></tr>' for r in it["rows"])
+        on = rid == deck_id
+        btns = ([] if on else [_btn(_act("requests", rid, "fill"), "I'll put these on", csrf, "go", how="turntable")])
+        btns += [_btn(_act("plan", rid, "up"), "▲", csrf), _btn(_act("plan", rid, "down"), "▼", csrf),
+                 _btn(_act("plan", rid, "remove"), "Take off the plan" if on else "Back to queue", csrf)]
+        edit = (f'<details><summary class="muted">Edit</summary>'
+                + _plan_form(rid, (tracks or {}).get(rid), csrf, it["side"], it["from"], it["to"], "Change") + "</details>"
+                if not on and (tracks or {}).get(rid) else "")
+        out.append(f'<div class="card"><b>{i}</b> · <b>{e(it["artist"])} – {e(it["title"])}</b> '
+                   f'<span class="muted">{e(side)} · {"≈" if it["est"] else ""}{_mmss(it["total"])}</span>'
+                   + (' <span class="deckmark">▶ on deck</span>' if on else "")
+                   + f'<table class="tl">{rows}</table>' + (f'<div class="muted">{it["est"]} at 3:00</div>' if it["est"] else "")
+                   + '<div class="row">' + "".join(btns) + "</div>" + edit + "</div>")
+    out.append('<div class="row">' + _btn("/plan/clear", "Clear the plan", csrf) + "</div>")
+    return "".join(out)
+
+
+def requests_live(now, csrf, tz="UTC", sides=None, where=None, tracks=None, plan=None):
+    """The requests view. With a plan (the console passes one), two columns: the queue, and the Planned list."""
     mode = now.get("requests_mode", "auto")
     head = (f'<div class="card"><b>Party</b> {"on" if now.get("party") else "off"} · requests <b>{e(mode)}</b>'
             + (f' · ends {datetime.fromtimestamp(now["party_ends"], ZoneInfo(tz)):%H:%M}' if now.get("party_ends") else "")
@@ -116,20 +200,27 @@ def requests_live(now, csrf, tz="UTC", sides=None, where=None):
                  + sides_line((sides or {}).get(rid))
                  + (f'<div class="muted">📍 {(where or {})[rid]}</div>' if (where or {}).get(rid) else "")
                  + '<div class="row">' + _btn(_act("requests", rid, "drop"), "Not putting it on", csrf) + "</div></div>")
-    reqs = now.get("requests") or []
-    if not reqs:
-        return head + '<p class="muted">No requests waiting.</p>'
+    in_plan = {it["request_id"] for it in (plan or {}).get("items", [])}
+    reqs = [r for r in now.get("requests") or [] if r["id"] not in in_plan]
     rows = []
     for r in reqs:
         age = max(0, int(time.time() - r.get("at", time.time())) // 60)
         rid = r["id"]
+        form = _plan_form(rid, (tracks or {}).get(rid), csrf) if plan is not None else ""
         rows.append(f'<div class="card"><b>{e(r["artist"])} – {e(r["title"])}</b> '
                     f'<span class="muted">{r["votes"]} vote(s) · {age} min ago</span>{sides_line((sides or {}).get(rid))}'
                     + (f'<div class="muted">📍 {(where or {})[rid]}</div>' if (where or {}).get(rid) else "")
                     + '<div class="row">'
                     + _btn(_act("requests", rid, "fill"), "I'll put it on", csrf, "go", how="turntable")
-                    + _btn(_act("requests", rid, "drop"), "Decline", csrf) + "</div></div>")
-    return head + "".join(rows)
+                    + _btn(_act("requests", rid, "drop"), "Decline", csrf) + "</div>"
+                    + (f'<details><summary>Plan songs…</summary>{form}</details>' if form else "") + "</div>")
+    queue = "".join(rows) or '<p class="muted">No requests waiting.</p>'
+    if plan is None:
+        return head + queue
+    if not in_plan and not reqs:
+        return head + queue
+    return (head + f'<div class="cols"><div><h3>Requests</h3>{queue}</div>'
+            f'<div>{planned(plan, csrf, tz, (deck or {}).get("id"), tracks)}</div></div>')
 
 
 def questions(qs, csrf):

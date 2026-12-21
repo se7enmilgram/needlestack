@@ -92,7 +92,9 @@ Pick components with profiles; on several hosts, run the same `compose.yml` on e
 point `[urls]` in `needlestack.toml` at the others. Ports, the data directory and the image come from `.env`
 (`NEEDLESTACK_WEB_API_PORT`, `NEEDLESTACK_CATALOG_PORT`, `NEEDLESTACK_DATA`, `NEEDLESTACK_IMAGE`). Profiles so
 far: `server` and `console` (the private admin UI on :8090: set `[console] allow` to the networks you trust,
-and `NEEDLESTACK_CONSOLE_BIND=<lan-address>:` to publish it on one address only); `pi` (capture, streaming,
+and `NEEDLESTACK_CONSOLE_BIND=<lan-address>:` to publish it on one address only; its Requests page has a private
+set planner: **Plan songs…** picks a side and From..To tracks of a request, and a Planned column totals the time,
+counting an untimed track as 3:00); `pi` (capture, streaming,
 identification) arrives as it's ported.
 
 ## Try the catalog without installing

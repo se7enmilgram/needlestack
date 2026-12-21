@@ -13,6 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import needlestack.contracts as vc
 
 from . import pages
+from .plan import PlanStore, plan_items, span
 from .client import Api
 from .guard import Backoff, Guard, Sessions, passphrase_ok
 
@@ -45,6 +46,8 @@ ACTIONS = {
     r"/sessions/current/stop": ("stopSession", lambda m, f: {}, lambda f: None, "/sessions"),
     r"/sessions/(?P<id>[0-9]{8}-[0-9]{6})/delete": ("deleteSession", lambda m, f: {"id": m["id"]}, lambda f: None, "/sessions"),
 }
+# console-local routes (the set planner): private state, never an API operation -> (what, page to return to)
+LOCAL_ACTIONS = {r"/plan/add": "add", r"/plan/clear": "clear", r"/plan/(?P<id>[^/]+)/(?P<op>up|down|remove)": "item"}
 VIEWS = {"/requests": "getNow", "/requests.live": "getNow", "/questions": "listQuestions", "/candidates": "listCandidates",
          "/sessions": "listSessions", "/sessions.live": "listSessions"}
 DOWNLOADS = {r"/sessions/(?P<id>[0-9]{8}-[0-9]{6})/audio": "getSessionAudio", r"/sessions/(?P<id>[0-9]{8}-[0-9]{6})/cue": "getSessionCue"}
@@ -63,31 +66,81 @@ class Console:
         self.guard = Guard(c["allow"], c["trusted_proxies"])
         self.sessions = Sessions(c["session_hours"])
         self.backoff = Backoff()
-        self._sides = {}                                    # record id -> (fetched at, side_times or None)
+        self._tracks = {}                                   # record id -> (fetched at, tracks or None, gone from the catalog)
         self._catalog = (None, None)                        # (fetched at, albums or None): for where requests are shelved
+        self.plan = PlanStore(c["plan_file"])
+        self.changeover_s = c["changeover_s"]
 
-    def sides_for(self, now, clock=None):
-        """Side times of each requested record, from the catalog (getRecord), cached: lengths rarely change and the
-        requests view refreshes every few seconds. A record the catalog can't give stays blank."""
+    @staticmethod
+    def record_of(r):
+        """The catalog record a request (or on deck) names, or None for a request for something not in the catalog."""
+        return r.get("record_id") or (r["id"] if re.match(r"^[a-z][a-z0-9]*:.+$", r["id"]) else None)
+
+    def tracks(self, rid, clock=None):
+        """(tracks or None, gone) for a record, from the catalog (getRecord), cached: lengths rarely change and the
+        requests view refreshes every few seconds. gone = the catalog says there's no such record (404)."""
         import time
         t = (clock or time.time)()
+        hit = self._tracks.get(rid)
+        if hit is None or t - hit[0] > (600 if hit[1] is not None else 60):
+            try:
+                code, rec = self.api("getRecord", id=rid)
+                hit = (t, rec["tracks"] if code == 200 else None, code == 404)
+            except Exception:
+                hit = (t, None, False)
+            self._tracks[rid] = hit
+        return hit[1], hit[2]
+
+    def _reqs(self, now):
+        return (now.get("requests") or []) + ([now["on_deck"]] if now.get("on_deck") else [])
+
+    def tracks_for(self, now, clock=None):
+        """{request id: tracks} for every request (and on deck) naming a catalog record the catalog can describe."""
         out = {}
-        for r in (now.get("requests") or []) + ([now["on_deck"]] if now.get("on_deck") else []):
-            rid = r.get("record_id") or (r["id"] if re.match(r"^[a-z][a-z0-9]*:.+$", r["id"]) else None)
-            if not rid:
-                continue                                    # a request for something not in the catalog
-            hit = self._sides.get(rid)
-            if hit is None or t - hit[0] > (600 if hit[1] is not None else 60):
-                try:
-                    code, rec = self.api("getRecord", id=rid)
-                    hit = (t, pages.side_times(rec["tracks"]) if code == 200 else None)
-                except Exception:
-                    hit = (t, None)
-                self._sides[rid] = hit
-            if hit[1]:
-                out[r["id"]] = hit[1]
+        for r in self._reqs(now):
+            rid = self.record_of(r)
+            if rid:
+                ts = self.tracks(rid, clock)[0]
+                if ts:
+                    out[r["id"]] = ts
         return out
 
+    def sides_for(self, now, clock=None):
+        """Side times of each requested record ({request id: side_times}). A record the catalog can't give stays blank."""
+        return {k: pages.side_times(ts) for k, ts in self.tracks_for(now, clock).items()}
+
+    def plan_for(self, now, clock=None):
+        """The plan as shown: entries whose request is gone (played after "I'll put these on", declined, dropped) or
+        whose record left the catalog drop off. Pruned only while a party is on (otherwise the queue is just hidden)."""
+        import time
+        t = (clock or time.time)()
+        live = {r["id"]: r for r in self._reqs(now)}
+        if now.get("party"):
+            keep = {k for k, r in live.items() if not (self.record_of(r) and self.tracks(self.record_of(r), clock)[1])}
+            self.plan.prune(keep)
+        items = [it for it in self.plan.items() if it["request_id"] in live]
+        tracks = {it["record_id"]: self.tracks(it["record_id"], clock)[0] for it in items}
+        return plan_items(items, tracks, t, self.changeover_s)
+
+    def plan_put(self, now, f, clock=None):
+        """Add (or change) a request's planned range. -> (ok, message)."""
+        rid = (f.get("request_id") or "").strip()
+        r = next((x for x in now.get("requests") or [] if x["id"] == rid), None)
+        if r is None:
+            return False, "That request isn't waiting any more."
+        rec = self.record_of(r)
+        ts = self.tracks(rec, clock)[0] if rec else None
+        if not ts:
+            return False, "No track list for that record: put it on, or decline."
+        side, frm, to = (f.get(k, "").strip() for k in ("side", "from", "to"))
+        picked = span(ts, side, frm, to)
+        if picked is None:
+            return False, "Pick From and To on the same side, From first (a range never crosses sides)."
+        known = any(it["request_id"] == rid for it in self.plan.items())
+        self.plan.put({"request_id": rid, "record_id": rec, "side": side, "from": frm, "to": to,
+                       "artist": r["artist"], "title": r["title"]})
+        what = f"{r['artist']} - {r['title']}, {frm}" + (f"–{to}" if to != frm else "")
+        return True, ("Changed: " if known else "Planned: ") + what + "."
 
     def where_for(self, now, clock=None):
         """Where each requested record is shelved ("Shelf · between X and Y"), from the catalog (getCatalog: one call
@@ -205,11 +258,14 @@ def make_handler(con):
             if code != 200:
                 body = f'<p class="msg err">{pages.e(VIEWS[path])}: {code} {pages.e((out or {}).get("error"))}</p>'
                 return self._send(200, pages.page(con.title, body))
-            if path == "/requests.live":
-                return self._send(200, pages.requests_live(out, s["csrf"], con.tz, con.sides_for(out), con.where_for(out)))
-            if path == "/requests":
-                inner = f'<div id="live">{pages.requests_live(out, s["csrf"], con.tz, con.sides_for(out), con.where_for(out))}</div>'
-                return self._send(200, pages.page(con.title, inner, msg=msg, err=err, refresh="/requests.live"))
+            if path in ("/requests", "/requests.live"):
+                tracks = con.tracks_for(out)
+                live = pages.requests_live(out, s["csrf"], con.tz, {k: pages.side_times(v) for k, v in tracks.items()},
+                                           con.where_for(out), tracks, con.plan_for(out))
+                if path == "/requests.live":
+                    return self._send(200, live)
+                return self._send(200, pages.page(con.title, f'<div id="live">{live}</div>', msg=msg, err=err,
+                                                  refresh="/requests.live", script=pages.PLAN_JS, wide=True))
             if path == "/questions":
                 return self._send(200, pages.page(con.title, pages.questions(out["questions"], s["csrf"]), msg=msg, err=err))
             if path == "/sessions.live":
@@ -269,6 +325,10 @@ def make_handler(con):
                 return self._go("/login")
             if not con.sessions.csrf_ok(s, f.get("csrf")):
                 return self._send(403, "Stale form: reload the page.")
+            for pat, what in LOCAL_ACTIONS.items():
+                m = re.fullmatch(pat, path)
+                if m:
+                    return self._local(what, m, f)
             for pat, (op_id, params, body, back) in ACTIONS.items():
                 m = re.fullmatch(pat, path)
                 if not m:
@@ -297,6 +357,26 @@ def make_handler(con):
                 flag = "?" if 200 <= code < 300 else "?err=1&"
                 return self._go(back + flag + "msg=" + urllib.parse.quote(note))
             return self._send(404, "Not found")
+
+        def _local(self, what, m, f):
+            """The set planner's own routes: console state only; the one API call is a read (getNow)."""
+            back = lambda note, ok=True: self._go("/requests" + ("?" if ok else "?err=1&") + "msg=" + urllib.parse.quote(note))
+            if what == "clear":
+                con.plan.clear()
+                return back("Plan cleared.")
+            if what == "item":
+                rid = urllib.parse.unquote(m["id"])
+                if m["op"] == "remove":
+                    return back("Back in the queue." if con.plan.remove(rid) else "Not in the plan.")
+                return back("Moved." if con.plan.move(rid, -1 if m["op"] == "up" else 1) else "Not in the plan.")
+            try:
+                code, now = con.api("getNow")
+            except Exception as ex:
+                return back(str(ex), False)
+            if code != 200:
+                return back(f"getNow: {code}", False)
+            ok, note = con.plan_put(now, f)
+            return back(note, ok)
     return H
 
 
