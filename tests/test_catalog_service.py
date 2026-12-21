@@ -455,3 +455,15 @@ def test_questions_about_records_no_longer_in_the_catalog_are_closed(tmp_path):
     open_ = {q["question_id"] for q in svc.listQuestions()[1]["questions"]}
     assert open_ == {qk["id"], qw["id"]}
     assert st.question(qg["id"])["status"] == "closed"
+
+
+def test_measured_lengths_fill_only_what_no_source_published(rig):
+    rig.svc.store.add({"id": "local:900", "artist": "Synthetic", "title": "Untimed",
+                       "tracks": [{"n": "A1", "title": "One", "len": 200.0}, {"n": "A2", "title": "Two"}, {"n": "B1", "title": "Three"}]})
+    code, _, a = rig.call("PATCH", "/records/local:900", {"lengths": {"A1": 190, "A2": 143.26, "Z9": 100}}, op="updateRecord")
+    assert code == 200 and [t.get("len") for t in a["tracks"]] == [200.0, 143.3, None]      # published A1 kept, Z9 ignored
+    code, _, a = rig.call("PATCH", "/records/local:900", {"lengths": {"A2": 145}}, op="updateRecord")
+    assert a["tracks"][1]["len"] == 145.0                                                    # a newer measurement replaces one
+    assert rig.call("PATCH", "/records/local:900", {"lengths": {"A2": 2}}, op="updateRecord")[0] == 422
+    assert rig.call("PATCH", "/records/local:900", {"lengths": {}}, op="updateRecord")[0] == 422
+    assert rig.call("PATCH", "/records/local:404", {"lengths": {"A1": 100}}, op="updateRecord")[0] == 404

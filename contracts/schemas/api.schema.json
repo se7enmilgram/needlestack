@@ -570,6 +570,21 @@
     "title": {
      "type": "string",
      "minLength": 1
+    },
+    "lengths": {
+     "type": "object",
+     "minProperties": 1,
+     "maxProperties": 60,
+     "description": "Track lengths measured from plays, {track n: seconds}. Fills only tracks with no published length (or a previously measured one); a published length is never replaced, and an unknown track number is ignored.",
+     "propertyNames": {
+      "minLength": 1,
+      "maxLength": 16
+     },
+     "additionalProperties": {
+      "type": "number",
+      "minimum": 10,
+      "maximum": 3600
+     }
     }
    }
   },

@@ -44,6 +44,8 @@ def test_default_ports_match_the_config_defaults():
             assert urls[name.replace("-", "_")].endswith(f":{port}")
 
 
-def test_the_console_has_no_data_volume_and_its_own_profile():
+def test_the_console_never_sees_the_components_data_and_has_its_own_profile():
     c = SERVICES["console"]
-    assert c["profiles"] == ["console"] and not any(":/data" in v for v in c["volumes"])
+    data = [v for v in c["volumes"] if ":/data" in v]
+    assert c["profiles"] == ["console"] and len(data) == 1                    # only its own planner directory
+    assert data[0].split(":")[-1].split()[0] == "/data/console" and "NEEDLESTACK_DATA" not in data[0]

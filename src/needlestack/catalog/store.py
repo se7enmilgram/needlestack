@@ -80,6 +80,10 @@ MIGRATIONS = [
     ALTER TABLE records ADD COLUMN committed_play INTEGER;
     ALTER TABLE questions ADD COLUMN record_id TEXT;
     """,
+    # 5: track lengths measured from plays (fill only lengths no source published; a later measurement may replace them)
+    """
+    ALTER TABLE tracks ADD COLUMN measured INTEGER NOT NULL DEFAULT 0;
+    """,
 ]
 
 FIELDS = ("kind", "rpm", "artist", "title", "year", "release", "cover", "shelf", "shelf_pos", "genre", "genres",
@@ -224,6 +228,25 @@ class CatalogStore:
         except sqlite3.IntegrityError as e:
             raise vc.ContractError("catalog", [f"{rid}: {e}"]) from None
         return self.get(rid)
+
+    def measure(self, rid, lengths):
+        """Fill track lengths measured from plays ({track n: seconds}). Only tracks with no length, or a length that was
+        itself measured, take one: a published length is never replaced. -> the track numbers filled."""
+        self.get(rid)
+        filled = []
+
+        def do():
+            for n, sec in lengths.items():
+                row = self.db.execute("SELECT len, measured FROM tracks WHERE record_id = ? AND n = ?", (rid, n)).fetchone()
+                if row is None or (row["len"] is not None and not row["measured"]):
+                    continue
+                self.db.execute("UPDATE tracks SET len = ?, measured = 1 WHERE record_id = ? AND n = ?",
+                                (round(float(sec), 1), rid, n))
+                filled.append(n)
+            if filled:
+                self.db.execute("UPDATE records SET updated = ? WHERE id = ?", (_iso(self.clock()), rid))
+        self._tx(do, rid)
+        return filled
 
     def set_status(self, rid, status):
         self.get(rid)

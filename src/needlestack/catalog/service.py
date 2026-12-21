@@ -518,6 +518,7 @@ class CatalogService:
         except NotFound:
             return err(404, f"no record {id}")
         fields, tracks = dict(body), None
+        lengths = fields.pop("lengths", None)
         if "release" in fields and fields["release"] != r.get("release"):
             kind, rid = parse_ref(fields["release"])
             try:
@@ -529,6 +530,8 @@ class CatalogService:
             tracks = d["tracks"]
         try:
             r = self.store.update(id, tracks=tracks, **fields)
+            if lengths and self.store.measure(id, lengths):
+                r = self.store.get(id)
         except vc.ContractError as e:
             return err(422, "that change doesn't fit the catalog", e.errors)
         self._changed()
