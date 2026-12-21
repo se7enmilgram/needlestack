@@ -821,6 +821,19 @@
      }
     }
    }
+  },
+  "host_request": {
+   "type": "object",
+   "required": [
+    "record_id"
+   ],
+   "additionalProperties": false,
+   "description": "Add a catalog record to the request queue as the host (e.g. to re-add one that closed): a fresh request with one vote. Requesting one that is already open counts as the host's vote.",
+   "properties": {
+    "record_id": {
+     "$ref": "event.schema.json#/$defs/record_id"
+    }
+   }
   }
  }
 }

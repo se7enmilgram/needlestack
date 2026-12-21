@@ -18,7 +18,8 @@ input{font:inherit;padding:.3em .5em;background:#222;color:#eee;border:1px solid
 .cols{display:grid;grid-template-columns:1fr 1fr;gap:1em;align-items:start}@media(max-width:820px){.cols{grid-template-columns:1fr}}
 .cols h3{margin:.4em 0}select{font:inherit;padding:.25em;background:#222;color:#eee;border:1px solid #555;border-radius:6px;max-width:100%}
 table.tl{border-collapse:collapse;margin:.3em 0;font-size:.92em}table.tl td{padding:.05em .5em .05em 0}table.tl td.r{text-align:right}
-.deckmark{color:#8d8}.grip{display:none;cursor:grab;color:#888;margin-right:.4em;user-select:none;font-size:1.1em}
+.deckmark{color:#8d8}#ns-toast{position:fixed;right:1em;bottom:1em;max-width:28em;padding:.6em .9em;border-radius:8px;background:#243;
+border:1px solid #475;transition:opacity .4s;opacity:0;z-index:9}#ns-toast.bad{background:#422;border-color:#744}.grip{display:none;cursor:grab;color:#888;margin-right:.4em;user-select:none;font-size:1.1em}
 @media(min-width:821px){.grip{display:inline;touch-action:none}}.pitem.dragging{opacity:.45;border-style:dashed}"""
 
 # Live planning: pick a side and the From/To lists show only its tracks; the preview counts them (untimed = 3:00).
@@ -43,7 +44,21 @@ document.addEventListener('dragend',async()=>{const c=nsDragEl;if(!c)return;nsDr
 const l=c.parentElement,ids=[...l.querySelectorAll('.pitem')].map(x=>x.dataset.rid);
 try{await fetch('/plan/order',{method:'POST',credentials:'same-origin',body:new URLSearchParams({csrf:l.dataset.csrf,ids:JSON.stringify(ids)})});
 const r=await fetch('/requests.live',{credentials:'same-origin'});if(r.ok)document.getElementById('live').innerHTML=await r.text()}catch(_){}
-window.nsDrag=false})</script>"""
+window.nsDrag=false})
+document.addEventListener('input',ev=>{const f=ev.target.form;if(!f||!f.classList.contains('addreq'))return;
+const o=[...f.querySelectorAll('datalist option')].find(x=>x.value===ev.target.value);
+f.record_id.value=o?o.dataset.id:'';f.querySelector('button').disabled=!o});
+function nsToast(t,bad){let d=document.getElementById('ns-toast');if(!d){d=document.createElement('div');d.id='ns-toast';document.body.appendChild(d)}
+d.textContent=t;d.className=bad?'bad':'';d.style.opacity=1;clearTimeout(d._t);d._t=setTimeout(()=>d.style.opacity=0,4000)}
+async function nsLive(){const r=await fetch(location.pathname+'.live',{credentials:'same-origin'});
+if(r.ok)document.getElementById('live').innerHTML=await r.text()}
+document.addEventListener('submit',async ev=>{const f=ev.target;if(!(f.closest('#live')||f.classList.contains('dyn')))return;
+ev.preventDefault();const b=ev.submitter;if(b)b.disabled=true;
+try{const r=await fetch(f.action,{method:'POST',credentials:'same-origin',body:new URLSearchParams(new FormData(f))});
+const u=new URL(r.url),m=u.searchParams.get('msg');
+if(r.redirected&&m!==null)nsToast(m,u.searchParams.get('err')==='1');else nsToast(r.ok?'Done.':(await r.text()).slice(0,200),!r.ok);
+if(f.classList.contains('addreq')&&u.searchParams.get('err')!=='1'){f.reset();f.record_id.value=''}
+await nsLive()}catch(_){f.submit();return}if(b&&!f.closest('#live'))b.disabled=f.classList.contains('addreq')})</script>"""
 
 
 def e(s):
@@ -201,7 +216,29 @@ def planned(plan, csrf, tz="UTC", deck_id=None, tracks=None):
     return "".join(out)
 
 
-def requests_live(now, csrf, tz="UTC", sides=None, where=None, tracks=None, plan=None):
+def add_request(albums, csrf):
+    """Add any catalog record to the queue as the host (a fresh request, one vote): type to find it."""
+    if not albums:
+        return ""
+    label = lambda a: f'{a["artist"]} – {a["title"]}' + (f' ({a["kind"]})' if a.get("kind") and a["kind"] != "LP" else "")
+    opts = "".join(f'<option value="{e(label(a))}" data-id="{e(a["id"])}"></option>'
+                   for a in sorted((a for a in albums if not a.get("visitor")), key=lambda a: (a["artist"].lower(), a["title"].lower())))
+    return (f'<form method="post" action="/party/requests" class="card addreq dyn"><input type="hidden" name="csrf" value="{e(csrf)}">'
+            '<input type="hidden" name="record_id" value=""><b>Add a request</b> <span class="muted">a record from the catalog, '
+            'as a new request with one vote</span><div class="row"><input name="pick" list="ns-albums" placeholder="Artist or title…" '
+            f'autocomplete="off" size="40"><button class="go" disabled>Add to the queue</button></div><datalist id="ns-albums">{opts}</datalist></form>')
+
+
+def gone_card(gone, csrf):
+    if not gone:
+        return ""
+    return ('<div class="card"><b>Recently closed</b> <span class="muted">played, declined or dropped; re-adding starts it '
+            'again at one vote</span>' + "".join(
+                f'<div class="row">{e(r["artist"])} – {e(r["title"])}'
+                + _btn("/party/requests", "Re-add", csrf, record_id=r.get("record_id") or r["id"]) + "</div>" for r in gone) + "</div>")
+
+
+def requests_live(now, csrf, tz="UTC", sides=None, where=None, tracks=None, plan=None, gone=None):
     """The requests view. With a plan (the console passes one), two columns: the queue, and the Planned list."""
     mode = now.get("requests_mode", "auto")
     head = (f'<div class="card"><b>Party</b> {"on" if now.get("party") else "off"} · requests <b>{e(mode)}</b>'
@@ -232,6 +269,7 @@ def requests_live(now, csrf, tz="UTC", sides=None, where=None, tracks=None, plan
                     + _btn(_act("requests", rid, "drop"), "Decline", csrf) + "</div>"
                     + (f'<details><summary>Plan songs…</summary>{form}</details>' if form else "") + "</div>")
     queue = "".join(rows) or '<p class="muted">No requests waiting.</p>'
+    queue += gone_card(gone, csrf)
     if plan is None:
         return head + queue
     if not in_plan and not reqs:

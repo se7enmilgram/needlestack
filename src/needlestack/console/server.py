@@ -37,6 +37,7 @@ def _record(f):
 ACTIONS = {
     r"/party": ("setParty", lambda m, f: {}, lambda f: {"mode": f.get("mode", "")}, "/requests"),
     r"/requests/(?P<id>[^/]+)/fill": ("fillRequest", lambda m, f: {"id": m["id"]}, lambda f: {"how": f.get("how", "")}, "/requests"),
+    r"/party/requests": ("hostRequest", lambda m, f: {}, lambda f: {"record_id": f.get("record_id", "").strip()}, "/requests"),
     r"/requests/(?P<id>[^/]+)/drop": ("dropRequest", lambda m, f: {"id": m["id"]}, lambda f: None, "/requests"),
     r"/questions/(?P<id>[^/]+)/answer": ("answerQuestion", lambda m, f: {"id": m["id"]},
                                          lambda f: _record(f) if f.get("answer") == "record" else {"answer": f.get("answer", "")}, "/questions"),
@@ -51,7 +52,7 @@ LOCAL_ACTIONS = {r"/plan/add": "add", r"/plan/clear": "clear", r"/plan/order": "
 VIEWS = {"/requests": "getNow", "/requests.live": "getNow", "/questions": "listQuestions", "/candidates": "listCandidates",
          "/sessions": "listSessions", "/sessions.live": "listSessions"}
 DOWNLOADS = {r"/sessions/(?P<id>[0-9]{8}-[0-9]{6})/audio": "getSessionAudio", r"/sessions/(?P<id>[0-9]{8}-[0-9]{6})/cue": "getSessionCue"}
-DONE = {"setParty": "Requests are now {mode}.", "fillRequest": "On deck: the identifier will expect it.", "fillRequest:archive": "Playing it from the archive.", "dropRequest": "Request declined.",
+DONE = {"setParty": "Requests are now {mode}.", "fillRequest": "On deck: the identifier will expect it.", "fillRequest:archive": "Playing it from the archive.", "dropRequest": "Request declined.", "hostRequest": "Added to the queue.",
         "answerQuestion": "Answered.", "confirmCandidate": "Added to the catalog.", "rejectCandidate": "Marked not yours.",
         "startSession": "Recording. Stop it here (or: needlestack session stop) when you're done.",
         "stopSession": "Stopped. Chapters are being built; the download appears below in a moment.",
@@ -69,6 +70,7 @@ class Console:
         self._tracks = {}                                   # record id -> (fetched at, tracks or None, gone from the catalog)
         self._catalog = (None, None)                        # (fetched at, albums or None): for where requests are shelved
         self.plan = PlanStore(c["plan_file"])
+        self._open, self._gone = {}, {}                     # requests seen open / seen leaving: for re-adding
         self.changeover_s = c["changeover_s"]
 
     @staticmethod
@@ -142,14 +144,10 @@ class Console:
         what = f"{r['artist']} - {r['title']}, {frm}" + (f"–{to}" if to != frm else "")
         return True, ("Changed: " if known else "Planned: ") + what + "."
 
-    def where_for(self, now, clock=None):
-        """Where each requested record is shelved ("Shelf · between X and Y"), from the catalog (getCatalog: one call
-        for every record and its neighbours), cached 10 min (1 min after a failure). Unshelved records stay blank."""
+    def albums(self, clock=None):
+        """The catalog's records (getCatalog), cached 10 min (1 min after a failure); None if it can't be read."""
         import time
         t = (clock or time.time)()
-        reqs = (now.get("requests") or []) + ([now["on_deck"]] if now.get("on_deck") else [])
-        if not reqs:
-            return {}
         at, albums = self._catalog
         if at is None or t - at > (600 if albums is not None else 60):
             try:
@@ -158,6 +156,34 @@ class Console:
             except Exception:
                 albums = None
             self._catalog = (t, albums)
+        return albums
+
+    def gone_for(self, now, clock=None, keep_s=7200, most=8):
+        """Requests that left the queue recently (played, declined, dropped), newest first, for one-click re-adding.
+        Remembered by this console from what it has seen; only while a party is on (otherwise the queue is hidden)."""
+        import time
+        t = (clock or time.time)()
+        if not now.get("party"):
+            return []
+        live = {r["id"]: r for r in self._reqs(now)}
+        for rid, r in self._open.items():
+            if rid not in live and self.record_of(r):
+                self._gone[rid] = (r, t)
+        for rid in live:
+            self._gone.pop(rid, None)
+        self._open = live
+        self._gone = {k: v for k, v in self._gone.items() if t - v[1] <= keep_s}
+        return [r for r, _ in sorted(self._gone.values(), key=lambda x: -x[1])][:most]
+
+    def where_for(self, now, clock=None):
+        """Where each requested record is shelved ("Shelf · between X and Y"), from the catalog (getCatalog: one call
+        for every record and its neighbours), cached 10 min (1 min after a failure). Unshelved records stay blank."""
+        import time
+        t = (clock or time.time)()
+        reqs = (now.get("requests") or []) + ([now["on_deck"]] if now.get("on_deck") else [])
+        if not reqs:
+            return {}
+        albums = self.albums(clock)
         if not albums:
             return {}
         by_id = {a["id"]: a for a in albums}
@@ -261,10 +287,11 @@ def make_handler(con):
             if path in ("/requests", "/requests.live"):
                 tracks = con.tracks_for(out)
                 live = pages.requests_live(out, s["csrf"], con.tz, {k: pages.side_times(v) for k, v in tracks.items()},
-                                           con.where_for(out), tracks, con.plan_for(out))
+                                           con.where_for(out), tracks, con.plan_for(out), con.gone_for(out))
                 if path == "/requests.live":
                     return self._send(200, live)
-                return self._send(200, pages.page(con.title, f'<div id="live">{live}</div>', msg=msg, err=err,
+                add = pages.add_request(con.albums(), s["csrf"]) if out.get("party") else ""
+                return self._send(200, pages.page(con.title, f'{add}<div id="live">{live}</div>', msg=msg, err=err,
                                                   refresh="/requests.live", script=pages.PLAN_JS, wide=True))
             if path == "/questions":
                 return self._send(200, pages.page(con.title, pages.questions(out["questions"], s["csrf"]), msg=msg, err=err))
@@ -347,6 +374,8 @@ def make_handler(con):
                             else f"Filed as {r['artist']} - {r['title']}." if r
                             else {"undo": "Undone: removed from the catalog.", "guest": "Marked as a guest's record.",
                                   "skip": "Skipped."}.get((out or {}).get("answer"), "Answered."))
+                elif code == 200 and op_id == "hostRequest":
+                    note = "Already in the queue: counted your vote."
                 elif 200 <= code < 300:
                     key = f"{op_id}:archive" if op_id == "fillRequest" and (payload or {}).get("how") == "archive" else op_id
                     note = DONE[key].format(**(payload or {}))

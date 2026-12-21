@@ -19,7 +19,7 @@ EX = vc.EXAMPLES
 OPS = {o["id"]: o for o in vc.operations()}
 CLI_FOR = {"setParty": "party", "fillRequest": "fill", "dropRequest": "drop", "answerQuestion": "answer",
            "confirmCandidate": "confirm", "rejectCandidate": "reject",
-           "startSession": "session", "stopSession": "session", "deleteSession": "session"}
+           "hostRequest": "request", "startSession": "session", "stopSession": "session", "deleteSession": "session"}
 
 
 # ---------- the console only speaks the contract ----------
@@ -116,12 +116,17 @@ class FakeComponents:
             return 200, fixture("api", "listQuestions", "response.json")
         if path == "/candidates":
             return 200, fixture("api", "listCandidates", "response.json")
+        if path == "/catalog.json":
+            return 200, fixture("api", "getCatalog", "response.json")
         if path.startswith("/records/"):
             rid = urllib.parse.unquote(path.split("/")[2])
             return (200, self.records[rid]) if rid in self.records else (404, {"error": "no such record"})
         if path.endswith("/fill"):
             return (self.fill_status, {"id": path.split("/")[2], "reason": "from_archive" if body["how"] == "archive" else "played"}
                     if self.fill_status == 200 else {"error": "no archived take"})
+        if path == "/party/requests":
+            return 201, {"id": body["record_id"], "artist": "Joy Division", "title": "Unknown Pleasures",
+                         "record_id": body["record_id"], "at": 1765400090.0, "votes": 1}
         if path == "/party":
             return 200, {"active": True, "mode": body["mode"]}
         if path == "/sessions" and method == "GET":
@@ -621,3 +626,39 @@ def test_the_planned_list_can_be_dragged_on_a_desktop(console):
     assert "err=1" in h["Location"] and [x["request_id"] for x in console.con.plan.items()] == ["r1", "r2"]
     assert console.req("POST", "/plan/order", {"csrf": "forged", "ids": json.dumps(["r2", "r1"])})[0] == 403
     assert not any(m == "POST" for m, *_ in console.fake.calls)
+
+
+# ---------- adding a request as the host ----------
+
+def test_add_a_request_from_the_catalog_as_the_host(console):
+    console.login()
+    _, _, page = console.req("GET", "/requests")
+    assert 'action="/party/requests"' in page and 'list="ns-albums"' in page and 'data-id="rg:' in page
+    assert page.index("Add a request") < page.index('<div id="live">')          # outside the refresh: typing survives
+    st, h, _ = console.req("POST", "/party/requests", {"csrf": console.csrf(), "record_id": JD, "pick": "x"})
+    assert st == 303 and "Added%20to%20the%20queue" in h["Location"]
+    assert console.fake.calls[-1][:3] == ("POST", "/party/requests", {"record_id": JD})
+    n = len(console.fake.calls)
+    _, h, _ = console.req("POST", "/party/requests", {"csrf": console.csrf(), "record_id": ""})
+    assert "err=1" in h["Location"] and not any(m == "POST" for m, *_ in console.fake.calls[n:])   # nothing picked
+    console.fake.now = {**console.fake.now, "party": False, "requests": []}
+    _, _, page = console.req("GET", "/requests")
+    assert "Add a request" not in page                                              # only while requests are taken
+
+
+def test_requests_that_leave_the_queue_can_be_re_added_in_one_click(console):
+    console.login()
+    console.req("GET", "/requests.live")
+    console.fake.now = {**console.fake.now, "requests": console.fake.now["requests"][1:]}   # Joy Division played
+    _, _, frag = console.req("GET", "/requests.live")
+    gone = frag.split("Recently closed")[1]
+    assert "Unknown Pleasures" in gone and f'name="record_id" value="{JD}"' in gone and "Re-add" in gone
+    assert "Stayin" not in gone                                                      # still open
+    console.fake.now = fixture("now", "party.json")                                  # back in the queue
+    _, _, frag = console.req("GET", "/requests.live")
+    assert "Recently closed" not in frag
+
+
+def test_buttons_on_the_requests_page_update_in_place():
+    from needlestack.console import pages
+    assert "addEventListener('submit'" in pages.PLAN_JS and "'.live'" in pages.PLAN_JS and "nsToast" in pages.PLAN_JS
