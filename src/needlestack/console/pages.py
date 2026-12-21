@@ -18,7 +18,8 @@ input{font:inherit;padding:.3em .5em;background:#222;color:#eee;border:1px solid
 .cols{display:grid;grid-template-columns:1fr 1fr;gap:1em;align-items:start}@media(max-width:820px){.cols{grid-template-columns:1fr}}
 .cols h3{margin:.4em 0}select{font:inherit;padding:.25em;background:#222;color:#eee;border:1px solid #555;border-radius:6px;max-width:100%}
 table.tl{border-collapse:collapse;margin:.3em 0;font-size:.92em}table.tl td{padding:.05em .5em .05em 0}table.tl td.r{text-align:right}
-.deckmark{color:#8d8}"""
+.deckmark{color:#8d8}.grip{display:none;cursor:grab;color:#888;margin-right:.4em;user-select:none;font-size:1.1em}
+@media(pointer:fine) and (min-width:821px){.grip{display:inline}}.pitem.dragging{opacity:.45;border-style:dashed}"""
 
 # Live planning: pick a side and the From/To lists show only its tracks; the preview counts them (untimed = 3:00).
 PLAN_JS = """<script>function nsPlan(f){const s=f.side.value;for(const sel of [f.from,f.to]){let a=null,z=null;
@@ -28,7 +29,21 @@ let on=false,n=0,t=0,k=0,ok=false;for(const o of f.from.options){if(o.hidden)con
 if(on){n++;const l=+o.dataset.len;if(l)t+=l;else{t+=180;k++}}if(o.value===f.to.value){ok=on;break}}
 t=Math.round(t);const m=Math.floor(t/60)+':'+String(t%60).padStart(2,'0');
 f.querySelector('.pv').textContent=ok?n+' track'+(n==1?'':'s')+' · '+(k?'≈':'')+m+(k?' ('+k+' at 3:00)':''):'To is before From'}
-document.addEventListener('change',ev=>{const f=ev.target.form;if(f&&f.classList.contains('plan'))nsPlan(f)})</script>"""
+document.addEventListener('change',ev=>{const f=ev.target.form;if(f&&f.classList.contains('plan'))nsPlan(f)})
+let nsDragEl=null;window.nsDrag=false;
+document.addEventListener('mousedown',ev=>{const g=ev.target.closest&&ev.target.closest('.grip');if(g)g.closest('.pitem').draggable=true});
+document.addEventListener('mouseup',()=>{if(!nsDragEl)document.querySelectorAll('.pitem[draggable=true]').forEach(c=>c.draggable=false)});
+document.addEventListener('dragstart',ev=>{const c=ev.target.closest&&ev.target.closest('.pitem');if(!c)return;nsDragEl=c;window.nsDrag=true;
+c.classList.add('dragging');ev.dataTransfer.effectAllowed='move';ev.dataTransfer.setData('text/plain',c.dataset.rid)});
+document.addEventListener('dragover',ev=>{if(!nsDragEl)return;const l=nsDragEl.parentElement;if(!l.contains(ev.target))return;ev.preventDefault();
+const o=ev.target.closest('.pitem');if(!o||o===nsDragEl)return;const r=o.getBoundingClientRect();
+l.insertBefore(nsDragEl,ev.clientY>r.top+r.height/2?o.nextSibling:o)});
+document.addEventListener('drop',ev=>{if(nsDragEl)ev.preventDefault()});
+document.addEventListener('dragend',async()=>{const c=nsDragEl;if(!c)return;nsDragEl=null;c.draggable=false;c.classList.remove('dragging');
+const l=c.parentElement,ids=[...l.querySelectorAll('.pitem')].map(x=>x.dataset.rid);
+try{await fetch('/plan/order',{method:'POST',credentials:'same-origin',body:new URLSearchParams({csrf:l.dataset.csrf,ids:JSON.stringify(ids)})});
+const r=await fetch('/requests.live',{credentials:'same-origin'});if(r.ok)document.getElementById('live').innerHTML=await r.text()}catch(_){}
+window.nsDrag=false})</script>"""
 
 
 def e(s):
@@ -38,7 +53,7 @@ def e(s):
 def page(title, body, nav=True, msg=None, err=False, refresh=None, script="", wide=False):
     # the refresh waits while a form in it is open or being used (it would throw away the selection)
     js = f"""<script>setInterval(async()=>{{const a=document.activeElement;
-if(document.querySelector('#live details[open]')||(a&&a.closest&&a.closest('#live form')&&a.tagName!=='BUTTON'))return;
+if(window.nsDrag||document.querySelector('#live details[open]')||(a&&a.closest&&a.closest('#live form')&&a.tagName!=='BUTTON'))return;
 try{{const r=await fetch('{refresh}',{{credentials:'same-origin'}});
 if(r.ok){{document.getElementById('live').innerHTML=await r.text()}}}}catch(_){{}}}},4000)</script>""" if refresh else ""
     links = ('<nav><a href="/requests">Requests</a><a href="/questions">Questions</a><a href="/candidates">Candidates</a><a href="/sessions">Sessions</a></nav>'
@@ -162,7 +177,7 @@ def planned(plan, csrf, tz="UTC", deck_id=None, tracks=None):
            f'~{_clock(plan["start"], tz)}–{_clock(plan["end"], tz)}</span></h3>'
            f'<div class="muted">{len(items)} record{"" if len(items) == 1 else "s"} · {plan["tracks"]} track'
            f'{"" if plan["tracks"] == 1 else "s"}{est}. Times are presumptive: vinyl runs a little off the published '
-           f'lengths, and a minute is allowed between records.</div>']
+           f'lengths, and a minute is allowed between records.</div>', f'<div class="plist" data-csrf="{e(csrf)}">']
     for i, it in enumerate(items, 1):
         rid = it["request_id"]
         side = it["side"] if it["side"].startswith(("disc", "total")) else f'side {it["side"]}'
@@ -175,11 +190,13 @@ def planned(plan, csrf, tz="UTC", deck_id=None, tracks=None):
         edit = (f'<details><summary class="muted">Edit</summary>'
                 + _plan_form(rid, (tracks or {}).get(rid), csrf, it["side"], it["from"], it["to"], "Change") + "</details>"
                 if not on and (tracks or {}).get(rid) else "")
-        out.append(f'<div class="card"><b>{i}</b> · <b>{e(it["artist"])} – {e(it["title"])}</b> '
+        out.append(f'<div class="card pitem" data-rid="{e(rid)}"><span class="grip" title="Drag to reorder">⠿</span>'
+                   f'<b>{i}</b> · <b>{e(it["artist"])} – {e(it["title"])}</b> '
                    f'<span class="muted">{e(side)} · {"≈" if it["est"] else ""}{_mmss(it["total"])}</span>'
                    + (' <span class="deckmark">▶ on deck</span>' if on else "")
                    + f'<table class="tl">{rows}</table>' + (f'<div class="muted">{it["est"]} at 3:00</div>' if it["est"] else "")
                    + '<div class="row">' + "".join(btns) + "</div>" + edit + "</div>")
+    out.append("</div>")
     out.append('<div class="row">' + _btn("/plan/clear", "Clear the plan", csrf) + "</div>")
     return "".join(out)
 

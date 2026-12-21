@@ -114,6 +114,19 @@ class PlanStore:
             self._save()
             return True
 
+    def reorder(self, ids):
+        """Put the plan in this order (a drag). Ids not in the plan are ignored; entries not named keep their order
+        after the named ones (one added meanwhile isn't lost)."""
+        with self.lock:
+            by = {x["request_id"]: x for x in self._items}
+            named = [by[i] for i in dict.fromkeys(ids) if i in by]
+            rest = [x for x in self._items if x not in named]
+            new = named + rest
+            if new != self._items:
+                self._items = new
+                self._save()
+            return bool(named)
+
     def remove(self, rid):
         with self.lock:
             n = len(self._items)

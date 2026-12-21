@@ -593,3 +593,31 @@ def test_plan_routes_are_not_api_operations():
     for pat in S.LOCAL_ACTIONS:
         path = re.sub(r"\(\?P<(\w+)>[^)]*\)", r"{\1}", pat)
         assert not any(o["path"].startswith(path.split("{")[0]) for o in OPS.values()), path
+
+
+def test_drag_reorder_sets_the_whole_order_and_ignores_strangers(tmp_path):
+    from needlestack.console.plan import PlanStore
+    s = PlanStore(tmp_path / "p.json")
+    for r in ("a", "b", "c", "d"):
+        s.put({"request_id": r})
+    assert s.reorder(["c", "a", "zz", "c"])                                    # duplicates and unknown ids ignored
+    assert [x["request_id"] for x in PlanStore(tmp_path / "p.json").items()] == ["c", "a", "b", "d"]   # rest keep order
+    assert not s.reorder(["zz"])
+
+
+def test_the_planned_list_can_be_dragged_on_a_desktop(console):
+    console.fake.now["requests"][1]["record_id"] = JD
+    console.login()
+    _plan(console)
+    _plan(console, request_id="r1", side="B", **{"from": "B1", "to": "B1"})
+    _, _, page = console.req("GET", "/requests")
+    assert 'class="plist"' in page and 'data-rid="r2"' in page and 'class="grip"' in page
+    assert "/plan/order" in page and "window.nsDrag||" in page                # the refresh waits for a drag
+    tok = console.csrf()
+    st, h, _ = console.req("POST", "/plan/order", {"csrf": tok, "ids": json.dumps(["r1", "r2"])})
+    assert st == 303 and "err=1" not in h["Location"]
+    assert [x["request_id"] for x in console.con.plan.items()] == ["r1", "r2"]
+    _, h, _ = console.req("POST", "/plan/order", {"csrf": tok, "ids": "r2,r1"})
+    assert "err=1" in h["Location"] and [x["request_id"] for x in console.con.plan.items()] == ["r1", "r2"]
+    assert console.req("POST", "/plan/order", {"csrf": "forged", "ids": json.dumps(["r2", "r1"])})[0] == 403
+    assert not any(m == "POST" for m, *_ in console.fake.calls)

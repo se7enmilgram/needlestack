@@ -47,7 +47,7 @@ ACTIONS = {
     r"/sessions/(?P<id>[0-9]{8}-[0-9]{6})/delete": ("deleteSession", lambda m, f: {"id": m["id"]}, lambda f: None, "/sessions"),
 }
 # console-local routes (the set planner): private state, never an API operation -> (what, page to return to)
-LOCAL_ACTIONS = {r"/plan/add": "add", r"/plan/clear": "clear", r"/plan/(?P<id>[^/]+)/(?P<op>up|down|remove)": "item"}
+LOCAL_ACTIONS = {r"/plan/add": "add", r"/plan/clear": "clear", r"/plan/order": "order", r"/plan/(?P<id>[^/]+)/(?P<op>up|down|remove)": "item"}
 VIEWS = {"/requests": "getNow", "/requests.live": "getNow", "/questions": "listQuestions", "/candidates": "listCandidates",
          "/sessions": "listSessions", "/sessions.live": "listSessions"}
 DOWNLOADS = {r"/sessions/(?P<id>[0-9]{8}-[0-9]{6})/audio": "getSessionAudio", r"/sessions/(?P<id>[0-9]{8}-[0-9]{6})/cue": "getSessionCue"}
@@ -361,6 +361,15 @@ def make_handler(con):
         def _local(self, what, m, f):
             """The set planner's own routes: console state only; the one API call is a read (getNow)."""
             back = lambda note, ok=True: self._go("/requests" + ("?" if ok else "?err=1&") + "msg=" + urllib.parse.quote(note))
+            if what == "order":                            # a drag (desktop): the whole order at once
+                import json
+                try:
+                    ids = json.loads(f.get("ids") or "")
+                except ValueError:
+                    ids = None
+                if not (isinstance(ids, list) and len(ids) <= 200 and all(isinstance(i, str) for i in ids)):
+                    return back("That order didn't make sense: reload the page.", False)
+                return back("Reordered." if con.plan.reorder(ids) else "Not in the plan.")
             if what == "clear":
                 con.plan.clear()
                 return back("Plan cleared.")
