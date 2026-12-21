@@ -1,0 +1,1 @@
+{"t": "show", "seq": 5, "screen": {"kind": "question", "prompt": "?", "buttons": [{"id": "a", "label": "1"}, {"id": "b", "label": "2"}, {"id": "c", "label": "3"}, {"id": "d", "label": "4"}, {"id": "e", "label": "5"}, {"id": "f", "label": "6"}, {"id": "g", "label": "7"}], "remaining_s": 60}}

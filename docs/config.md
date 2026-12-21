@@ -23,4 +23,5 @@ get each one, and `setup.sh` walks through them.
 | `[sessions]` | private listening sessions: `dir` (one folder per session), `max_hours` (12: a forgotten session stops itself) |
 | `[console]` | the private admin UI: `allow` (CIDR ranges it answers; default private ranges, so list only trusted networks if you run a guest Wi-Fi), `trusted_proxies`, `session_hours`, `title`; login with `NEEDLESTACK_CONSOLE_PASSPHRASE` or the admin token |
 | `[outputs]` | `site_publish` (GitHub or Forgejo Pages repo), `events` (MQTT / webhooks), `hls`, `relay` (to an external Icecast mount while a record plays: `url = "icecast://user@host:port/mount"`, password from `NEEDLESTACK_RELAY_PASSWORD`, optional `precedence` mount) - all off |
+| `[panel]` | the touch screen by the turntable ([panel.md](panel.md)): serial `port` (`auto`), `baud` (460800), `question_s` (60), `identify_timeout_s` (120), `answers` (true: anyone at the panel can answer questions; needs the admin token), `brightness`, `art_base` |
 | `[stack]` | image `registry` (empty = build locally) + `tag`, `ci` (`none` / `github` / `forgejo`) - per-install choices, no forge is required |

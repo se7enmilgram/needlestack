@@ -1,0 +1,1 @@
+{"t": "show", "seq": 5, "screen": {"kind": "question", "prompt": "Added Unknown Pleasures automatically. Right?", "buttons": [{"id": "yes", "label": "Yes"}, {"id": "undo", "label": "Undo"}, {"id": "guest", "label": "Guest record"}, {"id": "later", "label": "Later"}], "remaining_s": 60}}

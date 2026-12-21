@@ -540,6 +540,56 @@
      "description": "A session left running stops itself after this long."
     }
    }
+  },
+  "panel": {
+   "type": "object",
+   "additionalProperties": false,
+   "default": {},
+   "description": "A touch screen by the turntable (docs/panel.md): the track playing and how it was identified, a countdown when the music stops while listeners are tuned in, questions for a while, dark when idle. Runs where the panel is plugged in: python -m needlestack.panel.",
+   "properties": {
+    "port": {
+     "type": "string",
+     "default": "auto",
+     "description": "Serial device, or auto: the first USB serial board (CH340, CP210x, FTDI, ESP32 native USB)."
+    },
+    "baud": {
+     "enum": [
+      115200,
+      230400,
+      460800,
+      921600
+     ],
+     "default": 460800
+    },
+    "question_s": {
+     "type": "number",
+     "minimum": 10,
+     "default": 60,
+     "description": "How long a new question stays on screen (it stays open in the catalog)."
+    },
+    "identify_timeout_s": {
+     "type": "number",
+     "minimum": 10,
+     "default": 120,
+     "description": "A track still unnamed after this shows Not identified."
+    },
+    "answers": {
+     "type": "boolean",
+     "default": true,
+     "description": "Buttons answer questions (answerQuestion; needs NEEDLESTACK_ADMIN_TOKEN). Anyone who can touch the panel can answer: false = display only."
+    },
+    "brightness": {
+     "type": "integer",
+     "minimum": 5,
+     "maximum": 100,
+     "default": 80
+    },
+    "art_base": {
+     "type": "string",
+     "default": "",
+     "description": "Base URL for site-relative covers (covers/<file>); empty = urls.catalog (getCover)."
+    }
+   }
   }
  },
  "$defs": {
