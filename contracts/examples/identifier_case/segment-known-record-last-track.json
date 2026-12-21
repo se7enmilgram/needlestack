@@ -1,0 +1,49 @@
+{
+ "v": 1,
+ "case": "segment-known-record-last-track",
+ "kind": "segmentation",
+ "section": "segmentation",
+ "summary": "On the side's last track, the known record waits only 10 s.",
+ "origin": "synthetic",
+ "given": {
+  "window_s": 0.5,
+  "timeline": [
+   {
+    "db": -20,
+    "s": 60
+   },
+   {
+    "db": -50,
+    "s": 12
+   },
+   {
+    "db": -20,
+    "s": 30
+   }
+  ],
+  "record": {
+   "known": true,
+   "more_on_side": false
+  }
+ },
+ "expect": {
+  "plays": [
+   {
+    "start": 0,
+    "end": 60,
+    "closed_at": 70,
+    "track_starts": [
+     0
+    ]
+   },
+   {
+    "start": 72,
+    "end": null,
+    "closed_at": null,
+    "track_starts": [
+     72
+    ]
+   }
+  ]
+ }
+}

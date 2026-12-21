@@ -1,0 +1,15 @@
+{
+ "v": 1,
+ "case": "title-slash-parts",
+ "kind": "title_match",
+ "section": "resolution",
+ "summary": "A catalog title answers to each of its ' / ' parts.",
+ "origin": "2026-12-06: Enter the Wu-Tang (36 Chambers); held as not owned, then a sample was announced",
+ "given": {
+  "heard": "Can It Be All so Simple",
+  "catalog_title": "Can It Be All So Simple / Intermission"
+ },
+ "expect": {
+  "hit": 2
+ }
+}

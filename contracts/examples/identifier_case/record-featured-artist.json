@@ -1,0 +1,82 @@
+{
+ "v": 1,
+ "case": "record-featured-artist",
+ "kind": "record_resolution",
+ "section": "resolution",
+ "summary": "The heard artist is cut at 'feat.', '&', ... before matching.",
+ "origin": "synthetic",
+ "given": {
+  "catalog": [
+   {
+    "id": "rg:d8f03d5d-b5f3-3cf7-ab17-c08149acc658",
+    "artist": "Bill Laswell",
+    "title": "Baselines",
+    "tracks": [
+     {
+      "n": "A1",
+      "title": "Activate"
+     },
+     {
+      "n": "A2",
+      "title": "Work Song"
+     },
+     {
+      "n": "A3",
+      "title": "Hindsight"
+     },
+     {
+      "n": "A4",
+      "title": "Uprising"
+     },
+     {
+      "n": "B1",
+      "title": "Barricade"
+     },
+     {
+      "n": "B2",
+      "title": "Upright Man"
+     },
+     {
+      "n": "B3",
+      "title": "Moving Target"
+     },
+     {
+      "n": "B4",
+      "title": "Lowlands"
+     },
+     {
+      "n": "B5",
+      "title": "Conservation"
+     }
+    ]
+   },
+   {
+    "id": "single:bill laswell|hindsight",
+    "artist": "Bill Laswell",
+    "title": "Hindsight / Uprising",
+    "tracks": [
+     {
+      "n": "A",
+      "title": "Hindsight"
+     },
+     {
+      "n": "B",
+      "title": "Uprising"
+     }
+    ]
+   }
+  ],
+  "heard": {
+   "artist": "Bill Laswell feat. Material",
+   "titles": [
+    "Activate"
+   ]
+  },
+  "announced": null,
+  "previous_side": null
+ },
+ "expect": {
+  "record_id": "rg:d8f03d5d-b5f3-3cf7-ab17-c08149acc658",
+  "side": "A"
+ }
+}

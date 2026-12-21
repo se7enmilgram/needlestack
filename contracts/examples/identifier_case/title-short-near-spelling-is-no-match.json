@@ -1,0 +1,15 @@
+{
+ "v": 1,
+ "case": "title-short-near-spelling-is-no-match",
+ "kind": "title_match",
+ "section": "resolution",
+ "summary": "Under 8 characters, spelling must be exact.",
+ "origin": "synthetic",
+ "given": {
+  "heard": "Friend",
+  "catalog_title": "Friends"
+ },
+ "expect": {
+  "hit": 0
+ }
+}

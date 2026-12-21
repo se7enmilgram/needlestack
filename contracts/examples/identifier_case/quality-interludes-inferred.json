@@ -1,0 +1,103 @@
+{
+ "v": 1,
+ "case": "quality-interludes-inferred",
+ "kind": "take_quality",
+ "section": "quality",
+ "summary": "An unnamed intro and interlude are inferred from timing; the long track is split.",
+ "origin": "2026-12-20: Add It Up side A had been provisional (69%) on every play",
+ "given": {
+  "side": "A",
+  "side_tracks": [
+   {
+    "pos": 1,
+    "title": "Intro",
+    "len": 15.2
+   },
+   {
+    "pos": 2,
+    "title": "Waiting for the Bus",
+    "len": 127.8
+   },
+   {
+    "pos": 3,
+    "title": "Blister in the Sun",
+    "len": 144.4
+   },
+   {
+    "pos": 4,
+    "title": "Gone Daddy Gone",
+    "len": 185.3
+   },
+   {
+    "pos": 5,
+    "title": "Gordon’s Message",
+    "len": 27.9
+   },
+   {
+    "pos": 6,
+    "title": "Gimme the Car",
+    "len": 305.4
+   }
+  ],
+  "play": {
+   "duration_s": 792.5,
+   "tracks": [
+    {
+     "pos": 2,
+     "start_t": 16.5,
+     "end_t": 140.5,
+     "source": "gap"
+    },
+    {
+     "pos": 3,
+     "start_t": 140.5,
+     "end_t": 281.0,
+     "source": "gap"
+    },
+    {
+     "pos": 4,
+     "start_t": 281.0,
+     "end_t": 489.0,
+     "source": "gap"
+    },
+    {
+     "pos": 6,
+     "start_t": 489.0,
+     "end_t": 782.5,
+     "source": "gap"
+    }
+   ]
+  }
+ },
+ "expect": {
+  "tracks": [
+   {
+    "pos": 1,
+    "verdict": "inferred"
+   },
+   {
+    "pos": 2,
+    "verdict": "ok"
+   },
+   {
+    "pos": 3,
+    "verdict": "ok"
+   },
+   {
+    "pos": 4,
+    "verdict": "split"
+   },
+   {
+    "pos": 5,
+    "verdict": "inferred"
+   },
+   {
+    "pos": 6,
+    "verdict": "ok"
+   }
+  ],
+  "coverage": 0.976,
+  "coverage_tol": 0.01,
+  "verdict": "clean"
+ }
+}

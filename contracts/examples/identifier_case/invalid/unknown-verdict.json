@@ -1,0 +1,100 @@
+{
+ "v": 1,
+ "case": "quality-clean-side",
+ "kind": "take_quality",
+ "section": "quality",
+ "summary": "Every track within 10% of its published length.",
+ "origin": "synthetic",
+ "given": {
+  "side": "B",
+  "side_tracks": [
+   {
+    "pos": 1,
+    "title": "Barricade",
+    "len": 246.0
+   },
+   {
+    "pos": 2,
+    "title": "Upright Man",
+    "len": 230.0
+   },
+   {
+    "pos": 3,
+    "title": "Moving Target",
+    "len": 111.0
+   },
+   {
+    "pos": 4,
+    "title": "Lowlands",
+    "len": 264.0
+   },
+   {
+    "pos": 5,
+    "title": "Conservation",
+    "len": 291.0
+   }
+  ],
+  "play": {
+   "duration_s": 1141,
+   "tracks": [
+    {
+     "pos": 1,
+     "start_t": 0,
+     "end_t": 247,
+     "source": "gap"
+    },
+    {
+     "pos": 2,
+     "start_t": 247,
+     "end_t": 476,
+     "source": "gap"
+    },
+    {
+     "pos": 3,
+     "start_t": 476,
+     "end_t": 588,
+     "source": "gap"
+    },
+    {
+     "pos": 4,
+     "start_t": 588,
+     "end_t": 851,
+     "source": "gap"
+    },
+    {
+     "pos": 5,
+     "start_t": 851,
+     "end_t": 1141,
+     "source": "gap"
+    }
+   ]
+  }
+ },
+ "expect": {
+  "tracks": [
+   {
+    "pos": 1,
+    "verdict": "ok"
+   },
+   {
+    "pos": 2,
+    "verdict": "ok"
+   },
+   {
+    "pos": 3,
+    "verdict": "ok"
+   },
+   {
+    "pos": 4,
+    "verdict": "ok"
+   },
+   {
+    "pos": 5,
+    "verdict": "ok"
+   }
+  ],
+  "coverage": 0.997,
+  "coverage_tol": 0.01,
+  "verdict": "great"
+ }
+}

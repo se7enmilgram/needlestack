@@ -1,0 +1,15 @@
+{
+ "v": 1,
+ "case": "title-digits-must-agree",
+ "kind": "title_match",
+ "section": "resolution",
+ "summary": "Titles with different digits never match.",
+ "origin": "synthetic",
+ "given": {
+  "heard": "Revolution 9",
+  "catalog_title": "Revolution 1"
+ },
+ "expect": {
+  "hit": 0
+ }
+}

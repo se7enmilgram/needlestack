@@ -1,0 +1,116 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://se7enmilgram.github.io/needlestack/schemas/identifier_case.schema.json",
+ "title": "Identifier decision case",
+ "description": "One rule of docs/identifier.md pinned as data: what the identifier is given, what it must decide. Cases need no audio. Times are seconds on the play's clock; lengths are published track lengths from the catalog.",
+ "type": "object",
+ "required": ["v", "case", "kind", "section", "summary", "origin", "given", "expect"],
+ "additionalProperties": false,
+ "properties": {
+  "v": {"const": 1},
+  "case": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "description": "Unique slug; equals the file name and appears in the cases table of docs/identifier.md."},
+  "kind": {"enum": ["title_match", "record_resolution", "segmentation", "take_quality"]},
+  "section": {"enum": ["segmentation", "identification", "resolution", "announce", "quality", "lifecycle", "robustness"], "description": "Anchor in docs/identifier.md of the rule this case tests."},
+  "summary": {"type": "string", "minLength": 1},
+  "origin": {"type": "string", "minLength": 1, "description": "\"synthetic\", or the dated incident the rule came from."},
+  "given": {"type": "object"},
+  "expect": {"type": "object"}
+ },
+ "allOf": [
+  {"if": {"properties": {"kind": {"const": "title_match"}}},
+   "then": {"properties": {"given": {"$ref": "#/$defs/title_given"}, "expect": {"$ref": "#/$defs/title_expect"}}}},
+  {"if": {"properties": {"kind": {"const": "record_resolution"}}},
+   "then": {"properties": {"given": {"$ref": "#/$defs/record_given"}, "expect": {"$ref": "#/$defs/record_expect"}}}},
+  {"if": {"properties": {"kind": {"const": "segmentation"}}},
+   "then": {"properties": {"given": {"$ref": "#/$defs/segment_given"}, "expect": {"$ref": "#/$defs/segment_expect"}}}},
+  {"if": {"properties": {"kind": {"const": "take_quality"}}},
+   "then": {"properties": {"given": {"$ref": "#/$defs/quality_given"}, "expect": {"$ref": "#/$defs/quality_expect"}}}}
+ ],
+ "$defs": {
+  "record_id": {"type": "string", "pattern": "^[a-z][a-z0-9]*:.+$"},
+  "secs": {"type": "number"},
+  "title_given": {
+   "type": "object", "required": ["heard", "catalog_title"], "additionalProperties": false,
+   "properties": {"heard": {"type": "string"}, "catalog_title": {"type": "string"}}
+  },
+  "title_expect": {
+   "type": "object", "required": ["hit"], "additionalProperties": false,
+   "properties": {"hit": {"enum": [0, 1, 2], "description": "2 exact key, 1 near spelling, 0 no match."}}
+  },
+  "record_given": {
+   "type": "object", "required": ["catalog", "heard", "announced", "previous_side"], "additionalProperties": false,
+   "properties": {
+    "catalog": {"type": "array", "minItems": 1, "items": {
+     "type": "object", "required": ["id", "artist", "title", "tracks"], "additionalProperties": false,
+     "properties": {
+      "id": {"$ref": "#/$defs/record_id"}, "artist": {"type": "string"}, "title": {"type": "string"},
+      "tracks": {"type": "array", "items": {"type": "object", "required": ["n", "title"], "additionalProperties": false,
+       "properties": {"n": {"type": "string"}, "title": {"type": "string"}, "len": {"type": ["number", "null"]}}}}
+     }}},
+    "heard": {"type": "object", "required": ["artist", "titles"], "additionalProperties": false,
+     "properties": {"artist": {"type": "string"}, "titles": {"type": "array", "minItems": 1, "items": {"type": "string"},
+      "description": "Songs heard so far on this side, in order."}}},
+    "announced": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/record_id"}]},
+    "previous_side": {"oneOf": [{"type": "null"}, {"type": "object", "required": ["record_id", "ended_s_ago"],
+     "additionalProperties": false, "properties": {"record_id": {"$ref": "#/$defs/record_id"},
+      "ended_s_ago": {"type": "number", "minimum": 0}}}]}
+   }
+  },
+  "record_expect": {
+   "type": "object", "required": ["record_id", "side"], "additionalProperties": false,
+   "properties": {"record_id": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/record_id"}]},
+    "side": {"type": ["string", "null"], "pattern": "^([A-Z]+|\\?[0-9]+)$"}}
+  },
+  "segment_given": {
+   "type": "object", "required": ["window_s", "timeline", "record"], "additionalProperties": false,
+   "properties": {
+    "window_s": {"const": 0.5},
+    "timeline": {"type": "array", "minItems": 1, "description": "Consecutive stretches of constant level from t = 0.",
+     "items": {"type": "object", "required": ["db", "s"], "additionalProperties": false,
+      "properties": {"db": {"type": "number", "maximum": 0}, "s": {"type": "number", "exclusiveMinimum": 0, "multipleOf": 0.5}}}},
+    "record": {"type": "object", "required": ["known", "more_on_side"], "additionalProperties": false,
+     "properties": {"known": {"type": "boolean"}, "more_on_side": {"type": "boolean",
+      "description": "The known record has another track after the current one on this side."}}}
+   }
+  },
+  "segment_expect": {
+   "type": "object", "required": ["plays"], "additionalProperties": false,
+   "properties": {"plays": {"type": "array", "items": {
+    "type": "object", "required": ["start", "end", "closed_at", "track_starts"], "additionalProperties": false,
+    "properties": {
+     "start": {"$ref": "#/$defs/secs"},
+     "end": {"type": ["number", "null"], "description": "Last sound of the play (its measured length excludes the trailing silence); null = still playing when the timeline ends."},
+     "closed_at": {"type": ["number", "null"], "description": "When the side-over wait ran out."},
+     "track_starts": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/secs"}}
+    }}}}
+  },
+  "quality_given": {
+   "type": "object", "required": ["side", "side_tracks", "play"], "additionalProperties": false,
+   "properties": {
+    "side": {"type": "string", "pattern": "^([A-Z]+|\\?[0-9]+)$"},
+    "side_tracks": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["pos", "title", "len"],
+     "additionalProperties": false, "properties": {"pos": {"type": "integer", "minimum": 1}, "title": {"type": "string"},
+      "len": {"type": ["number", "null"], "exclusiveMinimum": 0}}}},
+    "play": {"type": "object", "required": ["duration_s", "tracks"], "additionalProperties": false, "properties": {
+     "duration_s": {"type": "number", "exclusiveMinimum": 0},
+     "tracks": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["pos", "start_t", "end_t", "source"],
+      "additionalProperties": false, "properties": {
+       "pos": {"type": "integer", "minimum": 1},
+       "start_t": {"type": "number", "description": "Negative = the play began inside this track."},
+       "end_t": {"type": ["number", "null"], "description": "null = to the end of the play."},
+       "source": {"enum": ["gap", "local", "recognizer", "length"]}}}}}}
+   }
+  },
+  "quality_expect": {
+   "type": "object", "required": ["tracks", "coverage", "coverage_tol", "verdict"], "additionalProperties": false,
+   "properties": {
+    "tracks": {"type": "array", "items": {"type": "object", "required": ["pos", "verdict"], "additionalProperties": false,
+     "properties": {"pos": {"type": "integer", "minimum": 1},
+      "verdict": {"enum": ["ok", "partial", "shifted", "inferred", "split", "assumed", "unknown", "short", "long", "cut"]}}}},
+    "coverage": {"type": ["number", "null"], "minimum": 0},
+    "coverage_tol": {"type": "number", "minimum": 0},
+    "verdict": {"enum": ["clean", "partial", "suspect"]}
+   }
+  }
+ }
+}

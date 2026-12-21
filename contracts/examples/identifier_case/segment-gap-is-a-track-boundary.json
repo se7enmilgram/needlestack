@@ -1,0 +1,42 @@
+{
+ "v": 1,
+ "case": "segment-gap-is-a-track-boundary",
+ "kind": "segmentation",
+ "section": "segmentation",
+ "summary": "1.5 s of quiet is a gap: the next sound starts a track.",
+ "origin": "synthetic",
+ "given": {
+  "window_s": 0.5,
+  "timeline": [
+   {
+    "db": -20,
+    "s": 40
+   },
+   {
+    "db": -50,
+    "s": 3
+   },
+   {
+    "db": -20,
+    "s": 40
+   }
+  ],
+  "record": {
+   "known": false,
+   "more_on_side": false
+  }
+ },
+ "expect": {
+  "plays": [
+   {
+    "start": 0,
+    "end": null,
+    "closed_at": null,
+    "track_starts": [
+     0,
+     43
+    ]
+   }
+  ]
+ }
+}

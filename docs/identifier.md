@@ -1,0 +1,363 @@
+# Identifier: specification
+
+The identifier listens to the turntable and says what is playing. It finds where tracks and sides begin and end,
+names each track, works out which record and side the play is, judges how good the play was, and stores the play's
+fingerprints so the next play of that side is recognised without help.
+
+**Status.** Not built in Needlestack yet. The behaviour below is what the prototype identifier does today (it has run
+every play since late 2026), written down so the port reproduces it on purpose rather than by accident. Every rule
+that came from a real incident says so, with the date, because those are the rules most likely to be "simplified"
+away. Rules marked **(target)** are where Needlestack deliberately differs from the prototype.
+
+**Decision cases.** The rules that can be checked without audio are pinned by fixtures in
+[`contracts/examples/identifier_case/`](../contracts/examples/identifier_case/) (schema:
+[`identifier_case.schema.json`](../contracts/schemas/identifier_case.schema.json)). Each case names the section of
+this document it tests. An implementation is conformant when it passes all of them; the [index](#cases) lists them.
+
+Contents: [vocabulary](#vocabulary) · [interfaces](#interfaces) · [modes](#modes) ·
+[1. levels and segmentation](#segmentation) · [2. naming a track](#identification) ·
+[3. which record, which side](#resolution) · [4. announcements](#announce) · [5. judging a play](#quality) ·
+[6. a play's lifecycle](#lifecycle) · [7. robustness](#robustness) · [tunables](#tunables) · [cases](#cases) ·
+[differences from the prototype](#differences)
+
+## <a id="vocabulary"></a>Vocabulary
+
+| Term | Meaning |
+|---|---|
+| **record** | A catalog entry you own (`record_id`, e.g. `rg:<release group>`), with tracks numbered `A1`, `A2`, `B1`... |
+| **side** | One physical side of a record: the letter(s) of its track numbers (`A`, `B`, `AA`), or `?N` for a record whose catalog numbering has no letters (`1`, `2`, ... : the Nth physical side heard). |
+| **play** | One continuous play of (usually) one side, from music starting to the silence that ends it. The prototype calls a play a **take**; `play_id` in events. A play has its own clock starting at 0. |
+| **track** | A song within a play, between two gaps (or between a gap and a side edge). |
+| **mark** | A point on a play's clock where a track starts, and how it is known: `gap` (silence), `local` (fingerprint match), `recognizer` (e.g. Shazam with a song offset), `length` (inferred from the published length). |
+| **prints** | Fingerprint hashes with times, extracted from the play's audio as it streams in. No audio is kept by the identifier. |
+| **published length** | A track's length in the catalog (`len`, seconds). A hint, never a fact: vinyl runs a few percent off. |
+
+## <a id="interfaces"></a>Interfaces
+
+**In:** PCM from capture (16 kHz mono is enough), the catalog (`catalog.json`: which records exist, their tracks
+and lengths), `announce` ("I'm putting this on"), `labelPlay` / `restorePlay` (a person's decisions).
+
+**Out:** events on the feed ([events.md](events.md)): `stream.changed`, `play.started`, `track.started`,
+`track.identified`, `play.ended`, `play.labelled`, `play.rejected`, `play.restored`, `record.detached`. Operations
+([api.md](api.md#identifier)): `getState`, `announce`, `listPlays`, `labelPlay`, `restorePlay`. And the **side
+state** the archive recorder follows (which play is building, when it closes, its record and side): see
+[archive.md](archive.md).
+
+The identifier never blocks the audio path: outputs (stream titles, notifications, the feed) are queued and sent from
+other threads, and events wait in an outbox (`[identifier] outbox_max`) while web-api is unreachable.
+
+## <a id="modes"></a>Modes
+
+| Mode | Config | First play of a side | Later plays |
+|---|---|---|---|
+| **local only** (default) | `[identifier] recognizers = []` | Unnamed: tracks start, the play is stored `pending`, a person labels it (`labelPlay`, or answering the catalog's question), then it is attributed. | Named from its own prints, usually within ~15 s of a track starting. |
+| **with a recognizer** | `recognizers = ["shazam"]` (opt-in; unofficial API, personal use) | Named by the recognizer; the record follows from the song titles. | Local prints first; the recognizer only when the prints don't know the record. |
+
+Everything below applies to both; the recognizer-only parts say so.
+
+## 1. <a id="segmentation"></a>Levels and segmentation
+
+The identifier measures the RMS level of every **0.5 s window** in dBFS and decides, window by window, whether it is
+sound or quiet. Thresholds are **relative** to how loud this record is playing and to what silence sounds like here,
+because both vary by record, cartridge, mixer and room.
+
+| Quantity | Rule |
+|---|---|
+| **music level** (`music_db`) | 75th percentile of recent music windows (needs 20; until then −30 dBFS). |
+| **sound level** (`ref`) | 75th percentile of the last 120 windows above the floor (needs 20). |
+| **noise floor** (`floor_db`) | `max(FLOOR_DB, median(levels heard in recent long silences) + NOISE_MARGIN_DB)` once 6 such levels exist, else `FLOOR_DB` (−70). |
+| **quiet threshold** | `max(floor, ref − DROP_DB)` (`DROP_DB` = 18). A window below it is quiet. |
+| **between sides** | after a side ends, a window counts as sound only if it is within `SIDE_START_DROP_DB` (24) of the music level. |
+
+Then:
+
+- **Gap = track boundary**: `GAP_SECS` (1.5 s) of continuous quiet. The next sound starts a new track.
+- **Side over**: continuous quiet of `SIDE_END_SECS` (10 s), or `SIDE_MORE_SECS` (20 s) when the record is known and
+  has another track after the current one **on the same side**. The play closes at the moment the wait is reached,
+  and its measured length excludes that trailing silence.
+- **A new play** starts at the first music window after a side ended (or at start-up).
+
+Why each rule exists:
+
+- **Relative quiet threshold, not a fixed one.** A quiet intro at −36 dB on a record playing at −20 is 16 dB down:
+  music, not a gap ([case](#cases) `segment-quiet-intro-does-not-split`).
+- **The noise floor follows the measured silence (2026-12-06).** With a second deck's mixer channel open, idle hum
+  sat at −64.6 dB, above the fixed −70: after a side ended the hum counted as sound, a phantom play started and
+  silence never came.
+- **Between sides only near-music level counts (2026-12-08).** Run-out-groove noise at −55 dB cleared the noise floor
+  and opened a 5-minute phantom side with 5 recognizer calls. Silence, run-out and a resting needle never start a
+  side (`segment-run-out-never-starts-a-side`).
+- **10 s, not 20, by default (2026-12-06).** Deck switches and restarts with 13–17 s pauses ran two records into one
+  play.
+- **…but 20 s when the record has more on this side (2026-12-07).** A 14 s pause inside *Dead Serious* side B closed
+  the side mid-way. **The longer wait needs the record to be known** (2026-12-19: *Baselines* side A has 12–13 s
+  pauses between tracks; the record wasn't in the catalog yet, so the 10 s rule split one side into three plays:
+  `segment-long-pause-splits-an-unknown-record`, `segment-long-pause-on-a-known-record`). An
+  [announcement](#announce) makes the record known from the first second.
+
+## 2. <a id="identification"></a>Naming a track
+
+### Local prints first
+
+While a track is unnamed, the identifier queries its own library every `LOCAL_EVERY` (5 s), starting `LOCAL_MIN_AGE`
+(6 s) into the track.
+
+- **Two in a row.** A match counts only when two consecutive confident results agree (same play of the same side,
+  consistent offset). One lucky hit is not a name.
+- **Thin clips wait.** A clip with too few *rare* prints (nothing distinctive yet: a drum intro, a held note) is not
+  looked up at all; the identifier tries again in `LOCAL_THIN_RETRY` (2.5 s) with more audio.
+- **Speed tolerance.** Fingerprint hashes encode exact frequencies, so a turntable 0.5% off would miss. A query is
+  re-hashed over a speed grid (−1.5%..+1.5%); the winning speed is reported and stays stable for the whole play.
+- **Rare prints first (2026-12-06).** Common hashes (mains hum harmonics, a held tone) match everywhere and cost most
+  of a lookup. Queries run in passes: rare prints scoped to the current record's sides, then rare prints everywhere,
+  then all prints only if the best so far was close.
+- **Then follow, don't poll.** Once matched, the published length (scaled by how this record measurably runs) says
+  when the track should end; the next check is `LOCAL_AFTER_END` (4 s) after that, not every 5 s.
+- **Back off** after `LOCAL_MISSES` (3) misses in a row (`LOCAL_BACKOFF`, 30 s): the record probably isn't in the
+  library. With a recognizer: once it names a record that has **no** stored play of this side, local lookups stop for
+  the rest of the side (they cannot succeed).
+
+### Recognizer (with a recognizer only)
+
+- **When.** At 8, 30 and 60 s into a track (20, 35, 60 s when the library has prints, so local checks at 6/11/16 s
+  get their chance first). Re-check mid-track every `RECHECK_SECS` (150 s) to catch segues, unless the length
+  schedule below applies. A call that hangs is abandoned after 30 s.
+- **Length schedule.** When the recognizer says where in the song the clip started, the next ID is scheduled for just
+  after the song should end (`LEN_ID_AFTER`, 12 s), so first plays of gapless sides still announce on time. The
+  measured/published length ratio is learnt per play within 0.9–1.1.
+- **A second opinion before announcing.** A name that *doesn't continue* the record already known for this side, or
+  is on *none* of your records, is held and re-checked ~15 s later; only a repeat is announced.
+- **Samples are not record changes (2026-12-06).** A song on none of your records while one of them is playing is a
+  sample or interpolation the recognizer latched onto (Otis Redding's "The Happy Song" inside *Dead Serious*): keep
+  the record and side; don't wipe them.
+- **No match after all tries, record known:** announce the record's next track as *probably* that song.
+
+### Announced and manual
+
+An [announcement](#announce) or a person's `labelPlay` names the record; tracks are then named from the record's
+track list as gaps arrive (`method: announced` / `manual` in `track.identified`).
+
+## 3. <a id="resolution"></a>Which record, which side
+
+### Matching a title
+
+A heard title answers to a catalog track when their **keys** match. A key is the title lower-cased, accents folded,
+apostrophes dropped, Unicode hyphens and dashes read as spaces, `&` read as "and", punctuation collapsed to spaces, with these removed:
+parenthesised or bracketed parts (`(Remastered 2024)`, `[Live]`: 2026-12-20, the recognizer named *Add It Up*'s
+"Country Death Song" from the remastered compilation, `title-edition-tag-ignored`) and a trailing ` - … remaster / version / edit /
+mono / stereo / live / mix` part. A catalog title also answers to each of its ` / ` parts.
+
+- **Exact key** = strong match (2). **Near spelling** = weak match (1): both keys at least 8 characters, the same
+  digits, and at most one edit per 8 characters. Otherwise no match (0).
+- Why the parts: "Can It Be All So Simple / Intermission" must match the recognizer's "Can It Be All so Simple"
+  (2026-12-06: it didn't, the song was held as not owned, and the next guess, a sample, was announced:
+  `title-slash-parts`).
+- Why near spellings: "Dums Dums" vs the catalog's "Dum Dums" (`title-near-spelling`). Why the digit rule:
+  "Revolution 1" is never "Revolution 9" (`title-digits-must-agree`).
+
+### Matching a record
+
+A play's record is the owned record on which **every** song heard so far on this side appears, **in track-list
+order** (positions strictly increasing; the play may start anywhere: a needle dropped mid-side is fine,
+`record-mid-side-needle-drop`). The record's artist must contain the heard artist's first credited name: the heard
+artist is cut at the first `&`, `and`, `feat.`, `ft.`, `featuring`, `x`, `with` or comma, and keyed like a title
+(`record-featured-artist`).
+
+- **One record fits:** that record.
+- **None fits** with more than one song heard: the side restarts from the latest song (skipped ahead, or a new
+  record on the same play: see record changes below).
+- **Several fit** (the same song on an LP and on a compilation you also own): prefer, in order,
+  1. the **announced** record ([announcements](#announce)), then
+  2. the record whose previous side ended less than `FLIP_SECS` (600 s) ago: a side starting soon after one ended is
+     almost always the other side of the same record;
+  3. otherwise **no record yet**: wait for a song that tells them apart.
+
+  A preference is used only if it fits; it never overrides the songs (`record-announcement-that-does-not-fit-is-ignored`).
+  2026-12-20: "Country Death Song" is on both *Add It Up (1981–1993)* and *Hallowed Ground*; side B of *Add It Up*
+  went five minutes with the compilation's name from the recognizer and no record, until "Black Girls" decided it
+  (`record-tie-is-undecided`, `record-tie-broken-by-the-flip`, `record-tie-broken-by-an-announcement`).
+- **A single and the LP it came from** tie the same way: "Hindsight" alone fits both *Baselines* and the
+  *Hindsight / Uprising* 7" (`record-single-and-lp-tie`); "Activate, Work Song, Hindsight" is only the LP.
+
+**The side** is the letter of the matched tracks' numbers (`A3` → `A`). For a letterless record (`1`..`N`), a play
+joins the `?N` side whose identified tracks overlap its own, or starts a new `?N`; tracks filled in from published
+lengths don't count toward the overlap (2026-12-08: all plays of such a record competed for one side's slots).
+
+### Record changes within a play
+
+If a different owned record starts on the same play (a second deck, a quick swap, a crossfade), the identifier
+notes where to cut: the gap before the new record's first track, else that track's estimated start. The play is
+split there when it closes, and each part is labelled with its own record.
+
+## 4. <a id="announce"></a>Announcements ("I'm putting this on")
+
+Someone says which record is going on: the console's **I'll put it on** for a request, or `announce`. The
+announcement:
+
+- applies to the **current** play if one is running and has no record yet, else to the **next** one;
+- is a **preference, not a fact**: it breaks ties and makes the record known for side-end timing, but songs that
+  don't fit it still win (needle on the wrong record, a change of mind);
+- works **wherever the needle lands**: any side, any track;
+- lapses when that record has been recognised (the request is then fulfilled), when it is withdrawn, or after
+  `ON_DECK_SECS` (45 min) without it playing.
+
+On the page, an announced request shows as **on deck**: out of the queue, above it. Withdrawn or lapsed, it goes back
+into the queue with its votes. A request closes as `played` when its record was recognised or it went on deck;
+`dropped` only when declined (2026-12-20: every close said `dropped`).
+
+**(target)** In Needlestack the console calls web-api's `fillRequest` (`how = turntable`), and web-api calls the
+identifier's `announce` with the request's `record_id`. `play.started` carries `announced` when it applies. The
+prototype keeps the on-deck record in a file its web service writes and its identifier reads.
+
+## 5. <a id="quality"></a>Judging a play
+
+When a play closes and its record and side are known, every track's **measured** length (from its mark to the next)
+is compared with its **published** length:
+
+| Verdict | When | Counts toward coverage |
+|---|---|---|
+| `ok` | within ±`TRACK_TOL` (10%) | yes, capped at the published length |
+| `partial` | the play began mid-song (mark before 0: needle dropped into it) | yes |
+| `shifted` | a too-short and a too-long neighbour that **together** measure right: one boundary in the wrong place | yes |
+| `inferred` | a short catalog track nobody named, placed by timing (below) | yes |
+| `split` | a too-long track that is exactly itself plus the unnamed short tracks after it | yes, as its published length |
+| `assumed` | its boundaries came from published lengths | yes |
+| `unknown` | no published length | yes (uncapped) |
+| `short` / `long` | outside ±10% (a skid or skip / a repeat or locked groove: `quality-skid-is-partial`, `quality-locked-groove-is-long`) | **no** |
+| `cut` | the **last** track stopped early (needle lifted or skidded off) | **no** |
+
+**Inferring short unnamed tracks (2026-12-20).** An intro or a 28 s interlude is too short for the recognizer and
+for prints. Catalog tracks of at most `INTERLUDE_S` (90 s), all with published lengths, that are **missing** between
+two named tracks (or before the first) are inferred when the stretch of the play where they belong measures their
+combined published length (±10%, never stricter than ±3 s). A named track measured `long` by exactly the missing
+short tracks after it (no gap was heard between them) is `split` at its published length. Longer missing tracks are
+never inferred: an unheard *song* is not papered over. *Add It Up* side A had been provisional on every play (69%)
+because of its 15 s "Intro" and 28 s "Gordon's Message"; with the rule it measures 98%
+(`quality-interludes-inferred`, `quality-long-missing-track-not-inferred`).
+
+**Coverage** = counted seconds ÷ the side's published length. It is not used when the catalog has no side letters
+(the "side" would be the whole album) or fewer than half the side's tracks have lengths. **Verdict:**
+
+- `suspect` when coverage < `MIN_COVERAGE` (75%);
+- else `partial` if any track is `short`, `long` or `cut`;
+- else `clean`.
+
+The play's quality score is its coverage (or the counted share of the play when coverage isn't used). `play.ended`
+carries the verdict.
+
+## 6. <a id="lifecycle"></a>A play's lifecycle
+
+```
+building ──side over──▶ labelled        record + side known, not suspect (its prints match from now on)
+                      ▶ provisional     suspect, but this side has no trusted play yet: matches on its clean tracks only
+                      ▶ pending         record unknown (not in the catalog yet), or suspect while a trusted play exists
+                      ▶ rejected        too short to keep (< RETAIN_MIN_S), discarded, or superseded
+```
+
+- **Doubtful prints are held.** Prints of `short`, `long` and `cut` tracks (for provisional plays also `assumed`) are
+  moved out of matching (2026-12-06: a dusty stylus skidded three plays of *Led Zeppelin III* into the library).
+  A person can `promote` a play to trust all of it.
+- **Keep the best few.** Each side keeps its best `MAX_TAKES_PER_SIDE` (3) labelled plays, by quality score then
+  newest; the rest are superseded (rejected, retained). The first trusted play of a side supersedes its provisional
+  ones.
+- **Every play ends up attributed (2026-12-08).** A play that isn't labelled keeps the marks it was heard with. When
+  its record arrives in the catalog (or after each side, at start-up, and on every catalog refresh), it is labelled
+  from those marks: the record with the most distinct heard titles (at least 2, or the only one), a unique best only.
+  `play.labelled` with `how: attributed`.
+- **Records that leave the catalog.** Missing from two catalog fetches in a row (never acted on when the catalog
+  looks truncated: under 90% of the last one, or tiny), its plays are detached (`record.detached`) and wait to be
+  re-attributed (an undone auto-commit, a renamed record).
+- **Retention.** Rejected plays keep prints and marks `[identifier] retain_days` (180) and can be restored; pending
+  plays are kept `pending_days` (365).
+- **A person's label wins.** `labelPlay` re-files a play whatever it was filed as before; the archive follows.
+
+## 7. <a id="robustness"></a>Robustness
+
+- **Restarts.** On shutdown mid-side the identifier saves what a restart needs; a restart within `RESUME_MAX_GAP`
+  (60 s) continues the **same** play, advancing its clock by the audio missed. Longer, and the play is closed.
+- **Locked groove.** The same audio repeating once per revolution (1.8 s at 33⅓, 1.33 s at 45) for ~17 s is
+  reported (an output can flash a light or notify); the play continues.
+- **Catalog unavailable.** Don't second-guess blind: with no catalog, every song counts as owned and nothing is
+  detached.
+- **Outputs are isolated.** A slow notifier or a dead stream-title target never delays the audio path or other
+  outputs.
+
+## <a id="tunables"></a>Tunables
+
+| Name | Default | Meaning |
+|---|---|---|
+| `WIN` | 0.5 s | level window |
+| `FLOOR_DB` | −70 dBFS | always quiet below this (stylus up ≈ −79) |
+| `DROP_DB` | 18 dB | quiet = this far below the sound level |
+| `NOISE_MARGIN_DB` | 10 dB | sound = this far above the measured idle floor |
+| `SIDE_START_DROP_DB` | 24 dB | between sides, sound = within this of the music level |
+| `GAP_SECS` | 1.5 s | quiet this long = a track boundary |
+| `SIDE_END_SECS` | 10 s | quiet this long = side over |
+| `SIDE_MORE_SECS` | 20 s | … when the known record has more on this side |
+| `FLIP_SECS` | 600 s | a side starting this soon after one ended is likely its flip |
+| `ON_DECK_SECS` | 2700 s | an announcement lapses after this |
+| `LOCAL_EVERY` / `LOCAL_MIN_AGE` | 5 s / 6 s | local lookups while a track is unnamed |
+| `LOCAL_MISSES` / `LOCAL_BACKOFF` | 3 / 30 s | back off when the library doesn't know the record |
+| `ID_AT` | 8, 30, 60 s (20, 35, 60 with prints) | recognizer tries into a track |
+| `RECHECK_SECS` | 150 s | mid-track recognizer re-check |
+| `TRACK_TOL` | 10% | measured vs published track length |
+| `INTERLUDE_S` | 90 s | unnamed catalog tracks this short may be inferred |
+| `MIN_COVERAGE` | 75% | below this a play is suspect |
+| `MAX_TAKES_PER_SIDE` | 3 | labelled plays kept per side |
+| `RESUME_MAX_GAP` | 60 s | a restart this short continues the play |
+
+## <a id="cases"></a>Decision cases
+
+Fixtures in `contracts/examples/identifier_case/`; `tests/contract/test_identifier_cases.py` checks they are valid,
+that each is listed here, and runs them against every implementation that exists. Records are ones the author owns;
+lengths are the catalog's.
+
+| Case | Section | What it pins |
+|---|---|---|
+| `title-slash-parts` | [titles](#resolution) | a catalog title answers to each ` / ` part |
+| `title-edition-tag-ignored` | [titles](#resolution) | `(Remastered 2024)` is not part of the title |
+| `title-remaster-suffix-ignored` | [titles](#resolution) | ` - 2011 Remaster` is not part of the title |
+| `title-unicode-hyphen` | [titles](#resolution) | `T‐Neck` (U+2010) is `T-Neck` |
+| `title-near-spelling` | [titles](#resolution) | one edit in 8+ characters is a weak match |
+| `title-short-near-spelling-is-no-match` | [titles](#resolution) | under 8 characters, spelling must be exact |
+| `title-digits-must-agree` | [titles](#resolution) | different digits never match |
+| `record-tie-is-undecided` | [records](#resolution) | a song on two owned records names neither |
+| `record-tie-broken-by-the-flip` | [records](#resolution) | the record whose side just ended wins a tie |
+| `record-tie-broken-by-an-announcement` | [records](#resolution), [announce](#announce) | the announced record wins a tie, before the flip |
+| `record-announcement-that-does-not-fit-is-ignored` | [announce](#announce) | songs beat announcements |
+| `record-stale-flip-is-no-preference` | [records](#resolution) | a side that ended over `FLIP_SECS` ago doesn't count |
+| `record-mid-side-needle-drop` | [records](#resolution) | a play may start anywhere on a side |
+| `record-out-of-order-does-not-fit` | [records](#resolution) | songs must follow the track list |
+| `record-single-and-lp-tie` | [records](#resolution) | a single and its LP tie on the shared song |
+| `record-lp-songs-decide` | [records](#resolution) | a song only on the LP decides it |
+| `record-featured-artist` | [records](#resolution) | "X feat. Y" matches a record by X |
+| `segment-quiet-intro-does-not-split` | [segmentation](#segmentation) | 16 dB down is music |
+| `segment-gap-is-a-track-boundary` | [segmentation](#segmentation) | 1.5 s of quiet = a gap |
+| `segment-long-pause-splits-an-unknown-record` | [segmentation](#segmentation) | 10 s ends the side when the record is unknown |
+| `segment-long-pause-on-a-known-record` | [segmentation](#segmentation) | 20 s when the known record has more on the side |
+| `segment-known-record-last-track` | [segmentation](#segmentation) | on the side's last track, a known record waits only 10 s |
+| `segment-run-out-never-starts-a-side` | [segmentation](#segmentation) | between sides, run-out noise isn't sound |
+| `quality-clean-side` | [judging](#quality) | every track within 10% |
+| `quality-interludes-inferred` | [judging](#quality) | *Add It Up* side A: intro + interlude inferred, 98% clean |
+| `quality-long-missing-track-not-inferred` | [judging](#quality) | an unheard song stays unheard: suspect |
+| `quality-shifted-boundary` | [judging](#quality) | short + long neighbours that sum right |
+| `quality-skid-is-partial` | [judging](#quality) | one short track, coverage still above 75% |
+| `quality-last-track-cut` | [judging](#quality) | the last track stopping early is `cut` |
+| `quality-locked-groove-is-long` | [judging](#quality) | a track running 50% long |
+| `quality-needle-dropped-into-a-song` | [judging](#quality) | a play starting mid-song is `partial`, still counted |
+
+## <a id="differences"></a>Differences from the prototype
+
+| Prototype | Needlestack (target) |
+|---|---|
+| Reads the live MP3 stream back from Icecast | reads PCM from capture |
+| Recognizer always on | local only by default; recognizers opt-in |
+| Calls outputs directly (stream titles, notifications, lights) | emits events; outputs are separate subscribers |
+| On-deck record shared through a file | web-api `fillRequest` → identifier `announce` |
+| Writes a side-state file for the archive recorder | the same state as part of `getState` / the feed (to be specified with the port) |
+| Catalog fetched from the published site every 10 min | reads the catalog component (`getCatalog`) |
+| Tunables in environment variables | `[identifier]` config keys, defaults as above |
+
+Open for the port: whether the segmenter's quantities (music level, noise floor) are exposed in `getState` for
+calibration (the schema has `music_db` and `floor_db`); how a recognizer plugin declares its clip length and
+offset reporting; and whether `INTERLUDE_S` should scale with the side's length.

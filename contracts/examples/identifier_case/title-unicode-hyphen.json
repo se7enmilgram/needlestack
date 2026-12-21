@@ -1,0 +1,15 @@
+{
+ "v": 1,
+ "case": "title-unicode-hyphen",
+ "kind": "title_match",
+ "section": "resolution",
+ "summary": "Unicode hyphens and dashes read as ASCII punctuation.",
+ "origin": "synthetic",
+ "given": {
+  "heard": "Brooklyn to T-Neck",
+  "catalog_title": "Brooklyn to T‐Neck"
+ },
+ "expect": {
+  "hit": 2
+ }
+}

@@ -1,0 +1,85 @@
+{
+ "v": 1,
+ "case": "quality-skid-is-partial",
+ "kind": "take_quality",
+ "section": "quality",
+ "summary": "A skid shortens one track; coverage stays above 75%: partial.",
+ "origin": "2026-12-06: a dusty stylus skidded Led Zeppelin III",
+ "given": {
+  "side": "B",
+  "side_tracks": [
+   {
+    "pos": 1,
+    "title": "Hallowed Ground",
+    "len": 257.0
+   },
+   {
+    "pos": 2,
+    "title": "Sweet Misery Blues",
+    "len": 170.0
+   },
+   {
+    "pos": 3,
+    "title": "Black Girls",
+    "len": 341.7
+   },
+   {
+    "pos": 4,
+    "title": "It’s Gonna Rain",
+    "len": 250.0
+   }
+  ],
+  "play": {
+   "duration_s": 959,
+   "tracks": [
+    {
+     "pos": 1,
+     "start_t": 0,
+     "end_t": 257,
+     "source": "gap"
+    },
+    {
+     "pos": 2,
+     "start_t": 257,
+     "end_t": 367,
+     "source": "gap"
+    },
+    {
+     "pos": 3,
+     "start_t": 367,
+     "end_t": 709,
+     "source": "gap"
+    },
+    {
+     "pos": 4,
+     "start_t": 709,
+     "end_t": 959,
+     "source": "gap"
+    }
+   ]
+  }
+ },
+ "expect": {
+  "tracks": [
+   {
+    "pos": 1,
+    "verdict": "ok"
+   },
+   {
+    "pos": 2,
+    "verdict": "short"
+   },
+   {
+    "pos": 3,
+    "verdict": "ok"
+   },
+   {
+    "pos": 4,
+    "verdict": "ok"
+   }
+  ],
+  "coverage": 0.833,
+  "coverage_tol": 0.01,
+  "verdict": "partial"
+ }
+}

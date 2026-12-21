@@ -1,0 +1,15 @@
+{
+ "v": 1,
+ "case": "title-edition-tag-ignored",
+ "kind": "title_match",
+ "section": "resolution",
+ "summary": "A parenthesised edition tag is not part of the title.",
+ "origin": "2026-12-20: the recognizer named the remastered compilation",
+ "given": {
+  "heard": "Country Death Song (Remastered 2024)",
+  "catalog_title": "Country Death Song"
+ },
+ "expect": {
+  "hit": 2
+ }
+}

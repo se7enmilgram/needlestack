@@ -1,0 +1,90 @@
+{
+ "v": 1,
+ "case": "quality-long-missing-track-not-inferred",
+ "kind": "take_quality",
+ "section": "quality",
+ "summary": "An unheard song (over 90 s) is never inferred: the play stays suspect.",
+ "origin": "synthetic",
+ "given": {
+  "side": "A",
+  "side_tracks": [
+   {
+    "pos": 1,
+    "title": "Immigrant Song",
+    "len": 144.3
+   },
+   {
+    "pos": 2,
+    "title": "Friends",
+    "len": 232.8
+   },
+   {
+    "pos": 3,
+    "title": "Celebration Day",
+    "len": 205.7
+   },
+   {
+    "pos": 4,
+    "title": "Since I’ve Been Loving You",
+    "len": 443.5
+   },
+   {
+    "pos": 5,
+    "title": "Out on the Tiles",
+    "len": 241.2
+   }
+  ],
+  "play": {
+   "duration_s": 1270,
+   "tracks": [
+    {
+     "pos": 1,
+     "start_t": 0,
+     "end_t": 379,
+     "source": "gap"
+    },
+    {
+     "pos": 3,
+     "start_t": 379,
+     "end_t": 585,
+     "source": "gap"
+    },
+    {
+     "pos": 4,
+     "start_t": 585,
+     "end_t": 1029,
+     "source": "gap"
+    },
+    {
+     "pos": 5,
+     "start_t": 1029,
+     "end_t": 1270,
+     "source": "gap"
+    }
+   ]
+  }
+ },
+ "expect": {
+  "tracks": [
+   {
+    "pos": 1,
+    "verdict": "long"
+   },
+   {
+    "pos": 3,
+    "verdict": "ok"
+   },
+   {
+    "pos": 4,
+    "verdict": "ok"
+   },
+   {
+    "pos": 5,
+    "verdict": "ok"
+   }
+  ],
+  "coverage": 0.702,
+  "coverage_tol": 0.01,
+  "verdict": "suspect"
+ }
+}

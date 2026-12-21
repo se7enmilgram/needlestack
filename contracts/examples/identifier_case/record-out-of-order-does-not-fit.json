@@ -1,0 +1,119 @@
+{
+ "v": 1,
+ "case": "record-out-of-order-does-not-fit",
+ "kind": "record_resolution",
+ "section": "resolution",
+ "summary": "Songs must follow the track list.",
+ "origin": "synthetic",
+ "given": {
+  "catalog": [
+   {
+    "id": "rg:c03aba2b-48ad-384b-b48a-de669eeffde7",
+    "artist": "Violent Femmes",
+    "title": "Add It Up (1981–1993)",
+    "tracks": [
+     {
+      "n": "A1",
+      "title": "Intro"
+     },
+     {
+      "n": "A2",
+      "title": "Waiting for the Bus"
+     },
+     {
+      "n": "A3",
+      "title": "Blister in the Sun"
+     },
+     {
+      "n": "A4",
+      "title": "Gone Daddy Gone"
+     },
+     {
+      "n": "A5",
+      "title": "Gordon’s Message"
+     },
+     {
+      "n": "A6",
+      "title": "Gimme the Car"
+     },
+     {
+      "n": "B1",
+      "title": "Country Death Song"
+     },
+     {
+      "n": "B2",
+      "title": "Black Girls"
+     },
+     {
+      "n": "B3",
+      "title": "Jesus Walking on the Water"
+     },
+     {
+      "n": "B4",
+      "title": "36‐24‐36"
+     },
+     {
+      "n": "B5",
+      "title": "I Held Her in My Arms"
+     }
+    ]
+   },
+   {
+    "id": "rg:ac908ab8-92fd-3545-a531-e7f7cae5bd9f",
+    "artist": "Violent Femmes",
+    "title": "Hallowed Ground",
+    "tracks": [
+     {
+      "n": "A1",
+      "title": "Country Death Song"
+     },
+     {
+      "n": "A2",
+      "title": "I Hear the Rain"
+     },
+     {
+      "n": "A3",
+      "title": "Never Tell"
+     },
+     {
+      "n": "A4",
+      "title": "Jesus Walking on the Water"
+     },
+     {
+      "n": "A5",
+      "title": "I Know It’s True but I’m Sorry to Say"
+     },
+     {
+      "n": "B1",
+      "title": "Hallowed Ground"
+     },
+     {
+      "n": "B2",
+      "title": "Sweet Misery Blues"
+     },
+     {
+      "n": "B3",
+      "title": "Black Girls"
+     },
+     {
+      "n": "B4",
+      "title": "It’s Gonna Rain"
+     }
+    ]
+   }
+  ],
+  "heard": {
+   "artist": "Violent Femmes",
+   "titles": [
+    "Black Girls",
+    "Country Death Song"
+   ]
+  },
+  "announced": null,
+  "previous_side": null
+ },
+ "expect": {
+  "record_id": null,
+  "side": null
+ }
+}

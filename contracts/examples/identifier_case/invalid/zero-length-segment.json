@@ -1,0 +1,41 @@
+{
+ "v": 1,
+ "case": "segment-quiet-intro-does-not-split",
+ "kind": "segmentation",
+ "section": "segmentation",
+ "summary": "A passage 16 dB below the music is music, not a gap.",
+ "origin": "synthetic",
+ "given": {
+  "window_s": 0.5,
+  "timeline": [
+   {
+    "db": -20,
+    "s": 0
+   },
+   {
+    "db": -36,
+    "s": 15
+   },
+   {
+    "db": -20,
+    "s": 30
+   }
+  ],
+  "record": {
+   "known": false,
+   "more_on_side": false
+  }
+ },
+ "expect": {
+  "plays": [
+   {
+    "start": 0,
+    "end": null,
+    "closed_at": null,
+    "track_starts": [
+     0
+    ]
+   }
+  ]
+ }
+}

@@ -1,0 +1,15 @@
+{
+ "v": 1,
+ "case": "title-remaster-suffix-ignored",
+ "kind": "title_match",
+ "section": "resolution",
+ "summary": "A trailing ' - <year> Remaster' is not part of the title.",
+ "origin": "synthetic",
+ "given": {
+  "heard": "Immigrant Song - 2011 Remaster",
+  "catalog_title": "Immigrant Song"
+ },
+ "expect": {
+  "hit": 2
+ }
+}

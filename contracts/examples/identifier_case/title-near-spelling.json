@@ -1,0 +1,15 @@
+{
+ "v": 1,
+ "case": "title-near-spelling",
+ "kind": "title_match",
+ "section": "resolution",
+ "summary": "One edit in 8+ characters is a weak match.",
+ "origin": "2026-12-06: Dead Serious; held as not continuing the record, then a sample took over",
+ "given": {
+  "heard": "Dums Dums",
+  "catalog_title": "Dum Dums"
+ },
+ "expect": {
+  "hit": 1
+ }
+}

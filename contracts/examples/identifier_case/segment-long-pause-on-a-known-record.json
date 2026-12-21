@@ -1,0 +1,42 @@
+{
+ "v": 1,
+ "case": "segment-long-pause-on-a-known-record",
+ "kind": "segmentation",
+ "section": "segmentation",
+ "summary": "A known record with more on this side waits 20 s.",
+ "origin": "2026-12-07: Dead Serious side B closed mid-side on a 14 s pause",
+ "given": {
+  "window_s": 0.5,
+  "timeline": [
+   {
+    "db": -20,
+    "s": 60
+   },
+   {
+    "db": -50,
+    "s": 12
+   },
+   {
+    "db": -20,
+    "s": 30
+   }
+  ],
+  "record": {
+   "known": true,
+   "more_on_side": true
+  }
+ },
+ "expect": {
+  "plays": [
+   {
+    "start": 0,
+    "end": null,
+    "closed_at": null,
+    "track_starts": [
+     0,
+     72
+    ]
+   }
+  ]
+ }
+}

@@ -1,0 +1,100 @@
+{
+ "v": 1,
+ "case": "quality-needle-dropped-into-a-song",
+ "kind": "take_quality",
+ "section": "quality",
+ "summary": "A play that begins mid-song: that track is partial and still counts.",
+ "origin": "synthetic",
+ "given": {
+  "side": "A",
+  "side_tracks": [
+   {
+    "pos": 1,
+    "title": "Country Death Song",
+    "len": 300.0
+   },
+   {
+    "pos": 2,
+    "title": "I Hear the Rain",
+    "len": 92.3
+   },
+   {
+    "pos": 3,
+    "title": "Never Tell",
+    "len": 428.0
+   },
+   {
+    "pos": 4,
+    "title": "Jesus Walking on the Water",
+    "len": 185.0
+   },
+   {
+    "pos": 5,
+    "title": "I Know It’s True but I’m Sorry to Say",
+    "len": 308.0
+   }
+  ],
+  "play": {
+   "duration_s": 1193,
+   "tracks": [
+    {
+     "pos": 1,
+     "start_t": -120,
+     "end_t": 180,
+     "source": "recognizer"
+    },
+    {
+     "pos": 2,
+     "start_t": 180,
+     "end_t": 272,
+     "source": "gap"
+    },
+    {
+     "pos": 3,
+     "start_t": 272,
+     "end_t": 700,
+     "source": "gap"
+    },
+    {
+     "pos": 4,
+     "start_t": 700,
+     "end_t": 885,
+     "source": "gap"
+    },
+    {
+     "pos": 5,
+     "start_t": 885,
+     "end_t": 1193,
+     "source": "gap"
+    }
+   ]
+  }
+ },
+ "expect": {
+  "tracks": [
+   {
+    "pos": 1,
+    "verdict": "partial"
+   },
+   {
+    "pos": 2,
+    "verdict": "ok"
+   },
+   {
+    "pos": 3,
+    "verdict": "ok"
+   },
+   {
+    "pos": 4,
+    "verdict": "ok"
+   },
+   {
+    "pos": 5,
+    "verdict": "ok"
+   }
+  ],
+  "coverage": 0.908,
+  "coverage_tol": 0.01,
+  "verdict": "clean"
+ }
+}

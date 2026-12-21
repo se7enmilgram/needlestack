@@ -41,6 +41,9 @@ side is identified locally.
 
 ## identifier
 
+What these operations decide (segmentation, naming, which record and side, play quality) is specified in
+[identifier.md](identifier.md).
+
 | operationId | call | access | purpose |
 |---|---|---|---|
 | `getState` | `GET /state` | lan | Levels, current play, outbox depth (diagnostics) |

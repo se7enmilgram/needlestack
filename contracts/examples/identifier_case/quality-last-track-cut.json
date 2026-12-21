@@ -1,0 +1,100 @@
+{
+ "v": 1,
+ "case": "quality-last-track-cut",
+ "kind": "take_quality",
+ "section": "quality",
+ "summary": "The last track stopping early (needle lifted) is cut.",
+ "origin": "synthetic",
+ "given": {
+  "side": "B",
+  "side_tracks": [
+   {
+    "pos": 1,
+    "title": "Country Death Song",
+    "len": 302.7
+   },
+   {
+    "pos": 2,
+    "title": "Black Girls",
+    "len": 341.3
+   },
+   {
+    "pos": 3,
+    "title": "Jesus Walking on the Water",
+    "len": 186.8
+   },
+   {
+    "pos": 4,
+    "title": "36‐24‐36",
+    "len": 108.4
+   },
+   {
+    "pos": 5,
+    "title": "I Held Her in My Arms",
+    "len": 181.3
+   }
+  ],
+  "play": {
+   "duration_s": 1030,
+   "tracks": [
+    {
+     "pos": 1,
+     "start_t": 0,
+     "end_t": 303,
+     "source": "gap"
+    },
+    {
+     "pos": 2,
+     "start_t": 303,
+     "end_t": 644,
+     "source": "gap"
+    },
+    {
+     "pos": 3,
+     "start_t": 644,
+     "end_t": 831,
+     "source": "gap"
+    },
+    {
+     "pos": 4,
+     "start_t": 831,
+     "end_t": 939,
+     "source": "gap"
+    },
+    {
+     "pos": 5,
+     "start_t": 939,
+     "end_t": null,
+     "source": "gap"
+    }
+   ]
+  }
+ },
+ "expect": {
+  "tracks": [
+   {
+    "pos": 1,
+    "verdict": "ok"
+   },
+   {
+    "pos": 2,
+    "verdict": "ok"
+   },
+   {
+    "pos": 3,
+    "verdict": "ok"
+   },
+   {
+    "pos": 4,
+    "verdict": "ok"
+   },
+   {
+    "pos": 5,
+    "verdict": "cut"
+   }
+  ],
+  "coverage": 0.838,
+  "coverage_tol": 0.01,
+  "verdict": "partial"
+ }
+}

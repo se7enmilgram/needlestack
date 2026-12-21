@@ -1,0 +1,100 @@
+{
+ "v": 1,
+ "case": "quality-locked-groove-is-long",
+ "kind": "take_quality",
+ "section": "quality",
+ "summary": "A track running 50% long (a repeat or locked groove) is long.",
+ "origin": "synthetic",
+ "given": {
+  "side": "B",
+  "side_tracks": [
+   {
+    "pos": 1,
+    "title": "Gallows Pole",
+    "len": 291.7
+   },
+   {
+    "pos": 2,
+    "title": "Tangerine",
+    "len": 189.3
+   },
+   {
+    "pos": 3,
+    "title": "That’s the Way",
+    "len": 336.9
+   },
+   {
+    "pos": 4,
+    "title": "Bron‐Yr‐Aur Stomp",
+    "len": 257.4
+   },
+   {
+    "pos": 5,
+    "title": "Hats Off to (Roy) Harper",
+    "len": 220.5
+   }
+  ],
+  "play": {
+   "duration_s": 1391,
+   "tracks": [
+    {
+     "pos": 1,
+     "start_t": 0,
+     "end_t": 292,
+     "source": "gap"
+    },
+    {
+     "pos": 2,
+     "start_t": 292,
+     "end_t": 576,
+     "source": "gap"
+    },
+    {
+     "pos": 3,
+     "start_t": 576,
+     "end_t": 913,
+     "source": "gap"
+    },
+    {
+     "pos": 4,
+     "start_t": 913,
+     "end_t": 1170,
+     "source": "gap"
+    },
+    {
+     "pos": 5,
+     "start_t": 1170,
+     "end_t": 1391,
+     "source": "gap"
+    }
+   ]
+  }
+ },
+ "expect": {
+  "tracks": [
+   {
+    "pos": 1,
+    "verdict": "ok"
+   },
+   {
+    "pos": 2,
+    "verdict": "long"
+   },
+   {
+    "pos": 3,
+    "verdict": "ok"
+   },
+   {
+    "pos": 4,
+    "verdict": "ok"
+   },
+   {
+    "pos": 5,
+    "verdict": "ok"
+   }
+  ],
+  "coverage": 0.854,
+  "coverage_tol": 0.01,
+  "verdict": "partial"
+ }
+}

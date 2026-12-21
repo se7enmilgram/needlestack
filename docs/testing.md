@@ -47,6 +47,7 @@ identifier is ported. Regenerate goldens only on purpose: `tools/regen_golden.py
 | Contract | `tests/contract/` | schemas, fixtures, docs and OpenAPI agree; feed semantics; `fold_now`; config defaults; access rules |
 | Provider | `<component>` tests | what it emits/serves validates strictly (identifier events, `catalog.json`, `/now == fold_now(feed)`) |
 | Consumer | `<component>` tests | it accepts every valid fixture tolerantly, skips unknown types; uses fakes, never a live peer |
+| Decision cases | `tests/contract/test_identifier_cases.py` | the [identifier spec](identifier.md)'s rules, as data with no audio (`contracts/examples/identifier_case/`): every case listed in the spec has a fixture and every implementation decides it as written |
 | Replay | identifier tests | synthetic side + truth → expected events (quiet intros don't split, run-out doesn't start, skids) |
 | Smoke | CI, Compose | all services on one host; a synthetic side produces a valid `/now` and `catalog.json` |
 
