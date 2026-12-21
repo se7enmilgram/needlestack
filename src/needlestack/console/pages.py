@@ -19,7 +19,7 @@ input{font:inherit;padding:.3em .5em;background:#222;color:#eee;border:1px solid
 .cols h3{margin:.4em 0}select{font:inherit;padding:.25em;background:#222;color:#eee;border:1px solid #555;border-radius:6px;max-width:100%}
 table.tl{border-collapse:collapse;margin:.3em 0;font-size:.92em}table.tl td{padding:.05em .5em .05em 0}table.tl td.r{text-align:right}
 .deckmark{color:#8d8}.grip{display:none;cursor:grab;color:#888;margin-right:.4em;user-select:none;font-size:1.1em}
-@media(pointer:fine) and (min-width:821px){.grip{display:inline}}.pitem.dragging{opacity:.45;border-style:dashed}"""
+@media(min-width:821px){.grip{display:inline;touch-action:none}}.pitem.dragging{opacity:.45;border-style:dashed}"""
 
 # Live planning: pick a side and the From/To lists show only its tracks; the preview counts them (untimed = 3:00).
 PLAN_JS = """<script>function nsPlan(f){const s=f.side.value;for(const sel of [f.from,f.to]){let a=null,z=null;
@@ -31,8 +31,8 @@ t=Math.round(t);const m=Math.floor(t/60)+':'+String(t%60).padStart(2,'0');
 f.querySelector('.pv').textContent=ok?n+' track'+(n==1?'':'s')+' · '+(k?'≈':'')+m+(k?' ('+k+' at 3:00)':''):'To is before From'}
 document.addEventListener('change',ev=>{const f=ev.target.form;if(f&&f.classList.contains('plan'))nsPlan(f)})
 let nsDragEl=null;window.nsDrag=false;
-document.addEventListener('mousedown',ev=>{const g=ev.target.closest&&ev.target.closest('.grip');if(g)g.closest('.pitem').draggable=true});
-document.addEventListener('mouseup',()=>{if(!nsDragEl)document.querySelectorAll('.pitem[draggable=true]').forEach(c=>c.draggable=false)});
+document.addEventListener('pointerdown',ev=>{const g=ev.target.closest&&ev.target.closest('.grip');if(g)g.closest('.pitem').draggable=true});
+document.addEventListener('pointerup',()=>{if(!nsDragEl)document.querySelectorAll('.pitem[draggable=true]').forEach(c=>c.draggable=false)});
 document.addEventListener('dragstart',ev=>{const c=ev.target.closest&&ev.target.closest('.pitem');if(!c)return;nsDragEl=c;window.nsDrag=true;
 c.classList.add('dragging');ev.dataTransfer.effectAllowed='move';ev.dataTransfer.setData('text/plain',c.dataset.rid)});
 document.addEventListener('dragover',ev=>{if(!nsDragEl)return;const l=nsDragEl.parentElement;if(!l.contains(ev.target))return;ev.preventDefault();
