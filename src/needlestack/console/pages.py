@@ -18,7 +18,7 @@ input{font:inherit;padding:.3em .5em;background:#222;color:#eee;border:1px solid
 .cols{display:grid;grid-template-columns:1fr 1fr;gap:1em;align-items:start}@media(max-width:820px){.cols{grid-template-columns:1fr}}
 .cols h3{margin:.4em 0}select{font:inherit;padding:.25em;background:#222;color:#eee;border:1px solid #555;border-radius:6px;max-width:100%}
 table.tl{border-collapse:collapse;margin:.3em 0;font-size:.92em}table.tl td{padding:.05em .5em .05em 0}table.tl td.r{text-align:right}
-.deckmark{color:#8d8}#ns-toast{position:fixed;right:1em;bottom:1em;max-width:28em;padding:.6em .9em;border-radius:8px;background:#243;
+.deckmark{color:#8d8}button.prep{background:#553;border-color:#aa6}.prepnote{color:#dd8;font-size:.9em;margin-top:.3em}#ns-toast{position:fixed;right:1em;bottom:1em;max-width:28em;padding:.6em .9em;border-radius:8px;background:#243;
 border:1px solid #475;transition:opacity .4s;opacity:0;z-index:9}#ns-toast.bad{background:#422;border-color:#744}.grip{display:none;cursor:grab;color:#888;margin-right:.4em;user-select:none;font-size:1.1em}
 @media(min-width:821px){.grip{display:inline;touch-action:none}}.pitem.dragging{opacity:.45;border-style:dashed}"""
 
@@ -244,7 +244,11 @@ def requests_live(now, csrf, tz="UTC", sides=None, where=None, tracks=None, plan
     head = (f'<div class="card"><b>Party</b> {"on" if now.get("party") else "off"} · requests <b>{e(mode)}</b>'
             + (f' · ends {datetime.fromtimestamp(now["party_ends"], ZoneInfo(tz)):%H:%M}' if now.get("party_ends") else "")
             + '<div class="row">' + "".join(_btn("/party", f"Requests {m}", csrf, "go" if m == mode else "", mode=m)
-                                           for m in ("auto", "open", "closed")) + "</div></div>")
+                                           for m in ("auto", "open", "closed"))
+            + _btn("/party", "Prep: on" if now.get("prep") else "Prep: off", csrf, "prep" if now.get("prep") else "",
+                   prep="off" if now.get("prep") else "on")
+            + "</div>" + ('<div class="prepnote">Prep mode: playing records doesn\'t fill requests (on deck still does).</div>'
+                          if now.get("prep") else "") + "</div>")
     deck = now.get("on_deck")
     if deck:
         rid = deck["id"]

@@ -130,6 +130,10 @@
      }
     }
    ]
+  },
+  "prep": {
+   "type": "boolean",
+   "description": "Prep mode (the host is auditioning records): a play doesn't fill its request; on deck still does. Absent = off. Shown to the host's console; a public page needn't show it."
   }
  },
  "allOf": [

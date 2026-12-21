@@ -35,7 +35,7 @@ def _record(f):
 
 # route pattern -> (operationId, path params from the match, body from the form, page to return to)
 ACTIONS = {
-    r"/party": ("setParty", lambda m, f: {}, lambda f: {"mode": f.get("mode", "")}, "/requests"),
+    r"/party": ("setParty", lambda m, f: {}, lambda f: {"prep": f["prep"] == "on"} if "prep" in f else {"mode": f.get("mode", "")}, "/requests"),
     r"/requests/(?P<id>[^/]+)/fill": ("fillRequest", lambda m, f: {"id": m["id"]}, lambda f: {"how": f.get("how", "")}, "/requests"),
     r"/party/requests": ("hostRequest", lambda m, f: {}, lambda f: {"record_id": f.get("record_id", "").strip()}, "/requests"),
     r"/requests/(?P<id>[^/]+)/drop": ("dropRequest", lambda m, f: {"id": m["id"]}, lambda f: None, "/requests"),
@@ -374,6 +374,9 @@ def make_handler(con):
                             else f"Filed as {r['artist']} - {r['title']}." if r
                             else {"undo": "Undone: removed from the catalog.", "guest": "Marked as a guest's record.",
                                   "skip": "Skipped."}.get((out or {}).get("answer"), "Answered."))
+                elif 200 <= code < 300 and op_id == "setParty" and "prep" in payload:
+                    note = ("Prep mode on: playing records won't fill requests (on deck still does)." if payload["prep"]
+                            else "Prep mode off: playing a requested record fills its request again.")
                 elif code == 200 and op_id == "hostRequest":
                     note = "Already in the queue: counted your vote."
                 elif 200 <= code < 300:

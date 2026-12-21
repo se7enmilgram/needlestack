@@ -906,6 +906,10 @@
             "null"
           ],
           "description": "Epoch seconds; null while held open by hand."
+        },
+        "prep": {
+          "type": "boolean",
+          "description": "Prep mode: plays don't fill requests (on deck still does)."
         }
       }
     },

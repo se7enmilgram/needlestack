@@ -128,7 +128,7 @@ class FakeComponents:
             return 201, {"id": body["record_id"], "artist": "Joy Division", "title": "Unknown Pleasures",
                          "record_id": body["record_id"], "at": 1765400090.0, "votes": 1}
         if path == "/party":
-            return 200, {"active": True, "mode": body["mode"]}
+            return 200, {"active": True, "mode": body.get("mode", "auto"), **({"prep": body["prep"]} if "prep" in body else {})}
         if path == "/sessions" and method == "GET":
             return 200, self.sessions
         if path == "/sessions" and method == "POST":
@@ -662,3 +662,21 @@ def test_requests_that_leave_the_queue_can_be_re_added_in_one_click(console):
 def test_buttons_on_the_requests_page_update_in_place():
     from needlestack.console import pages
     assert "addEventListener('submit'" in pages.PLAN_JS and "'.live'" in pages.PLAN_JS and "nsToast" in pages.PLAN_JS
+
+
+# ---------- prep mode ----------
+
+def test_prep_mode_toggle_on_the_party_card(console):
+    from needlestack.console import pages
+    off = pages.requests_live({"party": True, "requests_mode": "auto", "requests": []}, "c")
+    assert "Prep: off" in off and 'name="prep" value="on"' in off and "Prep mode:" not in off
+    on = pages.requests_live({"party": True, "requests_mode": "auto", "requests": [], "prep": True}, "c")
+    assert "Prep: on" in on and 'name="prep" value="off"' in on and "Prep mode: playing records" in on
+    console.login()
+    st, h, _ = console.req("POST", "/party", {"csrf": console.csrf(), "prep": "on"})
+    assert st == 303 and "Prep%20mode%20on" in h["Location"]
+    assert console.fake.calls[-1][:3] == ("POST", "/party", {"prep": True})
+    console.req("POST", "/party", {"csrf": console.csrf(), "prep": "off"})
+    assert console.fake.calls[-1][:3] == ("POST", "/party", {"prep": False})
+    console.req("POST", "/party", {"csrf": console.csrf(), "mode": "open"})
+    assert console.fake.calls[-1][:3] == ("POST", "/party", {"mode": "open"})

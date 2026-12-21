@@ -157,9 +157,6 @@
   },
   "set_party": {
    "type": "object",
-   "required": [
-    "mode"
-   ],
    "additionalProperties": false,
    "properties": {
     "mode": {
@@ -168,8 +165,13 @@
       "open",
       "closed"
      ]
+    },
+    "prep": {
+     "type": "boolean"
     }
-   }
+   },
+   "minProperties": 1,
+   "description": "mode = hold requests open / closed / automatic; prep = prep mode (plays don't fill requests; on deck still does). Either or both."
   },
   "identifier_state": {
    "type": "object",
