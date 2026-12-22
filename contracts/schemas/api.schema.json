@@ -726,7 +726,7 @@
     "dropouts",
     "chapters"
    ],
-   "description": "A private listening session (decision 55). Never on the event feed or the page.",
+   "description": "A private listening session (decision 55). Never on the event feed or the page; reachable by others only through a share link you make (and can revoke).",
    "properties": {
     "id": {
      "type": "string",
@@ -795,6 +795,17 @@
      "items": {
       "$ref": "#/$defs/session_chapter"
      }
+    },
+    "share": {
+     "oneOf": [
+      {
+       "type": "null"
+      },
+      {
+       "$ref": "#/$defs/session_share"
+      }
+     ],
+     "description": "Its share link, if you made one (null or absent = private)."
     }
    }
   },
@@ -834,6 +845,31 @@
    "properties": {
     "record_id": {
      "$ref": "event.schema.json#/$defs/record_id"
+    }
+   }
+  },
+  "session_share": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "token",
+    "path",
+    "created"
+   ],
+   "description": "A share link for a finished session: anyone with the link can listen and download until it's revoked.",
+   "properties": {
+    "token": {
+     "type": "string",
+     "pattern": "^[A-Za-z0-9_-]{20,64}$"
+    },
+    "path": {
+     "type": "string",
+     "pattern": "^/s/[A-Za-z0-9_-]{20,64}$",
+     "description": "the link's path on the public host"
+    },
+    "created": {
+     "type": "string",
+     "format": "date-time"
     }
    }
   }

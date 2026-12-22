@@ -7,7 +7,7 @@
     needlestack candidates | confirm ID | reject ID
     needlestack questions | answer Q LINK|ID|"ARTIST" "TITLE"|guest|skip [--side B]
     needlestack now
-    needlestack session start [TITLE] | stop | status | list | show ID | download ID [--cue] [-o FILE] | delete ID
+    needlestack session start [TITLE] | stop | status | list | show ID | download ID [--cue] [-o FILE] | delete ID | share ID | unshare ID
 
 Config: --config or NEEDLESTACK_CONFIG (for [urls]); admin token: NEEDLESTACK_ADMIN_TOKEN.
 Exit codes: 0 done, 1 refused / not found, 2 usage or not built yet, 3 service unreachable."""
@@ -105,7 +105,7 @@ def parser():
     p.add_argument("--side", help="which side it was (default A)")
     sub.add_parser("now", help="what's playing")
     p = sub.add_parser("session", help="private listening sessions: an MP3 with track chapters, start to stop")
-    p.add_argument("action", choices=["start", "stop", "status", "list", "show", "download", "delete"])
+    p.add_argument("action", choices=["start", "stop", "status", "list", "show", "download", "delete", "share", "unshare"])
     p.add_argument("arg", nargs="?", help="start: a title; show / download / delete: a session id")
     p.add_argument("--cue", action="store_true", help="download: the cue sheet instead of the MP3")
     p.add_argument("-o", "--out", help="download: where to write it (default: the session's title in this directory)")
@@ -205,7 +205,7 @@ def download(base, path, token, dest, out):
 
 def session(a, base, tok, out, show):
     act = a.action
-    if act in ("show", "download", "delete") and not a.arg:
+    if act in ("show", "download", "delete", "share", "unshare") and not a.arg:
         raise ValueError(f"needlestack session {act} needs a session id (see: needlestack session list)")
     if act == "start":
         code, b = call(base, "POST", "/sessions", {"title": a.arg} if a.arg else {}, tok)
@@ -247,6 +247,13 @@ def session(a, base, tok, out, show):
         if code != 200:
             return fail(out, code, b)
         out.write(f"deleted {b['id']}: {b['title']}\n")
+        return 0
+    if act in ("share", "unshare"):
+        code, b = call(base, "POST" if act == "share" else "DELETE", f"/sessions/{a.arg}/share", None, tok)
+        if code != 200:
+            raise ValueError(f"{code}: {(b or {}).get('error')}")
+        out.write(json.dumps(b) + "\n" if show else (f"{b['id']} shared: {b['share']['path']} (on your public host)\n"
+                  if act == "share" else f"{b['id']} is private again: its link no longer works\n"))
         return 0
     raise ValueError(f"unknown session action {act}")
 

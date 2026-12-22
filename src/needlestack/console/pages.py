@@ -361,7 +361,19 @@ def sessions_live(page, csrf, tz="UTC"):
             '<input name="title" placeholder="Title (optional)" maxlength="200"><button class="go">Start recording</button></div></form>')
 
 
-def sessions(page, csrf, tz="UTC"):
+def share_row(x, csrf, base=""):
+    """A finished session's share link (copy it, or stop sharing), or the button that makes one."""
+    sid, sh = x["id"], x.get("share")
+    if not sh:
+        return ('<div class="row">' + _btn(_act("sessions", sid, "share"), "Make a share link", csrf)
+                + '<span class="muted">anyone with the link can listen and download</span></div>')
+    url = (base.rstrip("/") + sh["path"]) if base else sh["path"]
+    return (f'<div class="row">🔗 <input readonly value="{e(url)}" size="52" onclick="this.select()">'
+            f'<button type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.value);this.textContent=\'Copied\'">Copy</button>'
+            + _btn(_act("sessions", sid, "share", "delete"), "Stop sharing", csrf) + "</div>")
+
+
+def sessions(page, csrf, tz="UTC", share_base=""):
     out = [f'<div id="live">{sessions_live(page, csrf, tz)}</div>']
     done = [x for x in page.get("sessions") or [] if x["status"] != "recording"]
     if not done:
@@ -383,5 +395,5 @@ def sessions(page, csrf, tz="UTC"):
         out.append(head + f'<details><summary>{len(x["chapters"])} chapter(s)</summary><ol>{chs}</ol></details>'
                    f'<div class="row"><a href="{e(_act("sessions", sid, "audio"))}">Download MP3</a>'
                    f'<a href="{e(_act("sessions", sid, "cue"))}">Cue sheet</a>'
-                   + _btn(_act("sessions", sid, "delete"), "Delete", csrf) + "</div></div>")
+                   + _btn(_act("sessions", sid, "delete"), "Delete", csrf) + "</div>" + share_row(x, csrf, share_base) + "</div>")
     return "".join(out)

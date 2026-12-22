@@ -1,6 +1,8 @@
 """Listening sessions: one MP3 (320k CBR) of everything played between start and stop, with a chapter per track.
 
 Private and separate from the archive: nothing about a session goes on the event feed, /now, the page or the RSS,
+and nobody else can reach one unless you make it a share link (an unguessable /s/<token> page with a player, the
+track list and a download; it works until you revoke it),
 and the audio comes from the capture host's session tap (raw PCM, not Icecast), so it never counts as a listener.
 Takes, the keeper and the library export never read sessions/.
 
@@ -14,9 +16,11 @@ from __future__ import annotations
 
 import argparse
 import hmac
+import html
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import threading
@@ -41,6 +45,7 @@ MIN_CHAPTER_S = 20.0         # markers closer than this are one track
 LEAD_S = 30.0                # a first marker this close to the start becomes the start
 SAVE_S = 10.0                # how often a recording session's manifest is written
 ID = re.compile(r"^\d{8}-\d{6}$")
+TOKEN = re.compile(r"^[A-Za-z0-9_-]{20,64}$")
 UNKNOWN = {"", "unknown", "unknown track", "unknown artist"}
 
 
@@ -317,6 +322,7 @@ class SessionService:
         self._lock = threading.RLock()
         self._stop = threading.Event()
         self._wait = wait or self._stop.wait
+        self._shares, self._shares_at = None, 0.0     # share token -> session id (cached; rebuilt on change)
         self.cur = None                 # the recording session's manifest (dict), shared with the recording thread
         self.thread = None
         self.dir.mkdir(parents=True, exist_ok=True)
@@ -350,6 +356,7 @@ class SessionService:
     def public(m):
         keep = ("id", "title", "status", "started", "stopped", "audio_s", "connected", "dropouts", "stopped_by", "error")
         out = {k: m.get(k) for k in keep}
+        out["share"] = m.get("share")
         out["chapters"] = [{k: c.get(k) for k in ("start_s", "end_s", "title", "artist", "how")} for c in m.get("chapters") or []]
         out["bytes"] = m.get("bytes")
         return out
@@ -533,8 +540,104 @@ class SessionService:
         if m["status"] in ("recording", "finishing"):
             return err(409, f"session {id} is {m['status']}: stop it first")
         shutil.rmtree(self._path(id))
+        self._shares = None
         self.log(f"sessions: {id} deleted")
         return 200, m
+
+    # ---------- share links ----------
+    def shareSession(self, id):
+        """A share link for a finished session (the same one again if it already has one)."""
+        code, m = self.getSession(id)
+        if code != 200:
+            return code, m
+        if m["status"] != "done":
+            return err(409, f"session {id} is {m['status']}: share it once it's done")
+        with self._lock:
+            full = self._load(id)
+            if not full.get("share"):
+                tok = secrets.token_urlsafe(16)
+                full["share"] = {"token": tok, "path": f"/s/{tok}", "created": _iso(self.clock())}
+                self._save(full)
+                self.log(f"sessions: {id} shared")
+            self._shares = None
+        return 200, self.public(full)
+
+    def unshareSession(self, id):
+        """Revoke the link: it stops working at once (a new share makes a different one)."""
+        code, m = self.getSession(id)
+        if code != 200:
+            return code, m
+        with self._lock:
+            full = self._load(id)
+            if full.get("share"):
+                full["share"] = None
+                self._save(full)
+                self.log(f"sessions: {id} no longer shared")
+            self._shares = None
+        return 200, self.public(full)
+
+    def _shared(self, token):
+        """The finished session this token shares, or None."""
+        if not TOKEN.match(token or ""):
+            return None
+        with self._lock:
+            if getattr(self, "_shares", None) is None or self.clock() - self._shares_at > 60:
+                self._shares = {(m.get("share") or {}).get("token"): m["id"] for m in self._all() if m.get("share")}
+                self._shares_at = self.clock()
+            sid = self._shares.get(token)
+        m = self._load(sid) if sid else None
+        ok = m and m.get("status") == "done" and hmac.compare_digest((m.get("share") or {}).get("token") or "", token)
+        return m if ok else None
+
+    def getSharedSession(self, token):
+        m = self._shared(token)
+        if not m:
+            return err(404, "no such link")
+        return 200, ("html", share_page(self.public(m), self.tz))
+
+    def getSharedAudio(self, token):
+        m = self._shared(token)
+        if not m:
+            return err(404, "no such link")
+        return self._file(m["id"], "session.mp3", "audio/mpeg")
+
+
+# ---------- the share page ----------
+
+def _clock(sec):
+    sec = int(sec or 0)
+    return f"{sec // 3600}:{sec // 60 % 60:02d}:{sec % 60:02d}" if sec >= 3600 else f"{sec // 60}:{sec % 60:02d}"
+
+
+def share_page(m, tz):
+    """A shared session: title, when, an audio player (seekable), the track list (click to jump), download."""
+    e = lambda x: html.escape("" if x is None else str(x), quote=True)
+    tok = m["share"]["token"]
+    when = datetime.fromisoformat(m["started"].replace("Z", "+00:00")).astimezone(tz).strftime("%a %d %b %Y · %H:%M")
+    size = f' · {m["bytes"] / 1e6:.0f} MB' if m.get("bytes") else ""
+    rows = "".join(
+        f'<li data-t="{c["start_s"]:.1f}"><a href="#" data-t="{c["start_s"]:.1f}">{_clock(c["start_s"])}</a> '
+        + (f'{e(c["artist"])} – ' if c.get("artist") else "") + e(c["title"])
+        + (' <span class="m">~</span>' if c.get("how") == "estimated" else "") + "</li>" for c in m["chapters"])
+    return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+            f'<meta name="robots" content="noindex,nofollow"><title>{e(m["title"])}</title><style>'
+            'body{font:16px/1.5 system-ui,sans-serif;margin:0 auto;max-width:44em;padding:1.2em;background:#111;color:#eee}'
+            'h1{font-size:1.4em;margin:.2em 0}.m{color:#999}audio{width:100%;margin:1em 0}a{color:#9cf}'
+            'ol{padding-left:1.4em}li{margin:.25em 0}li a{display:inline-block;min-width:4.2em;text-decoration:none}'
+            'li.on{color:#fff;font-weight:600}li.on a{color:#fff}</style></head><body>'
+            f'<h1>{e(m["title"])}</h1><div class="m">{e(when)} · {_clock(m["audio_s"])}</div>'
+            f'<audio id="a" controls preload="metadata" src="/s/{e(tok)}/audio"></audio>'
+            f'<ol id="t">{rows}</ol><p><a href="/s/{e(tok)}/audio?download=1">Download the MP3</a>'
+            f'<span class="m">{size}</span></p><script>const a=document.getElementById("a"),'
+            'L=[...document.querySelectorAll("#t li")];document.addEventListener("click",ev=>{const x=ev.target.closest("a[data-t]");'
+            'if(!x)return;ev.preventDefault();a.currentTime=+x.dataset.t;a.play()});'
+            'a.addEventListener("timeupdate",()=>{let k=-1;L.forEach((l,i)=>{if(+l.dataset.t<=a.currentTime+0.5)k=i});'
+            'L.forEach((l,i)=>l.classList.toggle("on",i===k))})</script></body></html>').encode()
+
+
+PAGE_HEADERS = (("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
+                                            "media-src 'self'; frame-ancestors 'none'; base-uri 'none'"),
+                ("Referrer-Policy", "no-referrer"), ("X-Robots-Tag", "noindex, nofollow"), ("X-Content-Type-Options", "nosniff"))
 
 
 # ---------- HTTP ----------
@@ -574,19 +677,41 @@ def make_handler(svc, token=None):
             if self.command != "HEAD" and body:
                 self.wfile.write(body)
 
-        def _sendfile(self, f, ctype, name):
+        def _sendfile(self, f, ctype, name, inline=False):
+            """The file, or one byte range of it (Range: bytes=a-b, a-, -n) so a player can seek."""
             from urllib.parse import quote
             size = f.stat().st_size
-            self.send_response(200)
+            start, end, code = 0, size - 1, 200
+            rng = (self.headers.get("Range") or "").replace(" ", "")
+            m = re.fullmatch(r"bytes=(\d*)-(\d*)", rng)
+            if rng and m and (m[1] or m[2]):
+                if m[1]:
+                    start, end = int(m[1]), min(int(m[2]) if m[2] else size - 1, size - 1)
+                else:
+                    start = max(0, size - int(m[2]))
+                if start > end or start >= size:
+                    return self._send(416, {"error": "range not satisfiable"}, extra=(("Content-Range", f"bytes */{size}"),))
+                code = 206
+            self.send_response(code)
             self.send_header("Content-Type", ctype)
-            self.send_header("Content-Length", str(size))
+            self.send_header("Content-Length", str(end - start + 1))
+            self.send_header("Accept-Ranges", "bytes")
+            if code == 206:
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
             self.send_header("Cache-Control", "no-store")
-            self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{quote(name)}")
+            self.send_header("Content-Disposition", f"{'inline' if inline else 'attachment'}; filename*=UTF-8''{quote(name)}")
             self.end_headers()
             if self.command == "HEAD":
                 return
             with open(f, "rb") as fh:
-                shutil.copyfileobj(fh, self.wfile, 1 << 20)
+                fh.seek(start)
+                left = end - start + 1
+                while left > 0:
+                    b = fh.read(min(1 << 20, left))
+                    if not b:
+                        break
+                    self.wfile.write(b)
+                    left -= len(b)
 
         def _dispatch(self):
             u = urlsplit(self.path)
@@ -597,6 +722,7 @@ def make_handler(svc, token=None):
                     continue
                 allowed.append(method)
                 if method == self.command or (method == "GET" and self.command == "HEAD"):
+                    self.query = u.query
                     return self._run(op, {k: unquote(v) for k, v in m.groupdict().items()})
             if allowed:
                 return self._send(405, {"error": f"use {', '.join(sorted(set(allowed)))}"})
@@ -604,8 +730,9 @@ def make_handler(svc, token=None):
 
         def _run(self, op, kw):
             auth = self.headers.get("Authorization") or ""
-            if not token or not hmac.compare_digest(auth, f"Bearer {token}"):
-                return self._send(401, {"error": "admin token required"})       # every session operation is admin
+            public = op["access"] == "public"                    # a share link: the token in its path is the key
+            if not public and (not token or not hmac.compare_digest(auth, f"Bearer {token}")):
+                return self._send(401, {"error": "admin token required"})       # every other operation is admin
             if op["request"]:
                 n = int(self.headers.get("Content-Length") or 0)
                 if n > 4096:
@@ -623,9 +750,11 @@ def make_handler(svc, token=None):
             except Exception as e:
                 print(f"{op['id']}: {type(e).__name__}: {e}", flush=True)
                 code, out = err(500, "internal error")
+            if isinstance(out, tuple) and out[0] == "html":
+                return self._send(200, out[1], "text/html; charset=utf-8", PAGE_HEADERS)
             if isinstance(out, tuple) and out[0] == "file":
                 try:
-                    return self._sendfile(out[1], out[2], out[3])
+                    return self._sendfile(out[1], out[2], out[3], inline=public and "download=1" not in self.query.split("&"))
                 except (BrokenPipeError, ConnectionResetError):
                     return
             self._send(code, out)

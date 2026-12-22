@@ -19,7 +19,7 @@ EX = vc.EXAMPLES
 OPS = {o["id"]: o for o in vc.operations()}
 CLI_FOR = {"setParty": "party", "fillRequest": "fill", "dropRequest": "drop", "answerQuestion": "answer",
            "confirmCandidate": "confirm", "rejectCandidate": "reject",
-           "hostRequest": "request", "startSession": "session", "stopSession": "session", "deleteSession": "session"}
+           "hostRequest": "request", "shareSession": "session", "unshareSession": "session", "startSession": "session", "stopSession": "session", "deleteSession": "session"}
 
 
 # ---------- the console only speaks the contract ----------
@@ -680,3 +680,26 @@ def test_prep_mode_toggle_on_the_party_card(console):
     assert console.fake.calls[-1][:3] == ("POST", "/party", {"prep": False})
     console.req("POST", "/party", {"csrf": console.csrf(), "mode": "open"})
     assert console.fake.calls[-1][:3] == ("POST", "/party", {"mode": "open"})
+
+
+# ---------- session share links ----------
+
+def test_share_links_on_the_sessions_page():
+    from needlestack.console import pages
+    s = fixture("api", "listSessions", "response.json")
+    done = [x for x in s["sessions"] if x["status"] == "done"][0]
+    html = pages.sessions({**s, "recording": None, "sessions": [{**done, "share": None}]}, "c", share_base="https://example.org/")
+    assert "Make a share link" in html and f'action="/sessions/{done["id"]}/share"' in html
+    sh = {"token": "q3Zx8bT1nV4mW7pL2sK9dA", "path": "/s/q3Zx8bT1nV4mW7pL2sK9dA", "created": "2026-12-21T23:30:00Z"}
+    html = pages.sessions({**s, "recording": None, "sessions": [{**done, "share": sh}]}, "c", share_base="https://example.org/")
+    assert 'value="https://example.org/s/q3Zx8bT1nV4mW7pL2sK9dA"' in html and "Stop sharing" in html
+    assert f'action="/sessions/{done["id"]}/share/delete"' in html
+
+
+def test_share_and_unshare_call_the_sessions_operations(console):
+    console.login()
+    tok = console.csrf()
+    console.req("POST", "/sessions/20261219-201500/share", {"csrf": tok})
+    assert console.fake.calls[-1][:2] == ("POST", "/sessions/20261219-201500/share")
+    console.req("POST", "/sessions/20261219-201500/share/delete", {"csrf": tok})
+    assert console.fake.calls[-1][:2] == ("DELETE", "/sessions/20261219-201500/share")

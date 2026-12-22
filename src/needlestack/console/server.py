@@ -45,6 +45,8 @@ ACTIONS = {
     r"/candidates/(?P<id>[^/]+)/reject": ("rejectCandidate", lambda m, f: {"id": m["id"]}, lambda f: None, "/candidates"),
     r"/sessions": ("startSession", lambda m, f: {}, lambda f: {"title": f["title"].strip()} if f.get("title", "").strip() else {}, "/sessions"),
     r"/sessions/current/stop": ("stopSession", lambda m, f: {}, lambda f: None, "/sessions"),
+    r"/sessions/(?P<id>[0-9]{8}-[0-9]{6})/share": ("shareSession", lambda m, f: {"id": m["id"]}, lambda f: None, "/sessions"),
+    r"/sessions/(?P<id>[0-9]{8}-[0-9]{6})/share/delete": ("unshareSession", lambda m, f: {"id": m["id"]}, lambda f: None, "/sessions"),
     r"/sessions/(?P<id>[0-9]{8}-[0-9]{6})/delete": ("deleteSession", lambda m, f: {"id": m["id"]}, lambda f: None, "/sessions"),
 }
 # console-local routes (the set planner): private state, never an API operation -> (what, page to return to)
@@ -56,7 +58,9 @@ DONE = {"setParty": "Requests are now {mode}.", "fillRequest": "On deck: the ide
         "answerQuestion": "Answered.", "confirmCandidate": "Added to the catalog.", "rejectCandidate": "Marked not yours.",
         "startSession": "Recording. Stop it here (or: needlestack session stop) when you're done.",
         "stopSession": "Stopped. Chapters are being built; the download appears below in a moment.",
-        "deleteSession": "Session deleted."}
+        "deleteSession": "Session deleted.",
+        "shareSession": "Share link ready: anyone with it can listen and download until you stop sharing.",
+        "unshareSession": "Stopped sharing: that link no longer works."}
 
 
 class Console:
@@ -298,7 +302,7 @@ def make_handler(con):
             if path == "/sessions.live":
                 return self._send(200, pages.sessions_live(out, s["csrf"], con.tz))
             if path == "/sessions":
-                return self._send(200, pages.page(con.title, pages.sessions(out, s["csrf"], con.tz), msg=msg, err=err,
+                return self._send(200, pages.page(con.title, pages.sessions(out, s["csrf"], con.tz, con.cfg["console"]["share_base"]), msg=msg, err=err,
                                                   refresh="/sessions.live" if out.get("recording") else None))
             return self._send(200, pages.page(con.title, pages.candidates(out["candidates"], s["csrf"]), msg=msg, err=err))
 

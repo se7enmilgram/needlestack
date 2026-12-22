@@ -102,6 +102,10 @@ page, and the audio comes from the capture tap, so a session is never a listener
 | `getSessionAudio` | `GET /sessions/{id}/audio` | admin | The MP3 (320k CBR, ID3 chapters) as a download |
 | `getSessionCue` | `GET /sessions/{id}/cue` | admin | The cue sheet (same marks as the chapters) |
 | `deleteSession` | `DELETE /sessions/{id}` | admin | Delete a finished session and its files |
+| `shareSession` | `POST /sessions/{id}/share` | admin | Make (or return) a share link for a finished session |
+| `unshareSession` | `DELETE /sessions/{id}/share` | admin | Revoke its share link (stops working at once) |
+| `getSharedSession` | `GET /s/{token}` | public | The shared session's page: player, track list, download; only with a valid token |
+| `getSharedAudio` | `GET /s/{token}/audio` | public | The shared MP3, seekable (Range); `?download=1` as an attachment |
 
 ## capture
 

@@ -37,10 +37,15 @@ def loud_of(spans, total_s, music=-12.0, quiet=-70.0):
 
 # ---------- privacy ----------
 
-def test_every_session_operation_is_admin_and_can_never_be_exposed():
+SHARED = {"getSharedSession", "getSharedAudio"}         # the only way in without the token: a share link's own token
+
+
+def test_every_session_operation_is_admin_but_share_links_and_can_never_be_exposed():
     assert {o["id"] for o in SESSION_OPS} >= {"listSessions", "startSession", "stopSession", "getSession",
-                                              "getSessionAudio", "getSessionCue", "deleteSession", "getCaptureAudio"}
-    assert all(o["access"] == "admin" for o in SESSION_OPS)
+                                              "getSessionAudio", "getSessionCue", "deleteSession", "getCaptureAudio",
+                                              "shareSession", "unshareSession"} | SHARED
+    assert all(o["access"] == ("public" if o["id"] in SHARED else "admin") for o in SESSION_OPS)
+    assert all(o["path"].startswith("/s/{token}") for o in SESSION_OPS if o["id"] in SHARED)
     with pytest.raises(vc.ContractError):
         vc.load_config({"exposure": {"public_operations": ["getNow", "listSessions"]}})
 
@@ -403,3 +408,37 @@ def test_parts_join_into_one_320k_mp3_with_id3_chapters(tmp_path):
     assert abs(float(info["chapters"][1]["start_time"]) - 3.0) < 0.05
     assert abs(float(info["format"]["duration"]) - 6.0) < 0.2
     assert info["streams"][0]["bit_rate"] == "320000" and info["format"]["tags"]["title"] == "Test session"
+
+
+def test_share_link_page_audio_with_range_and_revoke(server):
+    st, _, b = _req(server.port, "POST", "/sessions", {"title": "Sunday <b>"})
+    server.sid = json.loads(b)["id"]
+    assert server.wait(lambda: server.svc.cur["audio_s"] >= 0.5)
+    assert _req(server.port, "POST", f"/sessions/{server.sid}/share")[0] == 409          # still recording
+    _req(server.port, "POST", "/sessions/current/stop")
+    server.release.set()
+    assert server.wait(lambda: server.status() == "done")
+    assert _req(server.port, "POST", f"/sessions/{server.sid}/share", token=None)[0] == 401
+    st, _, b = _req(server.port, "POST", f"/sessions/{server.sid}/share")
+    sh = json.loads(b)["share"]
+    assert st == 200 and sh["path"] == f"/s/{sh['token']}" and not vc.errors("api#/$defs/session", json.loads(b))
+    assert json.loads(_req(server.port, "POST", f"/sessions/{server.sid}/share")[2])["share"] == sh   # same link again
+    st, h, page = _req(server.port, "GET", sh["path"], token=None)                      # no admin token needed
+    assert st == 200 and h["Content-Type"].startswith("text/html") and b"Sunday &lt;b&gt;" in page and b"<b>" not in page.split(b"<body>")[1][:200]
+    assert f'src="{sh["path"]}/audio"'.encode() in page and b"download=1" in page and "no-referrer" in h["Referrer-Policy"]
+    st, h, body = _req(server.port, "GET", sh["path"] + "/audio", token=None)
+    assert st == 200 and len(body) == 200 and h["Accept-Ranges"] == "bytes" and h["Content-Disposition"].startswith("inline")
+    c = http.client.HTTPConnection("127.0.0.1", server.port, timeout=5)
+    c.request("GET", sh["path"] + "/audio", headers={"Range": "bytes=10-19"})
+    r = c.getresponse()
+    assert r.status == 206 and r.read() == body[10:20] and r.getheader("Content-Range") == "bytes 10-19/200"
+    c.request("GET", sh["path"] + "/audio", headers={"Range": "bytes=500-"})
+    r = c.getresponse(); r.read()
+    assert r.status == 416
+    st, h, _ = _req(server.port, "GET", sh["path"] + "/audio?download=1", token=None)
+    assert h["Content-Disposition"].startswith("attachment")
+    assert _req(server.port, "GET", "/s/" + "x" * 22, token=None)[0] == 404              # a guess
+    assert _req(server.port, "GET", f"/sessions/{server.sid}", token=None)[0] == 401     # the rest stays admin
+    assert _req(server.port, "DELETE", f"/sessions/{server.sid}/share")[0] == 200
+    assert _req(server.port, "GET", sh["path"], token=None)[0] == 404                   # revoked at once
+    assert _req(server.port, "GET", sh["path"] + "/audio", token=None)[0] == 404

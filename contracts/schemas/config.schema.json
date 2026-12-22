@@ -530,6 +530,11 @@
      "maximum": 600,
      "default": 60,
      "description": "Time the planner allows between planned records (pull, clean, cue)."
+    },
+    "share_base": {
+     "type": "string",
+     "default": "",
+     "description": "The public base URL session share links are served under (e.g. https://listen.example.org); the console shows full links with it. Empty = show the path only."
     }
    }
   },
