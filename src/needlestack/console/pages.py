@@ -460,17 +460,29 @@ def review(items, csrf, tz="UTC", albums=None):
     """Everything waiting for a decision, best guesses first, and the records still missing a cover."""
     body = ("".join(review_card(it, csrf, tz) for it in items) if items
             else '<p class="muted">Nothing to review: every play is named and every heard record decided.</p>')
-    bare = sorted((a for a in albums or [] if not a.get("cover")), key=lambda a: (a["artist"].lower(), a["title"].lower()))
-    if bare:
-        body += (f'<details class="card"><summary><b>Records without a cover</b> <span class="muted">({len(bare)})</span></summary><div>'
-                 + "".join(f'<div><a href="{e(_act("records", a["id"], "covers"))}">{e(a["artist"])} – {e(a["title"])}</a></div>' for a in bare)
+    bare_ = bare(albums)
+    if bare_:
+        body += (f'<details class="card"><summary><b>Records without a cover</b> <span class="muted">({len(bare_)})</span></summary>'
+                 f'<div class="row"><a href="/nocover/next">Work through them, one after another →</a></div><div>'
+                 + "".join(f'<div><a href="{e(_act("records", a["id"], "covers"))}?from=nocover">{e(a["artist"])} – {e(a["title"])}</a></div>' for a in bare_)
                  + "</div></details>")
     return body
 
 
-def cover_picker(rec, options, csrf):
-    """A record's cover choices, side by side: the current one marked, any other one click."""
+def bare_key(a):
+    return (a["artist"].lower(), a["title"].lower(), a["id"])
+
+
+def bare(albums):
+    """Records without a cover, in the order the Review page lists them."""
+    return sorted((a for a in albums or [] if not a.get("cover")), key=bare_key)
+
+
+def cover_picker(rec, options, csrf, left=None):
+    """A record's cover choices, side by side: the current one marked, any other one click. left = working through
+    the records without a cover (how many remain): picking (or skipping) moves on to the next one."""
     rid = rec["id"]
+    more = {"from": "nocover"} if left is not None else {}
     name = f'{rec["artist"]} – {rec["title"]}' if rec.get("artist") else rid
     others = [o for o in options if o["id"] != "current"]
     cards = []
@@ -479,6 +491,13 @@ def cover_picker(rec, options, csrf):
         cards.append(f'<div class="card{" cur" if cur else ""}"><a href="{e(o["url"] if o["url"].startswith("https://") else "/" + o["url"])}" '
                      f'target="_blank" rel="noopener noreferrer">{_img(o["thumb"], "")}</a><div class="muted">{e(o["label"])}</div>'
                      + ('<div class="muted">in use</div>' if cur else
-                        _btn(_act("records", rid, "cover"), "Use this cover", csrf, "go", option=o["id"])) + "</div>")
+                        _btn(_act("records", rid, "cover"), "Use this cover", csrf, "go", option=o["id"], **more)) + "</div>")
     none = "" if others else '<p class="muted">No other covers found on the Cover Art Archive or Discogs for this record.</p>'
-    return (f'<p><a href="/review">← Review</a></p><h3>{e(name)}</h3>{none}<div class="cgrid">{"".join(cards)}</div>')
+    if left is not None:
+        nxt = "/nocover/next?after=" + _act(rid)[1:]
+        how = (f'<div class="row"><a href="/review">← Review</a><span class="muted">{left} without a cover · picking one moves on to the next</span>'
+               f'<a href="{e(nxt)}">Skip – next record →</a></div>')
+    else:
+        how = '<div class="row"><a href="/review">← Review</a><span class="muted">picking one takes you back to Review</span></div>'
+    return f'{how}<h3>{e(name)}</h3>{none}<div class="cgrid">{"".join(cards)}</div>'
+

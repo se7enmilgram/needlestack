@@ -50,7 +50,8 @@ ACTIONS = {
     r"/review/(?P<id>[^/]+)/answer": ("answerReview", lambda m, f: {"id": m["id"]},
                                       lambda f: _record(f) if f.get("answer") == "record" else {"answer": f.get("answer", "")}, "/review"),
     r"/records/(?P<id>[^/]+)/cover": ("setCover", lambda m, f: {"id": m["id"]}, lambda f: {"option": f.get("option", "")},
-                                      lambda m: _act("records", m["id"], "covers")),
+                                      lambda m, f: "/nocover/next?after=" + urllib.parse.quote(m["id"], safe="")
+                                      if f.get("from") == "nocover" else "/review"),
     r"/sessions": ("startSession", lambda m, f: {}, lambda f: {"title": f["title"].strip()} if f.get("title", "").strip() else {}, "/sessions"),
     r"/sessions/current/stop": ("stopSession", lambda m, f: {}, lambda f: None, "/sessions"),
     r"/sessions/(?P<id>[0-9]{8}-[0-9]{6})/share": ("shareSession", lambda m, f: {"id": m["id"]}, lambda f: None, "/sessions"),
@@ -308,10 +309,13 @@ def make_handler(con):
                 m = re.fullmatch(pat, path)
                 if m:
                     return self._download(op_id, **m.groupdict())
+            if path == "/nocover/next":
+                return self._next_bare(s)
             for pat, op_id in PICKERS.items():
                 m = re.fullmatch(pat, path)
                 if m:
-                    return self._picker(op_id, urllib.parse.unquote(m["id"]), s)
+                    q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                    return self._picker(op_id, urllib.parse.unquote(m["id"]), s, (q.get("from") or [""])[0] == "nocover")
             if path not in VIEWS:
                 return self._send(404, self._page("<p>Not here.</p>"))
             msg, err = self._msg()
@@ -342,7 +346,25 @@ def make_handler(con):
                                                   refresh="/sessions.live" if out.get("recording") else None))
             return self._send(200, self._page(pages.candidates(out["candidates"], s["csrf"]), msg=msg, err=err))
 
-        def _picker(self, op_id, rid, s):
+        def _next_bare(self, s):
+            """Working through the records without a cover: the next one's picker (in list order), or Review when done."""
+            q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            after, msg, err = (q.get("after") or [""])[0], *self._msg()
+            bare = pages.bare(con.albums())
+            ids = [a["id"] for a in bare]
+            if after in ids:                                   # skipped: the one after it
+                ids = ids[ids.index(after) + 1:]
+            elif after:                                        # just got a cover: the one that followed it
+                albums = con.albums() or []
+                key = next((pages.bare_key(a) for a in albums if a["id"] == after), None)
+                ids = [a["id"] for a in bare if key is None or pages.bare_key(a) > key]
+            tail = ("&err=1" if err else "") + ("&msg=" + urllib.parse.quote(msg) if msg else "")
+            if not ids:
+                done = (msg + " " if msg else "") + "That was the last record without a cover."
+                return self._go("/review?msg=" + urllib.parse.quote(done))
+            return self._go(_act("records", ids[0], "covers") + "?from=nocover" + tail)
+
+        def _picker(self, op_id, rid, s, from_bare=False):
             """The cover picker: a record's cover options, one click each (the catalog fetches only what it listed)."""
             msg, err = self._msg()
             try:
@@ -352,7 +374,8 @@ def make_handler(con):
                 return self._send(200, self._page(f'<p class="msg err">{pages.e(ex)}</p>'))
             if code != 200:
                 return self._send(200, self._page(f'<p class="msg err">{pages.e(op_id)}: {code} {pages.e((out or {}).get("error"))}</p>'))
-            return self._send(200, self._page(pages.cover_picker(rec if rc == 200 else {"id": rid}, out["options"], s["csrf"]),
+            left = len(pages.bare(con.albums())) if from_bare else None
+            return self._send(200, self._page(pages.cover_picker(rec if rc == 200 else {"id": rid}, out["options"], s["csrf"], left),
                                               msg=msg, err=err))
 
         def _download(self, op_id, **params):
@@ -414,14 +437,18 @@ def make_handler(con):
                 if not m:
                     continue
                 raw = {k: urllib.parse.unquote(v) for k, v in m.groupdict().items()}   # the client re-encodes
-                back = back(raw) if callable(back) else back
+                back = back(raw, f) if callable(back) else back
+                retry = back                                   # where a failure goes: a cover pick stays on its picker
+                if op_id == "setCover":
+                    retry = _act("records", raw["id"], "covers") + ("?from=nocover" if f.get("from") == "nocover" else "")
+                rj = "&" if "?" in retry else "?"
                 try:
                     payload = body(f)
                     code, out = con.api(op_id, payload, **params(raw, f))
                 except vc.ContractError as ex:
-                    return self._go(back + "?err=1&msg=" + urllib.parse.quote(f"Not valid: {ex.errors[0]}"))
+                    return self._go(retry + rj + "err=1&msg=" + urllib.parse.quote(f"Not valid: {ex.errors[0]}"))
                 except Exception as ex:
-                    return self._go(back + "?err=1&msg=" + urllib.parse.quote(str(ex)))
+                    return self._go(retry + rj + "err=1&msg=" + urllib.parse.quote(str(ex)))
                 if op_id in ("answerReview", "answerQuestion", "confirmCandidate", "rejectCandidate"):
                     con.review_count(fresh=True)
                 if 200 <= code < 300 and op_id in ("answerQuestion", "answerReview"):
@@ -442,7 +469,13 @@ def make_handler(con):
                     note = "No archived recording of that one yet: put the record on, or decline."
                 else:
                     note = f"{code}: {(out or {}).get('error', 'failed')}"
-                flag = "?" if 200 <= code < 300 else "?err=1&"
+                if 200 <= code < 300 and op_id == "setCover":
+                    con._catalog = (None, None)               # the "without a cover" list changes now
+                    note = f"Cover set: {out['artist']} – {out['title']}."
+                elif op_id == "setCover":                     # a failed pick: stay on the picker to try another
+                    back = retry
+                j = "&" if "?" in back else "?"
+                flag = j if 200 <= code < 300 else j + "err=1&"
                 return self._go(back + flag + "msg=" + urllib.parse.quote(note))
             return self._send(404, "Not found")
 

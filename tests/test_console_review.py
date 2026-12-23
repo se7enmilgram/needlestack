@@ -2,6 +2,7 @@
 import io
 import json
 import re
+import urllib.parse
 
 import pytest
 
@@ -89,10 +90,27 @@ def test_cover_picker_lists_options_and_picks_one_by_id(console):  # noqa: F811
     assert st == 200 and "Front (the album)" in body and 'value="caa-release-group-0"' in body and "in use" in body
     assert 'referrerpolicy="no-referrer"' in body
     st, h, _ = console.req("POST", f"/records/{rid}/cover", {"csrf": console.csrf(), "option": "caa-release-group-0"})
-    assert st == 303 and h["Location"].startswith(f"/records/{rid}/covers?")
+    assert st == 303 and h["Location"].startswith("/review?msg=")                 # done: back where you came from
+    assert "Cover set: Joy Division" in urllib.parse.unquote(h["Location"]) and "picking one takes you back to Review" in body
     assert ("POST", f"/records/{rid}/cover", {"option": "caa-release-group-0"}) in [(m, p, b) for m, p, b, _ in console.fake.calls]
     _, h, _ = console.req("POST", f"/records/{rid}/cover", {"csrf": console.csrf(), "option": "https://evil.example/x.jpg"})
-    assert "err=1" in h["Location"]
+    assert "err=1" in h["Location"] and h["Location"].startswith(f"/records/{rid}/covers?")   # failed: stay and pick again
+
+
+def test_working_through_records_without_a_cover_moves_on_after_each_pick(console):  # noqa: F811
+    console.login()
+    _, _, body = console.req("GET", "/review")
+    assert 'href="/nocover/next"' in body and 'href="/records/local%3A7/covers?from=nocover"' in body
+    _, h, _ = console.req("GET", "/nocover/next")
+    assert h["Location"] == "/records/local%3A7/covers?from=nocover"           # Mountain, then Various (list order)
+    _, _, page = console.req("GET", h["Location"])
+    assert "Skip – next record" in page and 'name="from" value="nocover"' in page and "2 without a cover" in page
+    _, h, _ = console.req("GET", "/nocover/next?after=local%3A7")              # skipped
+    assert h["Location"] == "/records/discogs%3A123456/covers?from=nocover"
+    st, h, _ = console.req("POST", "/records/local%3A7/cover", {"csrf": console.csrf(), "option": "caa-release-group-0", "from": "nocover"})
+    assert st == 303 and h["Location"].startswith("/nocover/next?after=local%3A7&msg=Cover")
+    _, h, _ = console.req("GET", "/nocover/next?after=discogs%3A123456&msg=Cover%20set.")
+    assert h["Location"].startswith("/review?msg=") and "last record without a cover" in urllib.parse.unquote(h["Location"])
 
 
 def test_covers_are_proxied_from_the_catalog(console, monkeypatch):  # noqa: F811
