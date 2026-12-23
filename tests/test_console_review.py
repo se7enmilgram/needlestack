@@ -1,0 +1,138 @@
+"""The console's Review page (questions + candidates, ranked) and cover picker, components faked from the fixtures."""
+import io
+import json
+import re
+
+import pytest
+
+from needlestack import cli
+from needlestack.console import pages
+from needlestack.console import server as S
+import test_console as T
+from test_console import console, fixture  # noqa: F401  (the HTTP rig)
+
+REVIEW = {"items": [
+    {"id": "q-7", "kind": "what_record", "prompt": "Something played at 16:01. What was it?", "play_id": 418,
+     "when": "2026-12-21T23:01:22Z", "duration_s": 309.0, "heard": ["Call Me the Breeze", "Call the Doctor"],
+     "candidates": [{"record_id": "rg:a5e655a1-acd0-3d4d-982a-4ab5281db04c", "artist": "J.J. Cale", "title": "Naturally",
+                     "owned": True, "cover": "covers/0d78f9b40000.jpg", "side": "A", "score": 0.82,
+                     "reasons": ["2 of 2 heard songs on side A, in order", "already yours"]},
+                    {"record_id": "local:77", "artist": "J.J. Cale", "title": "Okie <i>", "owned": False, "score": 0.2,
+                     "reasons": ["not in your catalog yet"]}]},
+    {"id": "cand-local:77", "kind": "candidate", "prompt": "Heard J.J. Cale – Okie. Is it yours?", "heard": ["Crying"],
+     "evidence": ["Crying is on Okie"],
+     "candidates": [{"record_id": "local:77", "artist": "J.J. Cale", "title": "Okie", "owned": False, "score": 0.5, "reasons": []}]}]}
+COVERS = fixture("api", "listCoverOptions", "response.json")
+
+
+def _fake(self, base, method, path, body=None, token=None, timeout=20):
+    if path == "/review":
+        self.calls.append((method, path, body, token))
+        return 200, REVIEW
+    if path.startswith("/review/"):
+        self.calls.append((method, path, body, token))
+        return 200, {"id": path.split("/")[2], "answer": body["answer"],
+                     **({"record": {"record_id": "local:77", "artist": "J.J. Cale", "title": "Okie"}} if body["answer"] == "record" else {})}
+    if path.endswith("/covers"):
+        self.calls.append((method, path, body, token))
+        return 200, COVERS
+    if path.endswith("/cover") and method == "POST":
+        self.calls.append((method, path, body, token))
+        return 200, fixture("api", "setCover", "response.json")
+    return _orig(self, base, method, path, body, token, timeout)
+
+
+_orig = T.FakeComponents.__call__
+
+
+@pytest.fixture(autouse=True)
+def fake_review(monkeypatch):
+    monkeypatch.setattr(T.FakeComponents, "__call__", _fake)
+
+
+def test_new_routes_are_contract_operations_the_cli_can_do_too():
+    T.test_every_action_is_one_admin_operation_with_a_cli_command()
+    for op_id in S.PICKERS.values():
+        assert T.OPS[op_id]["method"] == "GET" and T.OPS[op_id]["access"] == "admin"
+
+
+def test_review_page_ranks_with_reasons_one_click_answers_and_escapes(console):  # noqa: F811
+    console.login()
+    st, h, body = console.req("GET", "/review")
+    assert st == 200 and "img-src 'self' https: data:" in h["Content-Security-Policy"]
+    assert '<span class="badge">2</span>' in body                                # the nav says how many wait
+    assert "2 of 2 heard songs on side A, in order" in body and "82%" in body and "Okie &lt;i&gt;" in body
+    assert 'action="/review/q-7/answer"' in body and 'name="record_id" value="rg:a5e655a1-acd0-3d4d-982a-4ab5281db04c"' in body
+    assert 'src="/covers/0d78f9b40000.jpg"' in body and "This one (adds it)" in body
+    assert 'action="/review/cand-local%3A77/answer"' in body and "Mine – add it" in body and 'value="not_mine"' in body
+    assert 'href="/records/rg%3Aa5e655a1-acd0-3d4d-982a-4ab5281db04c/covers"' in body
+    assert 'href="/questions"' not in body and 'href="/candidates"' not in body   # merged into Review
+
+
+def test_review_answers_go_through_answer_review(console):  # noqa: F811
+    console.login()
+    tok = console.csrf()
+    st, h, _ = console.req("POST", "/review/q-7/answer", {"csrf": tok, "answer": "record", "record_id": "local:77", "side": "a"})
+    assert st == 303 and "/review?" in h["Location"]
+    console.req("POST", "/review/cand-local%3A77/answer", {"csrf": tok, "answer": "not_mine"})
+    calls = [(m, p, b) for m, p, b, _ in console.fake.calls if m == "POST"]
+    assert ("POST", "/review/q-7/answer", {"answer": "record", "record": {"record_id": "local:77", "side": "A"}}) in calls
+    assert ("POST", "/review/cand-local%3A77/answer", {"answer": "not_mine"}) in calls
+    _, h, _ = console.req("POST", "/review/q-7/answer", {"csrf": tok, "answer": "maybe"})
+    assert "err=1" in h["Location"]                                              # never reaches the catalog
+
+
+def test_cover_picker_lists_options_and_picks_one_by_id(console):  # noqa: F811
+    console.login()
+    rid = "rg%3A0d78f9b4-0000-4000-8000-000000000001"
+    st, _, body = console.req("GET", f"/records/{rid}/covers")
+    assert st == 200 and "Front (the album)" in body and 'value="caa-release-group-0"' in body and "in use" in body
+    assert 'referrerpolicy="no-referrer"' in body
+    st, h, _ = console.req("POST", f"/records/{rid}/cover", {"csrf": console.csrf(), "option": "caa-release-group-0"})
+    assert st == 303 and h["Location"].startswith(f"/records/{rid}/covers?")
+    assert ("POST", f"/records/{rid}/cover", {"option": "caa-release-group-0"}) in [(m, p, b) for m, p, b, _ in console.fake.calls]
+    _, h, _ = console.req("POST", f"/records/{rid}/cover", {"csrf": console.csrf(), "option": "https://evil.example/x.jpg"})
+    assert "err=1" in h["Location"]
+
+
+def test_covers_are_proxied_from_the_catalog(console, monkeypatch):  # noqa: F811
+    seen = {}
+
+    class R(io.BytesIO):
+        status, headers = 200, {"Content-Type": "image/jpeg", "Content-Length": "4"}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def fake_open(req):
+        seen["url"] = req.full_url
+        return R(b"JPEG")                       # (the rig decodes bodies as text)
+
+    monkeypatch.setattr(S.Api, "_open", staticmethod(fake_open))
+    console.login()
+    st, h, body = console.req("GET", "/covers/0d78f9b40000.jpg")
+    assert st == 200 and h["Content-Type"] == "image/jpeg" and seen["url"].endswith("/covers/0d78f9b40000.jpg")
+    assert console.req("GET", "/covers/..%2Fsecret")[0] == 404
+
+
+def test_cli_review_lists_ranked_guesses_and_answers_the_nth(monkeypatch):
+    sent = []
+
+    def call(base, method, path, body=None, token=None, timeout=900):
+        sent.append((method, path, body))
+        if method == "GET":
+            return 200, REVIEW
+        return 200, {"id": "q-7", "answer": "record", "record": {"record_id": "local:77", "artist": "J.J. Cale", "title": "Okie"}}
+
+    monkeypatch.setattr(cli, "call", call)
+    monkeypatch.setenv("NEEDLESTACK_ADMIN_TOKEN", "t")
+    out = io.StringIO()
+    assert cli.main(["review"], out=out) == 0
+    assert "1. J.J. Cale - Naturally, side A  82%" in out.getvalue() and "2 to review" in out.getvalue()
+    assert cli.main(["review", "q-7", "2"], out=io.StringIO()) == 0
+    assert sent[-1] == ("POST", "/review/q-7/answer", {"answer": "record", "record": {"record_id": "local:77"}})
+    cli.main(["review", "cand-local:77", "not-mine"], out=io.StringIO())
+    assert sent[-1][2] == {"answer": "not_mine"}

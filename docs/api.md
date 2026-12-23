@@ -71,6 +71,10 @@ What these operations decide (segmentation, naming, which record and side, play 
 | `listCandidates` | `GET /candidates` | lan | Records a recognizer heard that aren't in the catalog (recognizers only) |
 | `confirmCandidate` | `POST /candidates/{id}/confirm` | admin | It's ours: add it |
 | `rejectCandidate` | `POST /candidates/{id}/reject` | admin | Not ours / wrong id |
+| `listReview` | `GET /review` | lan | Everything to decide (plays to name, sides to pick, automatic adds to confirm, heard records that may be yours), each with ranked record candidates and the reasons (replaces listQuestions + listCandidates) |
+| `answerReview` | `POST /review/{id}/answer` | admin | Pick a record (a not-yet-owned candidate is added), guest, skip, undo, or not_mine |
+| `listCoverOptions` | `GET /records/{id}/covers` | admin | Artwork to choose from: current, Cover Art Archive (pressing + album), Discogs images (fetched only when asked) |
+| `setCover` | `POST /records/{id}/cover` | admin | Use one listed option as the cover (only listed options are ever fetched) |
 | `getCover` | `GET /covers/{file}` | public | Cover art served by the catalog |
 
 <a id="feed"></a>

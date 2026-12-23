@@ -1,0 +1,42 @@
+{
+ "id": "rg:0d78f9b4-0000-4000-8000-000000000001",
+ "kind": "LP",
+ "rpm": 33,
+ "artist": "Joy Division",
+ "title": "Unknown Pleasures",
+ "year": "1979",
+ "cover": "covers/0d78f9b4-0000-4000-8000-000000000001.jpg",
+ "added": "2026-10-28T17:57:34Z",
+ "last_played": "2026-12-10",
+ "plays": 6,
+ "shelf": "Post-punk",
+ "shelf_pos": 12.0,
+ "genre": "Rock",
+ "genres": [
+  "Rock"
+ ],
+ "styles": [
+  "Post-Punk"
+ ],
+ "musicbrainz": "https://musicbrainz.org/release-group/0d78f9b4-0000-4000-8000-000000000001",
+ "tracks": [
+  {
+   "n": "A1",
+   "title": "Disorder",
+   "len": 209.4,
+   "heard": true
+  },
+  {
+   "n": "A2",
+   "title": "Day of the Lords",
+   "len": 288.0,
+   "heard": true
+  },
+  {
+   "n": "B1",
+   "title": "Shadowplay",
+   "len": 233.1,
+   "heard": false
+  }
+ ]
+}

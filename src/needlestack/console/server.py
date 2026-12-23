@@ -21,6 +21,10 @@ COOKIE = "ns_console"
 BODY_MAX = 4096
 
 
+def _act(*parts):
+    return pages._act(*parts)
+
+
 def _record(f):
     if f.get("record_id"):                                   # a button naming a catalog record (and side)
         rec = {"record_id": f["record_id"].strip()}
@@ -43,6 +47,10 @@ ACTIONS = {
                                          lambda f: _record(f) if f.get("answer") == "record" else {"answer": f.get("answer", "")}, "/questions"),
     r"/candidates/(?P<id>[^/]+)/confirm": ("confirmCandidate", lambda m, f: {"id": m["id"]}, lambda f: None, "/candidates"),
     r"/candidates/(?P<id>[^/]+)/reject": ("rejectCandidate", lambda m, f: {"id": m["id"]}, lambda f: None, "/candidates"),
+    r"/review/(?P<id>[^/]+)/answer": ("answerReview", lambda m, f: {"id": m["id"]},
+                                      lambda f: _record(f) if f.get("answer") == "record" else {"answer": f.get("answer", "")}, "/review"),
+    r"/records/(?P<id>[^/]+)/cover": ("setCover", lambda m, f: {"id": m["id"]}, lambda f: {"option": f.get("option", "")},
+                                      lambda m: _act("records", m["id"], "covers")),
     r"/sessions": ("startSession", lambda m, f: {}, lambda f: {"title": f["title"].strip()} if f.get("title", "").strip() else {}, "/sessions"),
     r"/sessions/current/stop": ("stopSession", lambda m, f: {}, lambda f: None, "/sessions"),
     r"/sessions/(?P<id>[0-9]{8}-[0-9]{6})/share": ("shareSession", lambda m, f: {"id": m["id"]}, lambda f: None, "/sessions"),
@@ -51,11 +59,15 @@ ACTIONS = {
 }
 # console-local routes (the set planner): private state, never an API operation -> (what, page to return to)
 LOCAL_ACTIONS = {r"/plan/add": "add", r"/plan/clear": "clear", r"/plan/order": "order", r"/plan/(?P<id>[^/]+)/(?P<op>up|down|remove)": "item"}
-VIEWS = {"/requests": "getNow", "/requests.live": "getNow", "/questions": "listQuestions", "/candidates": "listCandidates",
+VIEWS = {"/requests": "getNow", "/requests.live": "getNow", "/review": "listReview", "/questions": "listQuestions", "/candidates": "listCandidates",
          "/sessions": "listSessions", "/sessions.live": "listSessions"}
-DOWNLOADS = {r"/sessions/(?P<id>[0-9]{8}-[0-9]{6})/audio": "getSessionAudio", r"/sessions/(?P<id>[0-9]{8}-[0-9]{6})/cue": "getSessionCue"}
+DOWNLOADS = {r"/sessions/(?P<id>[0-9]{8}-[0-9]{6})/audio": "getSessionAudio", r"/sessions/(?P<id>[0-9]{8}-[0-9]{6})/cue": "getSessionCue",
+             r"/covers/(?P<file>[A-Za-z0-9._-]{1,80})": "getCover"}
+# admin reads with a path parameter (each one page): console path -> operationId
+PICKERS = {r"/records/(?P<id>[^/]+)/covers": "listCoverOptions"}
 DONE = {"setParty": "Requests are now {mode}.", "fillRequest": "On deck: the identifier will expect it.", "fillRequest:archive": "Playing it from the archive.", "dropRequest": "Request declined.", "hostRequest": "Added to the queue.",
         "answerQuestion": "Answered.", "confirmCandidate": "Added to the catalog.", "rejectCandidate": "Marked not yours.",
+        "answerReview": "Answered.", "setCover": "Cover changed.",
         "startSession": "Recording. Stop it here (or: needlestack session stop) when you're done.",
         "stopSession": "Stopped. Chapters are being built; the download appears below in a moment.",
         "deleteSession": "Session deleted.",
@@ -76,6 +88,21 @@ class Console:
         self.plan = PlanStore(c["plan_file"])
         self._open, self._gone = {}, {}                     # requests seen open / seen leaving: for re-adding
         self.changeover_s = c["changeover_s"]
+        self._review = (None, None)                         # (fetched at, how many items wait)
+
+    def review_count(self, clock=None, fresh=False):
+        """How many review items wait (for the nav badge), cached a minute; None if the catalog can't say."""
+        import time
+        t = (clock or time.time)()
+        at, n = self._review
+        if fresh or at is None or t - at > 60:
+            try:
+                code, out = self.api("listReview")
+                n = len(out["items"]) if code == 200 else None
+            except Exception:
+                n = None
+            self._review = (t, n)
+        return n
 
     @staticmethod
     def record_of(r):
@@ -218,11 +245,14 @@ def make_handler(con):
             self.send_header("Referrer-Policy", "same-origin")   # no-referrer makes browsers send Origin: null on form POSTs
             self.send_header("Content-Security-Policy",
                              "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
-                             "connect-src 'self'; form-action 'self'; frame-ancestors 'none'")
+                             "img-src 'self' https: data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'")
             for k, v in headers:
                 self.send_header(k, v)
             self.end_headers()
             self.wfile.write(data)
+
+        def _page(self, body, **k):
+            return pages.page(con.title, body, review_n=con.review_count(), **k)
 
         def _go(self, where, cookie=None):
             hs = [("Location", where)] + ([("Set-Cookie", cookie)] if cookie else [])
@@ -277,17 +307,21 @@ def make_handler(con):
             for pat, op_id in DOWNLOADS.items():
                 m = re.fullmatch(pat, path)
                 if m:
-                    return self._download(op_id, m["id"])
+                    return self._download(op_id, **m.groupdict())
+            for pat, op_id in PICKERS.items():
+                m = re.fullmatch(pat, path)
+                if m:
+                    return self._picker(op_id, urllib.parse.unquote(m["id"]), s)
             if path not in VIEWS:
-                return self._send(404, pages.page(con.title, "<p>Not here.</p>"))
+                return self._send(404, self._page("<p>Not here.</p>"))
             msg, err = self._msg()
             try:
                 code, out = con.api(VIEWS[path])
             except Exception as ex:                    # a component down: say so, keep the console up
-                return self._send(200, pages.page(con.title, f'<p class="msg err">{pages.e(ex)}</p>'))
+                return self._send(200, self._page(f'<p class="msg err">{pages.e(ex)}</p>'))
             if code != 200:
                 body = f'<p class="msg err">{pages.e(VIEWS[path])}: {code} {pages.e((out or {}).get("error"))}</p>'
-                return self._send(200, pages.page(con.title, body))
+                return self._send(200, self._page(body))
             if path in ("/requests", "/requests.live"):
                 tracks = con.tracks_for(out)
                 live = pages.requests_live(out, s["csrf"], con.tz, {k: pages.side_times(v) for k, v in tracks.items()},
@@ -295,32 +329,47 @@ def make_handler(con):
                 if path == "/requests.live":
                     return self._send(200, live)
                 add = pages.add_request(con.albums(), s["csrf"]) if out.get("party") else ""
-                return self._send(200, pages.page(con.title, f'{add}<div id="live">{live}</div>', msg=msg, err=err,
+                return self._send(200, self._page(f'{add}<div id="live">{live}</div>', msg=msg, err=err,
                                                   refresh="/requests.live", script=pages.PLAN_JS, wide=True))
+            if path == "/review":
+                return self._send(200, self._page(pages.review(out["items"], s["csrf"], con.tz, con.albums()), msg=msg, err=err))
             if path == "/questions":
-                return self._send(200, pages.page(con.title, pages.questions(out["questions"], s["csrf"]), msg=msg, err=err))
+                return self._send(200, self._page(pages.questions(out["questions"], s["csrf"]), msg=msg, err=err))
             if path == "/sessions.live":
                 return self._send(200, pages.sessions_live(out, s["csrf"], con.tz))
             if path == "/sessions":
-                return self._send(200, pages.page(con.title, pages.sessions(out, s["csrf"], con.tz, con.cfg["console"]["share_base"]), msg=msg, err=err,
+                return self._send(200, self._page(pages.sessions(out, s["csrf"], con.tz, con.cfg["console"]["share_base"]), msg=msg, err=err,
                                                   refresh="/sessions.live" if out.get("recording") else None))
-            return self._send(200, pages.page(con.title, pages.candidates(out["candidates"], s["csrf"]), msg=msg, err=err))
+            return self._send(200, self._page(pages.candidates(out["candidates"], s["csrf"]), msg=msg, err=err))
 
-        def _download(self, op_id, sid):
-            """Stream a session file through from the sessions component (never buffered: an MP3 can be ~1 GB)."""
+        def _picker(self, op_id, rid, s):
+            """The cover picker: a record's cover options, one click each (the catalog fetches only what it listed)."""
+            msg, err = self._msg()
+            try:
+                code, out = con.api(op_id, id=rid)
+                rc, rec = con.api("getRecord", id=rid)
+            except Exception as ex:
+                return self._send(200, self._page(f'<p class="msg err">{pages.e(ex)}</p>'))
+            if code != 200:
+                return self._send(200, self._page(f'<p class="msg err">{pages.e(op_id)}: {code} {pages.e((out or {}).get("error"))}</p>'))
+            return self._send(200, self._page(pages.cover_picker(rec if rc == 200 else {"id": rid}, out["options"], s["csrf"]),
+                                              msg=msg, err=err))
+
+        def _download(self, op_id, **params):
+            """Stream a file through from its component (never buffered: a session MP3 can be ~1 GB)."""
             import shutil
             try:
-                r = con.api.open(op_id, id=sid)
+                r = con.api.open(op_id, **params)
             except Exception as ex:
-                return self._send(502, pages.page(con.title, f'<p class="msg err">{pages.e(ex)}</p>'))
+                return self._send(502, self._page(f'<p class="msg err">{pages.e(ex)}</p>'))
             with r:
                 if r.status != 200:
-                    return self._send(r.status, pages.page(con.title, f'<p class="msg err">{r.status}: {pages.e(r.read(500))}</p>'))
+                    return self._send(r.status, self._page(f'<p class="msg err">{r.status}: {pages.e(r.read(500))}</p>'))
                 self.send_response(200)
-                for k in ("Content-Type", "Content-Length", "Content-Disposition"):
+                for k in ("Content-Type", "Content-Length", "Content-Disposition", "ETag"):
                     if r.headers.get(k):
                         self.send_header(k, r.headers[k])
-                self.send_header("Cache-Control", "no-store")
+                self.send_header("Cache-Control", "private, max-age=3600" if op_id == "getCover" else "no-store")
                 self.send_header("X-Content-Type-Options", "nosniff")
                 self.end_headers()
                 try:
@@ -364,20 +413,23 @@ def make_handler(con):
                 m = re.fullmatch(pat, path)
                 if not m:
                     continue
+                raw = {k: urllib.parse.unquote(v) for k, v in m.groupdict().items()}   # the client re-encodes
+                back = back(raw) if callable(back) else back
                 try:
                     payload = body(f)
-                    raw = {k: urllib.parse.unquote(v) for k, v in m.groupdict().items()}   # the client re-encodes
                     code, out = con.api(op_id, payload, **params(raw, f))
                 except vc.ContractError as ex:
                     return self._go(back + "?err=1&msg=" + urllib.parse.quote(f"Not valid: {ex.errors[0]}"))
                 except Exception as ex:
                     return self._go(back + "?err=1&msg=" + urllib.parse.quote(str(ex)))
-                if 200 <= code < 300 and op_id == "answerQuestion":
+                if op_id in ("answerReview", "answerQuestion", "confirmCandidate", "rejectCandidate"):
+                    con.review_count(fresh=True)
+                if 200 <= code < 300 and op_id in ("answerQuestion", "answerReview"):
                     r = (out or {}).get("record")
                     note = (f"Confirmed: {r['artist']} - {r['title']}." if r and payload.get("record", {}).get("record_id")
                             else f"Filed as {r['artist']} - {r['title']}." if r
                             else {"undo": "Undone: removed from the catalog.", "guest": "Marked as a guest's record.",
-                                  "skip": "Skipped."}.get((out or {}).get("answer"), "Answered."))
+                                  "skip": "Skipped.", "not_mine": "Marked not yours."}.get((out or {}).get("answer"), "Answered."))
                 elif 200 <= code < 300 and op_id == "setParty" and "prep" in payload:
                     note = ("Prep mode on: playing records won't fill requests (on deck still does)." if payload["prep"]
                             else "Prep mode off: playing a requested record fills its request again.")

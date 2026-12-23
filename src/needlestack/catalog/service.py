@@ -20,6 +20,7 @@ import needlestack.contracts as vc
 
 from . import commit as rules
 from . import feed as feedmod
+from . import rank
 from .build import build_catalog
 from .plays import plays_from_events
 from .resolve import Resolver, to_record
@@ -714,6 +715,179 @@ class CatalogService:
             return self.store.add({"id": self.store.next_local_id(), "artist": artist, "title": title, "tracks": tracks}), True
         except vc.ContractError as e:
             return None, err(422, "couldn't make a record of that answer", e.errors)
+
+    # ---------- review: one queue of "which record was that / is it yours" (decision 57) ----------
+    def _play_evidence(self, play_id):
+        """(heard, seconds, started ts) for a play: what a recognizer heard, and how long the play ran."""
+        if play_id is None:
+            return [], None, None
+        evs = self.store.feed_play(play_id)
+        end = next((e for e in evs if e["type"] == "play.ended"), None)
+        start = next((e for e in evs if e["type"] == "play.started"), None)
+        return (self.store.recognized(play_id), (end["data"].get("duration_s") if end else None),
+                start["ts"] if start else None)
+
+    def _review_pool(self):
+        return [(r, True) for r in self.store.list()] + [(r, False) for r in self.store.list("candidate", order="heard")]
+
+    def review_items(self):
+        pool = self._review_pool()
+        items = []
+        for q in self.store.questions("open"):
+            heard, secs, started = self._play_evidence(q["play_id"])
+            doc = self.question_doc(q)
+            it = {"id": q["id"], "kind": q["kind"], "prompt": q["prompt"],
+                  **({"play_id": q["play_id"]} if q["play_id"] is not None else {}),
+                  **({"when": started} if started else {}), "heard": [h[0] for h in heard],
+                  **({"duration_s": secs} if secs else {})}
+            sug = [q["record_id"]] if q.get("record_id") else []
+            if q["kind"] == "which_side":
+                it["sides"] = doc.get("sides", [])
+                it["candidates"] = rank.rank([(r, o) for r, o in pool if r["id"] in sug], heard, secs, sug)
+            else:
+                it["candidates"] = rank.rank(pool, heard, secs, sug)
+            items.append(it)
+        owned = [(r, True) for r in self.store.list()]
+        for c in self.store.list("candidate", order="heard"):
+            heard = [(t, c["artist"], None, None) for t in c.get("heard") or []]
+            cands = rank.rank(owned + [(c, False)], heard, None, [c["id"]])
+            items.append({"id": f"cand-{c['id']}", "kind": "candidate", "prompt": f"Is {c['artist']} - {c['title']} yours?",
+                          **({"when": c["first_heard"]} if c.get("first_heard") else {}), "heard": c.get("heard") or [],
+                          "evidence": c.get("evidence") or ["no evidence recorded"], "candidates": cands})
+        return items
+
+    def listReview(self, **_):
+        return 200, {"items": self.review_items()}
+
+    def answerReview(self, id, body, **_):
+        """Answer a review item. Questions keep their own rules (answerQuestion); picking a record that isn't in the
+        catalog yet (a candidate) adds it first. A candidate item: pick it (it's yours), another record (it was that
+        one: the candidate goes), not_mine / guest (it goes), skip (stays)."""
+        a = body["answer"]
+        if id.startswith("cand-"):
+            rid = id[5:]
+            r, e = self._candidate(rid)
+            if e:
+                return e
+            pick = (body.get("record") or {}).get("record_id")
+            if a == "record" and pick == rid:
+                code, out = self.confirmCandidate(rid)
+                return (200, {"id": id, "answer": "record", "record": out}) if code == 200 else (code, out)
+            if a == "skip":
+                return 200, {"id": id, "answer": "skip"}
+            if a == "record" and pick:
+                try:
+                    other = self.store.get(pick)
+                except NotFound:
+                    return err(404, f"no record {pick}")
+                if other["status"] != "confirmed":
+                    return err(409, f"{pick} isn't in the catalog")
+                self.store.set_status(rid, "rejected")
+                return 200, {"id": id, "answer": "record", "record": self.ref(other)}
+            if a in ("not_mine", "guest"):
+                self.store.set_status(rid, "rejected")
+                return 200, {"id": id, "answer": a}
+            return err(409, "answer a candidate with a record (it or another), not_mine, guest or skip")
+        if a == "not_mine":
+            return err(409, "not_mine answers candidates; for a play say guest or skip")
+        try:
+            q = self.store.question(id)
+        except NotFound:
+            return err(404, f"no review item {id}")
+        pick = (body.get("record") or {}).get("record_id")
+        if a == "record" and pick and q["kind"] != "which_side":
+            try:
+                r = self.store.get(pick)
+            except NotFound:
+                return err(404, f"no record {pick}")
+            if r["status"] == "candidate":
+                code, out = self.confirmCandidate(pick)               # it was a record you hadn't added yet
+                if code != 200:
+                    return code, out
+            elif r["status"] != "confirmed":
+                return err(409, f"{pick} is {r['status']}")
+        code, out = self.answerQuestion(id, body)
+        if code != 200:
+            return code, out
+        return 200, {"id": id, "answer": out.get("answer", a), **({"record": out["record"]} if out.get("record") else {})}
+
+    # ---------- covers: choose a record's artwork ----------
+    def _cover_options(self, r):
+        opts = []
+        if r.get("cover"):
+            opts.append({"id": "current", "source": "current", "label": "current cover", "url": r["cover"], "thumb": r["cover"]})
+        rel = r.get("release") or ""
+        mb_rel = rel[3:] if rel.startswith("mb:") else None
+        rg = r["id"][3:] if r["id"].startswith("rg:") else None
+        CAA = "https://coverartarchive.org"
+        http = self.resolver.http
+        for kind, mbid in (("release", mb_rel), ("release-group", rg)):
+            if not mbid:
+                continue
+            try:
+                doc = http.json(f"{CAA}/{kind}/{mbid}", headers={"Accept": "application/json"})
+            except Exception:
+                doc = None
+            for i, im in enumerate((doc or {}).get("images") or []):
+                url = im.get("image")
+                if not url or any(o["url"] == url for o in opts):
+                    continue
+                th = (im.get("thumbnails") or {})
+                what = ", ".join(im.get("types") or []) or f"image {i + 1}"
+                opts.append({"id": f"caa-{kind}-{i}", "source": "coverartarchive",
+                             "label": f"{what} ({'this pressing' if kind == 'release' else 'the album'})",
+                             "url": th.get("1200") or th.get("large") or url, "thumb": th.get("250") or th.get("small") or url})
+        dg = rel[8:] if rel.startswith("discogs:") else r["id"][8:] if r["id"].startswith("discogs:") else None
+        if dg and "discogs" in self.resolver.sources:
+            try:
+                d = self.resolver.sources["discogs"].release(dg)
+            except Exception:
+                d = {}
+            for i, im in enumerate(d.get("images") or []):
+                if im.get("uri"):
+                    opts.append({"id": f"discogs-{i}", "source": "discogs", "label": f"{im.get('type') or 'image'} {i + 1} (Discogs)",
+                                 "url": im["uri"], "thumb": im.get("uri150") or im["uri"]})
+        return opts
+
+    def listCoverOptions(self, id, **_):
+        """Artwork to choose from: the current cover, Cover Art Archive (this pressing and the album), Discogs images
+        (fetched only when asked). The options are remembered for a day so setCover only ever fetches one of them."""
+        try:
+            r = self.store.get(id)
+        except NotFound:
+            return err(404, f"no record {id}")
+        opts = self._cover_options(r)
+        self.store.kv_set(f"cover_options:{id}", json.dumps({"at": self.clock(), "options": opts}))
+        return 200, {"record_id": id, "options": opts}
+
+    def setCover(self, id, body, **_):
+        try:
+            r = self.store.get(id)
+        except NotFound:
+            return err(404, f"no record {id}")
+        saved = json.loads(self.store.kv_get(f"cover_options:{id}", "null") or "null")
+        if not saved or self.clock() - saved["at"] > 86400:
+            return err(409, "list the cover options first (they're remembered for a day)")
+        opt = next((o for o in saved["options"] if o["id"] == body["option"]), None)
+        if opt is None:
+            return err(404, f"no option {body['option']} for {id}")
+        if opt["source"] == "current":
+            return 200, album_doc(r, self.plays()["records"].get(id))
+        try:
+            img = self.resolver.http.get(opt["url"], cache=False)
+        except SourceError as e:
+            return err(502, str(e))
+        if not img or not (img[:3] == b"\xff\xd8\xff" or img[:8] == b"\x89PNG\r\n\x1a\n" or img[8:12] == b"WEBP"):
+            return err(502, "that option isn't an image any more")
+        if len(img) > 8 << 20:
+            return err(502, "that image is too large (over 8 MB)")
+        from .resolve import cover_file
+        f = cover_file(id + ":" + opt["id"], img)
+        self.covers.mkdir(parents=True, exist_ok=True)
+        (self.covers / f).write_bytes(img)
+        r = self.store.update(id, cover=f"covers/{f}")
+        self._changed()
+        return 200, album_doc(r, self.plays()["records"].get(id))
 
     def getCover(self, file, **_):
         if not COVER.match(file or ""):

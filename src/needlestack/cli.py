@@ -6,6 +6,8 @@
     needlestack list [--shelf S] | show ID | edit ID ... | remove ID
     needlestack candidates | confirm ID | reject ID
     needlestack questions | answer Q LINK|ID|"ARTIST" "TITLE"|guest|skip [--side B]
+    needlestack review [ITEM [N|ID|"ARTIST" "TITLE"|guest|skip|not-mine|undo] [--side B]]   (questions + candidates, ranked)
+    needlestack cover ID [OPTION]                                   list a record's cover choices, or pick one
     needlestack now
     needlestack session start [TITLE] | stop | status | list | show ID | download ID [--cue] [-o FILE] | delete ID | share ID | unshare ID
 
@@ -103,6 +105,13 @@ def parser():
     p.add_argument("question")
     p.add_argument("what", nargs="+")
     p.add_argument("--side", help="which side it was (default A)")
+    p = sub.add_parser("review", help="what needs deciding (plays to name, records heard): ranked guesses, then answer one")
+    p.add_argument("item", nargs="?")
+    p.add_argument("what", nargs="*", help='N (the Nth guess), a record id, "ARTIST" "TITLE", guest, skip, not-mine or undo')
+    p.add_argument("--side", help="which side it was")
+    p = sub.add_parser("cover", help="a record's cover choices (Cover Art Archive, Discogs), or pick one")
+    p.add_argument("id")
+    p.add_argument("option", nargs="?")
     sub.add_parser("now", help="what's playing")
     p = sub.add_parser("session", help="private listening sessions: an MP3 with track chapters, start to stop")
     p.add_argument("action", choices=["start", "stop", "status", "list", "show", "download", "delete", "share", "unshare"])
@@ -274,7 +283,73 @@ def add_body(what):
     return body
 
 
+def review_body(item, what, side):
+    """The answer the review command means: the Nth ranked guess, a record id, ARTIST TITLE, or a word."""
+    sd = {"side": side.upper()} if side else {}
+    words = {"guest": "guest", "skip": "skip", "not-mine": "not_mine", "undo": "undo"}
+    if len(what) == 1 and what[0] in words:
+        return {"answer": words[what[0]]}
+    if len(what) == 1 and what[0].isdigit():
+        n = int(what[0])
+        if not 1 <= n <= len(item["candidates"]):
+            raise ValueError(f"there are {len(item['candidates'])} guess(es) for {item['id']}")
+        c = item["candidates"][n - 1]
+        sd = sd or ({"side": c["side"]} if c.get("side") else {})
+        return {"answer": "record", "record": {"record_id": c["record_id"], **sd}}
+    if len(what) == 1:
+        return {"answer": "record", "record": {"record_id": what[0], **sd}}
+    if len(what) == 2:
+        return {"answer": "record", "record": {"artist": what[0], "title": what[1], **sd}}
+    raise ValueError('answer with N, a record id, "ARTIST" "TITLE", guest, skip, not-mine or undo')
+
+
 def run(a, cat, web, tok, out, show):
+    if a.cmd == "review":
+        code, b = call(cat, "GET", "/review")
+        if code != 200:
+            return fail(out, code, b)
+        if a.item is None:
+            if show:
+                show(b)
+                return 0
+            for it in b["items"]:
+                out.write(f"{it['id']}  {it['prompt']}" + (f"  (heard: {', '.join(it['heard'])})" if it["heard"] else "") + "\n")
+                for i, c in enumerate(it["candidates"], 1):
+                    out.write(f"    {i}. {c['artist']} - {c['title']}" + (f", side {c['side']}" if c.get("side") else "")
+                              + f"  {round(c['score'] * 100)}%" + ("" if c["owned"] else "  (not in the catalog yet)")
+                              + f"  [{c['record_id']}]\n" + "".join(f"         {r}\n" for r in c["reasons"]))
+            out.write(f"{len(b['items'])} to review" + ("; answer with: needlestack review ITEM 1" if b["items"] else "") + "\n")
+            return 0
+        item = next((i for i in b["items"] if i["id"] == a.item), None)
+        if item is None:
+            out.write(f"no review item {a.item}\n")
+            return 1
+        if not a.what:
+            raise ValueError("say what it was: N, a record id, \"ARTIST\" \"TITLE\", guest, skip, not-mine or undo")
+        code, r = call(cat, "POST", f"/review/{a.item}/answer", review_body(item, a.what, a.side), tok)
+        if code != 200:
+            return fail(out, code, r)
+        rec = r.get("record")
+        out.write(json.dumps(r) + "\n" if show else
+                  f"{a.item}: " + (f"{rec['artist']} - {rec['title']}  [{rec['record_id']}]" if rec else r["answer"]) + "\n")
+        return 0
+    if a.cmd == "cover":
+        if a.option is None:
+            code, b = call(cat, "GET", f"/records/{a.id}/covers", None, tok)
+            if code != 200:
+                return fail(out, code, b)
+            if show:
+                show(b)
+                return 0
+            for o in b["options"]:
+                out.write(f"{o['id']}  {o['label']}  {o['url']}\n")
+            out.write(f"{len(b['options'])} option(s); pick with: needlestack cover {a.id} OPTION\n")
+            return 0
+        code, b = call(cat, "POST", f"/records/{a.id}/cover", {"option": a.option}, tok)
+        if code != 200:
+            return fail(out, code, b)
+        out.write(f"cover set: {b['artist']} - {b['title']}  {b.get('cover')}\n")
+        return 0
     if a.cmd == "questions":
         code, b = call(cat, "GET", "/questions")
         if code != 200:

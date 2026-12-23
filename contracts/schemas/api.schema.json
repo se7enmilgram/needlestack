@@ -872,6 +872,277 @@
      "format": "date-time"
     }
    }
+  },
+  "review_candidate": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "record_id",
+    "artist",
+    "title",
+    "owned",
+    "score",
+    "reasons"
+   ],
+   "description": "A record this item may be, with how sure and why. owned = already in your catalog (else a candidate you'd add by picking it).",
+   "properties": {
+    "record_id": {
+     "$ref": "event.schema.json#/$defs/record_id"
+    },
+    "artist": {
+     "type": "string"
+    },
+    "title": {
+     "type": "string",
+     "minLength": 1
+    },
+    "owned": {
+     "type": "boolean"
+    },
+    "cover": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "side": {
+     "$ref": "event.schema.json#/$defs/side"
+    },
+    "score": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "reasons": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "minLength": 1
+     }
+    }
+   }
+  },
+  "review_item": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "id",
+    "kind",
+    "prompt",
+    "heard",
+    "candidates"
+   ],
+   "description": "One thing to decide: which record a play was (what_record, which_side, confirm_record) or whether a heard record is yours (candidate). Candidates ranked best first.",
+   "properties": {
+    "id": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    },
+    "kind": {
+     "enum": [
+      "what_record",
+      "which_side",
+      "confirm_record",
+      "candidate"
+     ]
+    },
+    "prompt": {
+     "type": "string",
+     "minLength": 1
+    },
+    "play_id": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "when": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "duration_s": {
+     "type": "number",
+     "minimum": 0
+    },
+    "heard": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "evidence": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "sides": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": [
+       "side",
+       "title"
+      ],
+      "additionalProperties": false,
+      "properties": {
+       "side": {
+        "$ref": "event.schema.json#/$defs/side"
+       },
+       "title": {
+        "type": "string"
+       }
+      }
+     }
+    },
+    "candidates": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/review_candidate"
+     }
+    }
+   }
+  },
+  "review_page": {
+   "type": "object",
+   "required": [
+    "items"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "items": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/review_item"
+     }
+    }
+   }
+  },
+  "answer_review": {
+   "type": "object",
+   "required": [
+    "answer"
+   ],
+   "additionalProperties": false,
+   "description": "record = it was this one (a catalog id or artist+title); guest = a guest's record; skip; undo = an automatic add was wrong; not_mine = a candidate isn't yours.",
+   "properties": {
+    "answer": {
+     "enum": [
+      "record",
+      "guest",
+      "skip",
+      "undo",
+      "not_mine"
+     ]
+    },
+    "record": {
+     "$ref": "#/$defs/record_choice"
+    }
+   },
+   "if": {
+    "properties": {
+     "answer": {
+      "const": "record"
+     }
+    }
+   },
+   "then": {
+    "required": [
+     "record"
+    ]
+   }
+  },
+  "review_answered": {
+   "type": "object",
+   "required": [
+    "id",
+    "answer"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "answer": {
+     "enum": [
+      "record",
+      "guest",
+      "skip",
+      "undo",
+      "not_mine"
+     ]
+    },
+    "record": {
+     "type": "object"
+    }
+   }
+  },
+  "cover_option": {
+   "type": "object",
+   "required": [
+    "id",
+    "source",
+    "label",
+    "url",
+    "thumb"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "id": {
+     "type": "string",
+     "pattern": "^[a-z0-9-]{1,40}$"
+    },
+    "source": {
+     "enum": [
+      "current",
+      "coverartarchive",
+      "discogs",
+      "photo"
+     ]
+    },
+    "label": {
+     "type": "string"
+    },
+    "url": {
+     "type": "string",
+     "minLength": 1
+    },
+    "thumb": {
+     "type": "string",
+     "minLength": 1
+    }
+   }
+  },
+  "cover_options": {
+   "type": "object",
+   "required": [
+    "record_id",
+    "options"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "record_id": {
+     "$ref": "event.schema.json#/$defs/record_id"
+    },
+    "options": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/cover_option"
+     }
+    }
+   }
+  },
+  "set_cover": {
+   "type": "object",
+   "required": [
+    "option"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "option": {
+     "type": "string",
+     "pattern": "^[a-z0-9-]{1,40}$"
+    }
+   }
   }
  }
 }

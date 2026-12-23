@@ -20,7 +20,13 @@ input{font:inherit;padding:.3em .5em;background:#222;color:#eee;border:1px solid
 table.tl{border-collapse:collapse;margin:.3em 0;font-size:.92em}table.tl td{padding:.05em .5em .05em 0}table.tl td.r{text-align:right}
 .deckmark{color:#8d8}button.prep{background:#553;border-color:#aa6}.prepnote{color:#dd8;font-size:.9em;margin-top:.3em}#ns-toast{position:fixed;right:1em;bottom:1em;max-width:28em;padding:.6em .9em;border-radius:8px;background:#243;
 border:1px solid #475;transition:opacity .4s;opacity:0;z-index:9}#ns-toast.bad{background:#422;border-color:#744}.grip{display:none;cursor:grab;color:#888;margin-right:.4em;user-select:none;font-size:1.1em}
-@media(min-width:821px){.grip{display:inline;touch-action:none}}.pitem.dragging{opacity:.45;border-style:dashed}"""
+@media(min-width:821px){.grip{display:inline;touch-action:none}}.pitem.dragging{opacity:.45;border-style:dashed}
+.badge{background:#a63;color:#fff;border-radius:9px;padding:0 .45em;font-size:.8em;margin-left:.25em}
+.cand{display:flex;gap:.7em;align-items:flex-start;padding:.45em 0;border-top:1px solid #2c2c2c}.cand:first-of-type{border-top:0}
+.thumb{width:56px;height:56px;object-fit:cover;border-radius:4px;background:#333;flex:none}.cand .grow{flex:1;min-width:0}
+.score{font-variant-numeric:tabular-nums;color:#8d8}.score.lo{color:#db8}.reasons{margin:.1em 0 0 1em;padding:0;color:#999;font-size:.88em}
+.cgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:.8em}.cgrid .card{margin:0}
+.cgrid img{width:100%;aspect-ratio:1;object-fit:contain;background:#000;border-radius:4px}.cur{outline:2px solid #386}"""
 
 # Live planning: pick a side and the From/To lists show only its tracks; the preview counts them (untimed = 3:00).
 PLAN_JS = """<script>function nsPlan(f){const s=f.side.value;for(const sel of [f.from,f.to]){let a=null,z=null;
@@ -65,13 +71,14 @@ def e(s):
     return html.escape("" if s is None else str(s), quote=True)
 
 
-def page(title, body, nav=True, msg=None, err=False, refresh=None, script="", wide=False):
+def page(title, body, nav=True, msg=None, err=False, refresh=None, script="", wide=False, review_n=None):
     # the refresh waits while a form in it is open or being used (it would throw away the selection)
     js = f"""<script>setInterval(async()=>{{const a=document.activeElement;
 if(window.nsDrag||document.querySelector('#live details[open]')||(a&&a.closest&&a.closest('#live form')&&a.tagName!=='BUTTON'))return;
 try{{const r=await fetch('{refresh}',{{credentials:'same-origin'}});
 if(r.ok){{document.getElementById('live').innerHTML=await r.text()}}}}catch(_){{}}}},4000)</script>""" if refresh else ""
-    links = ('<nav><a href="/requests">Requests</a><a href="/questions">Questions</a><a href="/candidates">Candidates</a><a href="/sessions">Sessions</a></nav>'
+    badge = f'<span class="badge">{review_n}</span>' if review_n else ""
+    links = (f'<nav><a href="/requests">Requests</a><a href="/review">Review{badge}</a><a href="/sessions">Sessions</a></nav>'
              '<form method="post" action="/logout"><button>Log out</button></form>') if nav else ""
     note = f'<p class="msg{" err" if err else ""}">{e(msg)}</p>' if msg else ""
     cls = ' class="wide"' if wide else ""
@@ -397,3 +404,81 @@ def sessions(page, csrf, tz="UTC", share_base=""):
                    f'<a href="{e(_act("sessions", sid, "cue"))}">Cue sheet</a>'
                    + _btn(_act("sessions", sid, "delete"), "Delete", csrf) + "</div>" + share_row(x, csrf, share_base) + "</div>")
     return "".join(out)
+
+
+def _img(cover, cls="thumb"):
+    """A catalog cover (proxied through the console) or an outside image (cover options), or a blank square."""
+    if not cover:
+        return f'<span class="{cls}"></span>'
+    src = cover if cover.startswith("https://") else "/" + cover.lstrip("/")
+    return f'<img class="{cls}" src="{e(src)}" alt="" loading="lazy" referrerpolicy="no-referrer">'
+
+
+def _cand(it, c, csrf, act):
+    """One ranked guess: cover, name, how sure, why, and the one click that says it was this."""
+    own = it["id"] == "cand-" + c["record_id"]                 # a heard record's own row: "yes, it's mine"
+    label = ("Mine – add it" if own else "It was this one" if it["kind"] == "candidate"
+             else "This one" if c["owned"] else "This one (adds it)")
+    side = c.get("side")
+    pct = round(c["score"] * 100)
+    cover = (f' · <a href="{e(_act("records", c["record_id"], "covers"))}">cover…</a>' if c["owned"] else "")
+    return (f'<div class="cand">{_img(c.get("cover"))}<div class="grow"><b>{e(c["artist"])} – {e(c["title"])}</b>'
+            + (f' <span class="muted">side {e(side)}</span>' if side else "")
+            + f' <span class="score{"" if pct >= 50 else " lo"}">{pct}%</span>'
+            + ("" if c["owned"] else ' <span class="muted">· not in your catalog yet</span>') + cover
+            + ('<ul class="reasons">' + "".join(f"<li>{e(r)}</li>" for r in c["reasons"]) + "</ul>" if c["reasons"] else "")
+            + "</div>" + _btn(act, label, csrf, "go", answer="record", record_id=c["record_id"], **({"side": side} if side else {}))
+            + "</div>")
+
+
+def review_card(it, csrf, tz="UTC"):
+    act = _act("review", it["id"], "answer")
+    meta = [x for x in (_when(it.get("when"), tz), (_mmss(it["duration_s"]) + " played") if it.get("duration_s") else "",
+                        ("heard: " + ", ".join(it["heard"])) if it["heard"] else "", "; ".join(it.get("evidence") or [])) if x]
+    out = [f'<div class="card"><b>{e(it["prompt"])}</b>' + (f'<div class="muted">{e(" · ".join(meta))}</div>' if meta else "")]
+    if it["kind"] == "which_side" and it.get("sides") and it["candidates"]:
+        rid = it["candidates"][0]["record_id"]
+        out.append('<div class="row">' + "".join(_btn(act, f'Side {x["side"]} – {x["title"]}', csrf, "go", answer="record",
+                                                       record_id=rid, side=x["side"]) for x in it["sides"]) + "</div>")
+    else:
+        out += [_cand(it, c, csrf, act) for c in it["candidates"]]
+        if not it["candidates"]:
+            out.append('<p class="muted">No good guesses: name it below.</p>' if it["kind"] != "candidate" else "")
+    words = {"candidate": [("Not mine", "not_mine"), ("Skip", "skip")],
+             "confirm_record": [("Wrong – undo it", "undo"), ("A guest's record", "guest"), ("Skip", "skip")],
+             "which_side": [("Skip", "skip")]}.get(it["kind"], [("A guest's record", "guest"), ("Skip", "skip")])
+    out.append('<div class="row">' + "".join(_btn(act, label, csrf, answer=a) for label, a in words) + "</div>")
+    if it["kind"] in ("what_record", "confirm_record"):
+        out.append(f'<details><summary class="muted">It was something else</summary><form method="post" action="{e(act)}" class="row">'
+                   f'<input type="hidden" name="csrf" value="{e(csrf)}"><input type="hidden" name="answer" value="record">'
+                   '<input name="artist" placeholder="Artist" required><input name="title" placeholder="Album" required>'
+                   '<input name="side" placeholder="Side" size="3"><button>That\'s the one</button></form></details>')
+    return "".join(out) + "</div>"
+
+
+def review(items, csrf, tz="UTC", albums=None):
+    """Everything waiting for a decision, best guesses first, and the records still missing a cover."""
+    body = ("".join(review_card(it, csrf, tz) for it in items) if items
+            else '<p class="muted">Nothing to review: every play is named and every heard record decided.</p>')
+    bare = sorted((a for a in albums or [] if not a.get("cover")), key=lambda a: (a["artist"].lower(), a["title"].lower()))
+    if bare:
+        body += (f'<details class="card"><summary><b>Records without a cover</b> <span class="muted">({len(bare)})</span></summary><div>'
+                 + "".join(f'<div><a href="{e(_act("records", a["id"], "covers"))}">{e(a["artist"])} – {e(a["title"])}</a></div>' for a in bare)
+                 + "</div></details>")
+    return body
+
+
+def cover_picker(rec, options, csrf):
+    """A record's cover choices, side by side: the current one marked, any other one click."""
+    rid = rec["id"]
+    name = f'{rec["artist"]} – {rec["title"]}' if rec.get("artist") else rid
+    others = [o for o in options if o["id"] != "current"]
+    cards = []
+    for o in options:
+        cur = o["id"] == "current"
+        cards.append(f'<div class="card{" cur" if cur else ""}"><a href="{e(o["url"] if o["url"].startswith("https://") else "/" + o["url"])}" '
+                     f'target="_blank" rel="noopener noreferrer">{_img(o["thumb"], "")}</a><div class="muted">{e(o["label"])}</div>'
+                     + ('<div class="muted">in use</div>' if cur else
+                        _btn(_act("records", rid, "cover"), "Use this cover", csrf, "go", option=o["id"])) + "</div>")
+    none = "" if others else '<p class="muted">No other covers found on the Cover Art Archive or Discogs for this record.</p>'
+    return (f'<p><a href="/review">← Review</a></p><h3>{e(name)}</h3>{none}<div class="cgrid">{"".join(cards)}</div>')
