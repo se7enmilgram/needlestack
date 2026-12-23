@@ -4,6 +4,7 @@ Runs next to the panel (it needs the USB port). Reads only contract operations: 
 source), the catalog's listQuestions / getCatalog, and answerQuestion (admin) when a button answers one."""
 from __future__ import annotations
 
+import collections
 import logging
 import queue
 import threading
@@ -19,6 +20,27 @@ RESEND_S = 30.0        # re-send the screen this often even if unchanged (the pa
 PING_S = 5.0
 DEAD_S = 15.0          # no pong this long: the panel is gone, reconnect
 QUESTIONS_S = 30.0     # listQuestions this often (and right after a play ends)
+CHECK_S = 180.0        # this long after a play starts / ends or a track is named: is the screen what the events say?
+RECHECK_S = 30.0       # a mismatch counts only if it's still there this much later (a "Saved" note, a question)
+NET_STALL_S = 300.0    # background: the network thread hasn't come round in this long
+SCREEN_EVENTS = ("play.started", "play.ended", "track.identified", "stream.changed")
+
+
+class Stuck(Exception):
+    """The host stopped following its events (2026-12-23: the screen froze while the host and panel both ran). run()
+    exits non-zero so the service manager restarts it, which is what fixed it by hand."""
+
+
+def _replay(m, events):
+    """A fresh Model fed the same events, carrying over only what isn't from events (questions on screen, dismissals,
+    a note): what the screen ought to be."""
+    from .model import Model
+    f = Model(m.s)
+    f.length = m.length
+    for e in events:
+        f.event(e)
+    f.shown, f.open_q, f.dismissed, f.note = dict(m.shown), dict(m.open_q), set(m.dismissed), m.note
+    return f
 
 
 def _key(screen):
@@ -41,6 +63,9 @@ class Host:
         self.q_at = -1e9
         self.records, self.records_at = {}, 0.0
         self._fetching = set()
+        self.recent = collections.deque(maxlen=500)   # events, for the watchdog's replay
+        self.check_at, self.mismatch = None, False
+        self.net_beat = self.mono()
 
     # ---------- catalog ----------
     def _catalog(self, fetch=True):
@@ -90,7 +115,10 @@ class Host:
             ended = False
             for e in val:
                 self.m.event(e)
+                self.recent.append(e)
                 ended |= e["type"] == "play.ended"
+                if e["type"] in SCREEN_EVENTS and self.check_at is None:
+                    self.check_at = self.mono() + CHECK_S
             if ended and not self.background:
                 self._questions(force=True)
             elif ended:
@@ -116,6 +144,7 @@ class Host:
     def _network(self):
         """background mode: everything that talks to a server."""
         while True:
+            self.net_beat = self.mono()
             try:
                 job = self.jobs.get(timeout=0.5)
             except queue.Empty:
@@ -197,7 +226,25 @@ class Host:
         self.link.send({"t": "light", "level": self.brightness})
         return True
 
+    def watch(self):
+        """The watchdog: raise Stuck when the screen isn't what the events say (twice, RECHECK_S apart), or the network
+        thread has stopped coming round."""
+        mono = self.mono()
+        if self.background and mono - self.net_beat > NET_STALL_S:
+            raise Stuck(f"the network thread hasn't run for {mono - self.net_beat:.0f} s")
+        if self.check_at is None or mono < self.check_at:
+            return
+        now = self.clock()
+        want, have = _key(_replay(self.m, self.recent).screen(now)), _key(self.m.screen(now))
+        if want == have:
+            self.check_at, self.mismatch = None, False
+        elif not self.mismatch:
+            self.mismatch, self.check_at = True, mono + RECHECK_S
+        else:
+            raise Stuck(f"the screen shows {have.get('kind')} but the events say {want.get('kind')}: {have} vs {want}")
+
     def step(self):
+        self.watch()
         if self.background:
             while not self.inbox.empty():
                 self._apply(self.inbox.get_nowait())
@@ -237,6 +284,10 @@ class Host:
         while True:
             try:
                 self.step()
+            except Stuck as e:
+                log.error("watchdog: %s; exiting so the service restarts the host", e)
+                self.link.close()
+                raise SystemExit(3)
             except Exception:
                 log.exception("panel step failed")
             time.sleep(every if self.link.up else 2.0)
