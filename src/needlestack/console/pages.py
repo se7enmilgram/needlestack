@@ -56,7 +56,7 @@ const o=[...f.querySelectorAll('datalist option')].find(x=>x.value===ev.target.v
 f.record_id.value=o?o.dataset.id:'';f.querySelector('button').disabled=!o});
 function nsToast(t,bad){let d=document.getElementById('ns-toast');if(!d){d=document.createElement('div');d.id='ns-toast';document.body.appendChild(d)}
 d.textContent=t;d.className=bad?'bad':'';d.style.opacity=1;clearTimeout(d._t);d._t=setTimeout(()=>d.style.opacity=0,4000)}
-async function nsLive(){const r=await fetch(location.pathname+'.live',{credentials:'same-origin'});
+async function nsLive(){const r=await fetch(location.pathname+'.live'+location.search,{credentials:'same-origin'});
 if(r.ok)document.getElementById('live').innerHTML=await r.text()}
 document.addEventListener('submit',async ev=>{const f=ev.target;if(!(f.closest('#live')||f.classList.contains('dyn')))return;
 ev.preventDefault();const b=ev.submitter;if(b)b.disabled=true;
@@ -78,7 +78,7 @@ if(window.nsDrag||document.querySelector('#live details[open]')||(a&&a.closest&&
 try{{const r=await fetch('{refresh}',{{credentials:'same-origin'}});
 if(r.ok){{document.getElementById('live').innerHTML=await r.text()}}}}catch(_){{}}}},4000)</script>""" if refresh else ""
     badge = f'<span class="badge">{review_n}</span>' if review_n else ""
-    links = (f'<nav><a href="/requests">Requests</a><a href="/review">Review{badge}</a><a href="/sessions">Sessions</a></nav>'
+    links = (f'<nav><a href="/requests">Requests</a><a href="/review">Review{badge}</a><a href="/library">Library</a><a href="/sessions">Sessions</a></nav>'
              '<form method="post" action="/logout"><button>Log out</button></form>') if nav else ""
     note = f'<p class="msg{" err" if err else ""}">{e(msg)}</p>' if msg else ""
     cls = ' class="wide"' if wide else ""
@@ -478,11 +478,11 @@ def bare(albums):
     return sorted((a for a in albums or [] if not a.get("cover")), key=bare_key)
 
 
-def cover_picker(rec, options, csrf, left=None):
+def cover_picker(rec, options, csrf, left=None, from_library=False):
     """A record's cover choices, side by side: the current one marked, any other one click. left = working through
     the records without a cover (how many remain): picking (or skipping) moves on to the next one."""
     rid = rec["id"]
-    more = {"from": "nocover"} if left is not None else {}
+    more = {"from": "nocover"} if left is not None else {"from": "library"} if from_library else {}
     name = f'{rec["artist"]} – {rec["title"]}' if rec.get("artist") else rid
     others = [o for o in options if o["id"] != "current"]
     cards = []
@@ -497,6 +497,9 @@ def cover_picker(rec, options, csrf, left=None):
         nxt = "/nocover/next?after=" + _act(rid)[1:]
         how = (f'<div class="row"><a href="/review">← Review</a><span class="muted">{left} without a cover · picking one moves on to the next</span>'
                f'<a href="{e(nxt)}">Skip – next record →</a></div>')
+    elif from_library:
+        how = (f'<div class="row"><a href="/library/record?id={_act(rid)[1:]}">← Back to the record</a>'
+               '<span class="muted">picking one takes you back to it</span></div>')
     else:
         how = '<div class="row"><a href="/review">← Review</a><span class="muted">picking one takes you back to Review</span></div>'
     return f'{how}<h3>{e(name)}</h3>{none}<div class="cgrid">{"".join(cards)}</div>'

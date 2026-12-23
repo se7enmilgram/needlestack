@@ -18,7 +18,7 @@ from needlestack.console.guard import Backoff, Guard, Sessions
 EX = vc.EXAMPLES
 OPS = {o["id"]: o for o in vc.operations()}
 CLI_FOR = {"setParty": "party", "fillRequest": "fill", "dropRequest": "drop", "answerQuestion": "answer",
-           "confirmCandidate": "confirm", "rejectCandidate": "reject", "answerReview": "review", "setCover": "cover",
+           "confirmCandidate": "confirm", "rejectCandidate": "reject", "answerReview": "review", "setCover": "cover", "updateRecord": "edit", "deleteRecord": "remove",
            "hostRequest": "request", "shareSession": "session", "unshareSession": "session", "startSession": "session", "stopSession": "session", "deleteSession": "session"}
 
 
@@ -118,6 +118,8 @@ class FakeComponents:
             return 200, fixture("api", "listCandidates", "response.json")
         if path == "/catalog.json":
             return 200, fixture("api", "getCatalog", "response.json")
+        if path.startswith("/records/") and method == "DELETE":
+            return 200, {"record_id": urllib.parse.unquote(path.split("/")[2]), "artist": "Joy Division", "title": "Unknown Pleasures"}
         if path.startswith("/records/"):
             rid = urllib.parse.unquote(path.split("/")[2])
             return (200, self.records[rid]) if rid in self.records else (404, {"error": "no such record"})
@@ -395,6 +397,8 @@ def test_requests_show_each_sides_time_and_the_catalog_is_asked_once(console):
     orig = console.fake.__call__
 
     def call(base, method, path, body=None, token=None, timeout=20):
+        if path.startswith("/records/") and method == "DELETE":
+            return 200, {"record_id": urllib.parse.unquote(path.split("/")[2]), "artist": "Joy Division", "title": "Unknown Pleasures"}
         if path.startswith("/records/"):
             asked.append(path)
             return 200, rec

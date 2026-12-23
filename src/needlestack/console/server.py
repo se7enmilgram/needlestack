@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import needlestack.contracts as vc
 
-from . import pages
+from . import library, pages
 from .plan import PlanStore, plan_items, span
 from .client import Api
 from .guard import Backoff, Guard, Sessions, passphrase_ok
@@ -23,6 +23,44 @@ BODY_MAX = 4096
 
 def _act(*parts):
     return pages._act(*parts)
+
+
+def _edit(f):
+    """The record editor's form -> an updateRecord body with only what changed (each field travels with its *_was)."""
+    out = {}
+    for k in ("artist", "title", "kind"):
+        v = (f.get(k) or "").strip()
+        if k in f and v and v != f.get(k + "_was", ""):
+            out[k] = v
+    if "rpm" in f and f["rpm"] != f.get("rpm_was", ""):
+        out["rpm"] = int(f["rpm"]) if f["rpm"].isdigit() else f["rpm"]
+    if "shelf" in f and f["shelf"].strip() != f.get("shelf_was", ""):
+        out["shelf"] = f["shelf"].strip() or None
+    if "shelf_pos" in f and f["shelf_pos"].strip() != f.get("shelf_pos_was", ""):
+        v = f["shelf_pos"].strip()
+        try:
+            out["shelf_pos"] = float(v) if v else None
+        except ValueError:
+            out["shelf_pos"] = v                          # the contract says why it's wrong
+    if "shelf" in out and out["shelf"] is None:
+        out["shelf_pos"] = None                           # off the shelf: no position either
+    rel = (f.get("release") or "").strip()
+    if rel and rel != f.get("release_was", ""):
+        from needlestack import cli
+        try:
+            rel = cli.release_ref(rel) if rel.startswith("https://") else rel
+        except ValueError:
+            pass
+        out["release"] = rel
+    return out
+
+
+def _lib_back(m, f):
+    """Where a Library change returns: the page it came from (a Library page only), else the record's editor."""
+    b = f.get("back") or ""
+    if re.fullmatch(r"/library(/shelf|/record)?(\?[A-Za-z0-9%=&._~+-]*)?", b):
+        return b
+    return "/library/record?id=" + urllib.parse.quote(m["id"], safe="")
 
 
 def _record(f):
@@ -51,7 +89,10 @@ ACTIONS = {
                                       lambda f: _record(f) if f.get("answer") == "record" else {"answer": f.get("answer", "")}, "/review"),
     r"/records/(?P<id>[^/]+)/cover": ("setCover", lambda m, f: {"id": m["id"]}, lambda f: {"option": f.get("option", "")},
                                       lambda m, f: "/nocover/next?after=" + urllib.parse.quote(m["id"], safe="")
-                                      if f.get("from") == "nocover" else "/review"),
+                                      if f.get("from") == "nocover" else "/library/record?id=" + urllib.parse.quote(m["id"], safe="")
+                                      if f.get("from") == "library" else "/review"),
+    r"/records/(?P<id>[^/]+)": ("updateRecord", lambda m, f: {"id": m["id"]}, _edit, _lib_back),
+    r"/records/(?P<id>[^/]+)/delete": ("deleteRecord", lambda m, f: {"id": m["id"]}, lambda f: None, "/library"),
     r"/sessions": ("startSession", lambda m, f: {}, lambda f: {"title": f["title"].strip()} if f.get("title", "").strip() else {}, "/sessions"),
     r"/sessions/current/stop": ("stopSession", lambda m, f: {}, lambda f: None, "/sessions"),
     r"/sessions/(?P<id>[0-9]{8}-[0-9]{6})/share": ("shareSession", lambda m, f: {"id": m["id"]}, lambda f: None, "/sessions"),
@@ -60,7 +101,8 @@ ACTIONS = {
 }
 # console-local routes (the set planner): private state, never an API operation -> (what, page to return to)
 LOCAL_ACTIONS = {r"/plan/add": "add", r"/plan/clear": "clear", r"/plan/order": "order", r"/plan/(?P<id>[^/]+)/(?P<op>up|down|remove)": "item"}
-VIEWS = {"/requests": "getNow", "/requests.live": "getNow", "/review": "listReview", "/questions": "listQuestions", "/candidates": "listCandidates",
+VIEWS = {"/requests": "getNow", "/requests.live": "getNow", "/review": "listReview", "/library": "getCatalog", "/library/shelf": "getCatalog",
+         "/library/shelf.live": "getCatalog", "/library/record": "getCatalog", "/questions": "listQuestions", "/candidates": "listCandidates",
          "/sessions": "listSessions", "/sessions.live": "listSessions"}
 DOWNLOADS = {r"/sessions/(?P<id>[0-9]{8}-[0-9]{6})/audio": "getSessionAudio", r"/sessions/(?P<id>[0-9]{8}-[0-9]{6})/cue": "getSessionCue",
              r"/covers/(?P<file>[A-Za-z0-9._-]{1,80})": "getCover"}
@@ -68,7 +110,7 @@ DOWNLOADS = {r"/sessions/(?P<id>[0-9]{8}-[0-9]{6})/audio": "getSessionAudio", r"
 PICKERS = {r"/records/(?P<id>[^/]+)/covers": "listCoverOptions"}
 DONE = {"setParty": "Requests are now {mode}.", "fillRequest": "On deck: the identifier will expect it.", "fillRequest:archive": "Playing it from the archive.", "dropRequest": "Request declined.", "hostRequest": "Added to the queue.",
         "answerQuestion": "Answered.", "confirmCandidate": "Added to the catalog.", "rejectCandidate": "Marked not yours.",
-        "answerReview": "Answered.", "setCover": "Cover changed.",
+        "answerReview": "Answered.", "setCover": "Cover changed.", "updateRecord": "Saved.", "deleteRecord": "Removed.",
         "startSession": "Recording. Stop it here (or: needlestack session stop) when you're done.",
         "stopSession": "Stopped. Chapters are being built; the download appears below in a moment.",
         "deleteSession": "Session deleted.",
@@ -275,7 +317,7 @@ def make_handler(con):
             n = int(self.headers.get("Content-Length") or 0)
             if n > BODY_MAX:
                 return None
-            return {k: v[0] for k, v in urllib.parse.parse_qs(self.rfile.read(n).decode(errors="replace")).items()}
+            return {k: v[0] for k, v in urllib.parse.parse_qs(self.rfile.read(n).decode(errors="replace"), keep_blank_values=True).items()}
 
         def _same_origin(self):
             """The browser says the request came from this site. Sec-Fetch-Site (set by the browser, not by page
@@ -315,7 +357,7 @@ def make_handler(con):
                 m = re.fullmatch(pat, path)
                 if m:
                     q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
-                    return self._picker(op_id, urllib.parse.unquote(m["id"]), s, (q.get("from") or [""])[0] == "nocover")
+                    return self._picker(op_id, urllib.parse.unquote(m["id"]), s, (q.get("from") or [""])[0])
             if path not in VIEWS:
                 return self._send(404, self._page("<p>Not here.</p>"))
             msg, err = self._msg()
@@ -335,6 +377,8 @@ def make_handler(con):
                 add = pages.add_request(con.albums(), s["csrf"]) if out.get("party") else ""
                 return self._send(200, self._page(f'{add}<div id="live">{live}</div>', msg=msg, err=err,
                                                   refresh="/requests.live", script=pages.PLAN_JS, wide=True))
+            if path.startswith("/library"):
+                return self._library(path, out, s, msg, err)
             if path == "/review":
                 return self._send(200, self._page(pages.review(out["items"], s["csrf"], con.tz, con.albums()), msg=msg, err=err))
             if path == "/questions":
@@ -345,6 +389,26 @@ def make_handler(con):
                 return self._send(200, self._page(pages.sessions(out, s["csrf"], con.tz, con.cfg["console"]["share_base"]), msg=msg, err=err,
                                                   refresh="/sessions.live" if out.get("recording") else None))
             return self._send(200, self._page(pages.candidates(out["candidates"], s["csrf"]), msg=msg, err=err))
+
+        def _library(self, path, cat, s, msg, err):
+            q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            arg = lambda k: (q.get(k) or [""])[0]
+            albums = cat["albums"]
+            if path == "/library":
+                return self._send(200, self._page(library.library(albums), msg=msg, err=err))
+            if path == "/library/shelf.live":
+                return self._send(200, library.shelf_live(albums, arg("name"), s["csrf"]))
+            if path == "/library/shelf":
+                return self._send(200, self._page(library.shelf_page(albums, arg("name"), s["csrf"]), msg=msg, err=err,
+                                                  script=pages.PLAN_JS + library.SHELF_JS))
+            try:
+                code, rec = con.api("getRecord", id=arg("id"))
+            except Exception as ex:
+                return self._send(200, self._page(f'<p class="msg err">{pages.e(ex)}</p>'))
+            if code != 200:
+                return self._send(404 if code == 404 else 200, self._page(
+                    f'<p><a href="/library">← Library</a></p><p class="msg err">{pages.e((rec or {}).get("error", code))}</p>', msg=msg, err=err))
+            return self._send(200, self._page(library.editor(rec, albums, s["csrf"]), msg=msg, err=err))
 
         def _next_bare(self, s):
             """Working through the records without a cover: the next one's picker (in list order), or Review when done."""
@@ -364,7 +428,7 @@ def make_handler(con):
                 return self._go("/review?msg=" + urllib.parse.quote(done))
             return self._go(_act("records", ids[0], "covers") + "?from=nocover" + tail)
 
-        def _picker(self, op_id, rid, s, from_bare=False):
+        def _picker(self, op_id, rid, s, came=""):
             """The cover picker: a record's cover options, one click each (the catalog fetches only what it listed)."""
             msg, err = self._msg()
             try:
@@ -374,8 +438,9 @@ def make_handler(con):
                 return self._send(200, self._page(f'<p class="msg err">{pages.e(ex)}</p>'))
             if code != 200:
                 return self._send(200, self._page(f'<p class="msg err">{pages.e(op_id)}: {code} {pages.e((out or {}).get("error"))}</p>'))
-            left = len(pages.bare(con.albums())) if from_bare else None
-            return self._send(200, self._page(pages.cover_picker(rec if rc == 200 else {"id": rid}, out["options"], s["csrf"], left),
+            left = len(pages.bare(con.albums())) if came == "nocover" else None
+            return self._send(200, self._page(pages.cover_picker(rec if rc == 200 else {"id": rid}, out["options"], s["csrf"], left,
+                                                                 came == "library"),
                                               msg=msg, err=err))
 
         def _download(self, op_id, **params):
@@ -440,10 +505,12 @@ def make_handler(con):
                 back = back(raw, f) if callable(back) else back
                 retry = back                                   # where a failure goes: a cover pick stays on its picker
                 if op_id == "setCover":
-                    retry = _act("records", raw["id"], "covers") + ("?from=nocover" if f.get("from") == "nocover" else "")
+                    retry = _act("records", raw["id"], "covers") + (f"?from={f['from']}" if f.get("from") in ("nocover", "library") else "")
                 rj = "&" if "?" in retry else "?"
                 try:
                     payload = body(f)
+                    if op_id == "updateRecord" and not payload:
+                        return self._go(back + rj + "msg=" + urllib.parse.quote("Nothing changed."))
                     code, out = con.api(op_id, payload, **params(raw, f))
                 except vc.ContractError as ex:
                     return self._go(retry + rj + "err=1&msg=" + urllib.parse.quote(f"Not valid: {ex.errors[0]}"))
@@ -469,9 +536,15 @@ def make_handler(con):
                     note = "No archived recording of that one yet: put the record on, or decline."
                 else:
                     note = f"{code}: {(out or {}).get('error', 'failed')}"
+                if 200 <= code < 300 and op_id in ("setCover", "updateRecord", "deleteRecord"):
+                    con._catalog, con._tracks = (None, None), {}   # shelves, covers and track lists change now
                 if 200 <= code < 300 and op_id == "setCover":
-                    con._catalog = (None, None)               # the "without a cover" list changes now
                     note = f"Cover set: {out['artist']} – {out['title']}."
+                elif 200 <= code < 300 and op_id == "updateRecord":
+                    note = (f"Moved: {out['title']}." if set(payload) == {"shelf_pos"}
+                            else f"Saved: {out['artist']} – {out['title']}.")
+                elif 200 <= code < 300 and op_id == "deleteRecord":
+                    note = f"Removed from the catalog: {out['artist']} – {out['title']}."
                 elif op_id == "setCover":                     # a failed pick: stay on the picker to try another
                     back = retry
                 j = "&" if "?" in back else "?"
