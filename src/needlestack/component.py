@@ -75,7 +75,7 @@ class Component:
         except Exception as e:
             state, reason, details = "red", f"status check failed: {type(e).__name__}: {e}", []
         now = self.clock()
-        return {"component": self.name, "version": needlestack.__version__, "started_at": _iso(self.started),
+        return {"component": self.name, "version": getattr(needlestack, "__version__", "unknown"), "started_at": _iso(self.started),
                 "uptime_s": max(0, int(now - self.started)),
                 "active": {"state": state, "reason": reason},
                 "details": [_detail(d) for d in details],
