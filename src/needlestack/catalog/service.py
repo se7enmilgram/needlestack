@@ -883,8 +883,11 @@ class CatalogService:
         songs = [x["title"].strip() for x in sides]
         title = (body.get("title") or "").strip()
         printed = " / ".join(songs) if songs else title
-        evidence = [f"from your photo: {artist} – {printed}"
-                    + (f" ({' '.join(x for x in (body.get('label'), body.get('catno')) if x)})" if body.get("label") or body.get("catno") else "")]
+        label, catno = body.get("label") or "", body.get("catno") or ""
+        if label and catno.lower().replace(" ", "").startswith(label.lower().replace(" ", "")):
+            label = ""                                                 # "RAK 286", not "RAK RAK 286"
+        printed_as = " ".join(x for x in (label, catno) if x)
+        evidence = [f"from your photo: {artist} – {printed}" + (f" ({printed_as})" if printed_as else "")]
         owned = self.store.list()
         single = kind in ('7"', '10"') and songs
         fit = rules.owned_fit(owned, artist, songs) if songs else None
