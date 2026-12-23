@@ -21,6 +21,24 @@ catalog and no recognizers that is enough: the catalog adds the record by name (
 otherwise a `local:` record whose tracks come from the play's gaps), the play is labelled, and the next play of that
 side is identified locally.
 
+## every component
+
+Decision 60. Each component serves these at its own URL (`x-component: any`).
+
+| operationId | call | access | purpose |
+|---|---|---|---|
+| `getComponentStatus` | `GET /component/status` | lan | Version, uptime, `active` (green / yellow / red with a reason), details, and the actions it accepts |
+| `runComponentAction` | `POST /component/actions/{action}` | admin | Run one of its actions; `restart` answers 202 and exits, and Docker / systemd start it again |
+
+**Heartbeat** is measured by whoever asks: an answer within a few seconds that matches the contract. A component
+that is down can't report anything, so heartbeat is never in the body. **Active** is what the component says:
+
+- **green** - doing what it was told to do, including *off* when it was told to be off
+- **yellow** - working, but idle or only partly doing its job
+- **red** - told to do something it can't: it needs you
+
+The reason line always says which (two greens read differently: "off" and "3 listeners").
+
 ## web-api
 
 | operationId | call | access | purpose |
@@ -151,6 +169,9 @@ background, grouped into records (a single's two labels paired), checked by you,
     reused if you already own it.
   - `session start [TITLE] | stop | status | list | show ID | download ID [--cue] [-o FILE] | delete ID`:
     private listening sessions.
+  - `status [NAME [ACTION]]`: every component's heartbeat and active state (exit 1 if any is down or red); `NAME`
+    for its details and actions; `NAME ACTION` runs one (`needlestack status panel reset-screen`). Who is asked:
+    `[console] components`, or every `[urls]` entry but the stream. The console's Components page shows the same.
 - **Not built yet:** the rest exit 2 and say so.
 - `--json` prints the raw response.
 - **Exit codes:** 0 done, 1 refused or not found, 2 usage error or not built yet, 3 service unreachable.

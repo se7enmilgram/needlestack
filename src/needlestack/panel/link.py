@@ -93,6 +93,21 @@ class Link:
         finally:
             self.ser = None
 
+    def reset(self):
+        """Reboot the board through the USB-serial chip's auto-reset circuit (DTR off, RTS pulsed): EN goes low for
+        0.1 s, the ESP32 restarts and says ready again. -> False when there's no board to reset."""
+        if not self.ser:
+            return False
+        try:
+            self.ser.dtr = False
+            self.ser.rts = True
+            time.sleep(0.1)
+            self.ser.rts = False
+            return True
+        except Exception:
+            self.close()
+            return False
+
     def send(self, frame):
         if not self.ser:
             return False

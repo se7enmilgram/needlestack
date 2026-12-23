@@ -31,9 +31,23 @@ class Tap:
         self.device, self.rate, self.channels, self.token, self.source = device, rate, channels, token, source
         self.log = log or (lambda *a: print(*a, flush=True))
         self.busy = threading.Lock()
+        self.client = None              # who has the tap open
 
 
-def make_handler(tap: Tap):
+def component(tap):
+    """Status: green: open for a session (who), or idle."""
+    from needlestack.component import Component
+
+    def active():
+        who = tap.client
+        det = [("device", tap.device), ("format", f"s16le {tap.rate} Hz x{tap.channels}")]
+        return "green", (f"a session is reading the input ({who})" if who else "idle: no session reading"), det
+    return Component("capture", active)
+
+
+def make_handler(tap: Tap, comp=None):
+    comp = comp or component(tap)
+
     class H(BaseHTTPRequestHandler):
         server_version = "needlestack-capture/0"
 
@@ -49,7 +63,13 @@ def make_handler(tap: Tap):
             self.end_headers()
             self.wfile.write(data)
 
+        def do_POST(self):
+            if not comp.answer(self, tap.token):
+                self._json(404, {"error": "no such operation"})
+
         def do_GET(self):
+            if comp.answer(self, tap.token):
+                return
             if self.path != "/capture.pcm":
                 return self._json(404, {"error": "no such operation"})
             auth = self.headers.get("Authorization") or ""
@@ -68,7 +88,8 @@ def make_handler(tap: Tap):
                 self.send_header("Cache-Control", "no-store")
                 self.send_header("Connection", "close")
                 self.end_headers()
-                tap.log(f"capture: session tap open for {self.client_address[0]}")
+                tap.client = self.client_address[0]
+                tap.log(f"capture: session tap open for {tap.client}")
                 while True:
                     b = p.stdout.read(CHUNK)
                     if not b:
@@ -81,6 +102,7 @@ def make_handler(tap: Tap):
                 if p is not None:
                     p.kill()
                     p.wait()
+                tap.client = None
                 tap.busy.release()
                 tap.log("capture: session tap closed")
             self.close_connection = True

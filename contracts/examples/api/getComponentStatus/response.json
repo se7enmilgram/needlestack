@@ -1,0 +1,37 @@
+{
+ "component": "panel",
+ "version": "0.1.0",
+ "started_at": "2026-12-23T18:02:11Z",
+ "uptime_s": 5400,
+ "active": {
+  "state": "green",
+  "reason": "showing Now playing"
+ },
+ "details": [
+  {
+   "label": "screen",
+   "value": "panel-cyd 1.0 320x240 on /dev/ttyUSB0",
+   "state": "green"
+  },
+  {
+   "label": "last pong",
+   "value": "2 s ago"
+  },
+  {
+   "label": "events",
+   "value": "following"
+  }
+ ],
+ "actions": [
+  {
+   "id": "restart",
+   "label": "Restart service",
+   "confirm": "Restart it? It's unavailable for a few seconds."
+  },
+  {
+   "id": "reset-screen",
+   "label": "Restart screen hardware",
+   "confirm": "The screen goes blank while it reboots."
+  }
+ ]
+}

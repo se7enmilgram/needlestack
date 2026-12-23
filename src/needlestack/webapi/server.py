@@ -92,8 +92,19 @@ class WebApi:
         return feeds.render_rss(feeds.recent_tracks(self.all_events()), site["title"], self.cfg["urls"]["web_api"] + "/")
 
 
-def make_handler(api: WebApi):
+def component(api):
+    """Status: green with the feed position and how many live (SSE) clients follow it."""
+    from needlestack.component import Component
+
+    def active():
+        seq, n = api.now["seq"], len(api._clients)
+        return "green", f"event {seq}; {n} following live", [("events", seq), ("following live", n)]
+    return Component("web-api", active)
+
+
+def make_handler(api: WebApi, comp=None):
     cors = set(api.cfg["exposure"]["cors_origins"])
+    comp = comp or component(api)
 
     class H(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -135,6 +146,8 @@ def make_handler(api: WebApi):
             self.end_headers()
 
         def do_GET(self):
+            if comp.answer(self, api.token):
+                return
             u = urlsplit(self.path)
             q = {k: v[-1] for k, v in parse_qs(u.query).items()}
             if u.path == "/now":
@@ -159,6 +172,8 @@ def make_handler(api: WebApi):
             return self._err(404, "no such operation")
 
         def do_POST(self):
+            if comp.answer(self, api.token):
+                return
             u = urlsplit(self.path)
             if u.path != "/events":
                 if ("POST", u.path) in NOT_BUILT:

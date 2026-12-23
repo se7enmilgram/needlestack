@@ -65,6 +65,12 @@
      "format": "uri",
      "default": "http://intake:8085",
      "description": "The intake component (photos of records -> read -> filed). The catalog fetches photo crops from it."
+    },
+    "panel": {
+     "type": "string",
+     "format": "uri",
+     "default": "http://panel:8086",
+     "description": "The panel host's component status (panel.listen)."
     }
    }
   },
@@ -541,6 +547,18 @@
      "type": "string",
      "default": "",
      "description": "The public base URL session share links are served under (e.g. https://listen.example.org); the console shows full links with it. Empty = show the path only."
+    },
+    "components": {
+     "type": "object",
+     "default": {},
+     "additionalProperties": {
+      "type": "string",
+      "format": "uri"
+     },
+     "propertyNames": {
+      "pattern": "^[a-z][a-z0-9-]{0,39}$"
+     },
+     "description": "The Components page: name -> base URL of each component to show. Empty = every [urls] entry but the stream."
     }
    }
   },
@@ -611,6 +629,11 @@
      "type": "string",
      "default": "",
      "description": "Base URL for site-relative covers (covers/<file>); empty = urls.catalog (getCover)."
+    },
+    "listen": {
+     "type": "string",
+     "default": "0.0.0.0:8086",
+     "description": "Where the panel host answers component status and actions (restart, reset-screen; actions need the admin token). Empty = no listener."
     }
    }
   },

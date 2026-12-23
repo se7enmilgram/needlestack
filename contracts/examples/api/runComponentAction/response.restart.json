@@ -1,0 +1,6 @@
+{
+ "action": "restart",
+ "ok": true,
+ "message": "panel is restarting",
+ "restarting": true
+}

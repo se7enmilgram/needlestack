@@ -21,8 +21,10 @@ def build(cfg, source=None, port=None, token=None):
     if not token:
         s.answers = False                        # answerQuestion is admin: without a token, display only
     api = Api(cfg["urls"], token)
-    return Host(source or FeedSource(cfg["urls"]["web_api"]), api, Link(port or p["port"], p["baud"]), s,
+    host = Host(source or FeedSource(cfg["urls"]["web_api"]), api, Link(port or p["port"], p["baud"]), s,
                 art_base=p["art_base"] or cfg["urls"]["catalog"], brightness=p["brightness"])
+    host.listen, host.token = p["listen"], token or None
+    return host
 
 
 def main(argv=None):

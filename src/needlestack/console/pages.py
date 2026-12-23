@@ -78,7 +78,7 @@ if(window.nsDrag||document.querySelector('#live details[open]')||(a&&a.closest&&
 try{{const r=await fetch('{refresh}',{{credentials:'same-origin'}});
 if(r.ok){{document.getElementById('live').innerHTML=await r.text()}}}}catch(_){{}}}},4000)</script>""" if refresh else ""
     badge = f'<span class="badge">{review_n}</span>' if review_n else ""
-    links = (f'<nav><a href="/requests">Requests</a><a href="/review">Review{badge}</a><a href="/library">Library</a><a href="/intake">Intake</a><a href="/sessions">Sessions</a></nav>'
+    links = (f'<nav><a href="/requests">Requests</a><a href="/review">Review{badge}</a><a href="/library">Library</a><a href="/intake">Intake</a><a href="/sessions">Sessions</a><a href="/components">Components</a></nav>'
              '<form method="post" action="/logout"><button>Log out</button></form>') if nav else ""
     note = f'<p class="msg{" err" if err else ""}">{e(msg)}</p>' if msg else ""
     cls = ' class="wide"' if wide else ""

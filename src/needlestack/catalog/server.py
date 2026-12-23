@@ -37,8 +37,9 @@ def routes():
     return out
 
 
-def make_handler(svc: CatalogService, token=None):
+def make_handler(svc: CatalogService, token=None, comp=None):
     table = routes()
+    comp = comp or component(svc)
     cors = set(svc.cfg["exposure"]["cors_origins"])
 
     class H(BaseHTTPRequestHandler):
@@ -72,6 +73,8 @@ def make_handler(svc: CatalogService, token=None):
             self.end_headers()
 
         def _dispatch(self):
+            if comp.answer(self, token):
+                return
             u = urlsplit(self.path)
             allowed = []
             for method, rx, op in table:
@@ -124,11 +127,36 @@ def make_handler(svc: CatalogService, token=None):
     return H
 
 
-def serve(svc, listen="0.0.0.0:8081", token=None):
+def serve(svc, listen="0.0.0.0:8081", token=None, comp=None):
     host, _, port = listen.rpartition(":")
-    srv = ThreadingHTTPServer((host or "0.0.0.0", int(port)), make_handler(svc, token))
+    srv = ThreadingHTTPServer((host or "0.0.0.0", int(port)), make_handler(svc, token, comp))
     srv.daemon_threads = True
     return srv
+
+
+BACKLOG = 20                                            # events waiting for web-api before it's worth a yellow
+
+
+def component(svc, feed=None):
+    """Status: green with the record count; yellow when web-api's feed can't be read or events pile up for it."""
+    from needlestack.component import Component
+    feed = feed if feed is not None else {}
+
+    def active():
+        n = svc.catalog()["count"]
+        with svc._lock:
+            waiting = len(svc.store.outbox_peek(limit=BACKLOG * 5))
+        down = feed.get("error")
+        det = [("records", n),
+               ("web-api feed", f"can't read it: {down}" if down else "following", "yellow" if down else "green"),
+               ("events waiting for web-api", f"{waiting}+" if waiting >= BACKLOG * 5 else waiting,
+                "yellow" if waiting >= BACKLOG else "green")]
+        if down:
+            return "yellow", f"{n} records; can't read web-api's feed (plays aren't counted until it's back)", det
+        if waiting >= BACKLOG:
+            return "yellow", f"{n} records; {waiting} events waiting for web-api", det
+        return "green", f"{n} records", det
+    return Component("catalog", active)
 
 
 def http_sender(web_api, token):
@@ -176,6 +204,7 @@ def main():
         print(f"catalog: closed {len(stale)} question(s) about records no longer in the catalog: {', '.join(stale)}", flush=True)
     svc.catch_up()                                      # changed while we were down: tell web-api (delivered below)
     follower = FeedFollower(svc, http_fetch(cfg["urls"]["web_api"]))
+    feed = {"error": None}
 
     def deliver():
         down = False
@@ -184,15 +213,16 @@ def main():
                 follower.step()
                 if down:
                     print("catalog: following web-api again", flush=True)
-                down = False
+                down, feed["error"] = False, None
             except Exception as e:                      # web-api down: keep serving, try again
+                feed["error"] = str(e)[:200]
                 if not down:
                     print(f"catalog: can't read web-api's feed ({e}); retrying", flush=True)
                 down = True
             svc.flush()
             time.sleep(3)
     threading.Thread(target=deliver, daemon=True).start()
-    srv = serve(svc, a.listen, token)
+    srv = serve(svc, a.listen, token, component(svc, feed))
     print(f"catalog on {a.listen}, db {cfg['catalog']['db']}, {svc.catalog()['count']} records, "
           f"admin {'on' if token else 'OFF (no NEEDLESTACK_ADMIN_TOKEN)'}", flush=True)
     srv.serve_forever()

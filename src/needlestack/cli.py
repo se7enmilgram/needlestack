@@ -128,6 +128,9 @@ def parser():
     p.add_argument("arg", nargs="?", help="start: a title; show / download / delete: a session id")
     p.add_argument("--cue", action="store_true", help="download: the cue sheet instead of the MP3")
     p.add_argument("-o", "--out", help="download: where to write it (default: the session's title in this directory)")
+    p = sub.add_parser("status", help="components: heartbeat and active state (NAME: details and actions; NAME ACTION: run one, e.g. restart)")
+    p.add_argument("name", nargs="?")
+    p.add_argument("action", nargs="?")
     for name in LATER:
         sub.add_parser(name, help=f"(not built yet: {LATER[name]})").add_argument("args", nargs="*")
     return ap
@@ -160,6 +163,16 @@ def main(argv=None, out=None):
             out.write(f"error: can't reach {e}\n")
             return 3
         except (ValueError, OSError) as e:
+            out.write(f"error: {e}\n")
+            return 2
+    if a.cmd == "status":
+        try:
+            return status(a, cfg, os.environ.get("NEEDLESTACK_ADMIN_TOKEN") or None, out,
+                          (lambda body: out.write(json.dumps(body, indent=1, ensure_ascii=False) + "\n")) if a.json else None)
+        except Unreachable as e:
+            out.write(f"error: can't reach {e}\n")
+            return 3
+        except ValueError as e:
             out.write(f"error: {e}\n")
             return 2
     if a.cmd == "session":
@@ -230,6 +243,41 @@ def download(base, path, token, dest, out):
     os.replace(dest + ".part", dest)
     out.write(f"wrote {dest} ({os.path.getsize(dest) / 1e6:.1f} MB)\n")
     return 0
+
+
+def status(a, cfg, tok, out, show, probe_all=None):
+    """Every component's heartbeat + active state; one with its details; or run one of its actions. Exit 1 if any is
+    down or red."""
+    from needlestack import component
+    ts = component.targets(cfg)
+    if a.name and a.name not in ts:
+        raise ValueError(f"no component {a.name!r} (known: {', '.join(sorted(ts))}; see [console] components)")
+    if a.action:
+        code, b = component.run(ts[a.name], a.action, tok)
+        if code not in (200, 202):
+            return fail(out, code, b)
+        out.write(json.dumps(b) + "\n" if show else f"{a.name}: {b['message']}\n")
+        return 0
+    probes = (probe_all or component.probe_all)({a.name: ts[a.name]} if a.name else ts)
+    if show:
+        show(probes)
+        return 0
+    worst = 0
+    for n in sorted(probes):
+        p = probes[n]
+        if not p["heartbeat"]:
+            out.write(f"{n:<10} DOWN    {p['error']}\n")
+            worst = 1
+            continue
+        st = p["status"]
+        act = st["active"]
+        out.write(f"{n:<10} {act['state']:<7} {act['reason']}\n")
+        worst = max(worst, act["state"] == "red")
+        if a.name:
+            for d in st["details"]:
+                out.write(f"  {d['label']}: {d['value']}\n")
+            out.write(f"  version {st['version']}, up {st['uptime_s']} s; actions: {', '.join(x['id'] for x in st['actions'])}\n")
+    return int(worst)
 
 
 def session(a, base, tok, out, show):

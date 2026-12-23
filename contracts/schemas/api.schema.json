@@ -1594,6 +1594,146 @@
      }
     }
    ]
+  },
+  "component_state": {
+   "enum": [
+    "green",
+    "yellow",
+    "red"
+   ],
+   "description": "green = doing what it was told (including off, when told to be off); yellow = working, but idle or only partly; red = told to do something it can't: needs you."
+  },
+  "component_active": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "state",
+    "reason"
+   ],
+   "properties": {
+    "state": {
+     "$ref": "#/$defs/component_state"
+    },
+    "reason": {
+     "type": "string",
+     "minLength": 1
+    }
+   }
+  },
+  "component_detail": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "label",
+    "value"
+   ],
+   "properties": {
+    "label": {
+     "type": "string",
+     "minLength": 1
+    },
+    "value": {
+     "type": "string"
+    },
+    "state": {
+     "$ref": "#/$defs/component_state"
+    }
+   }
+  },
+  "component_action": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "id",
+    "label"
+   ],
+   "properties": {
+    "id": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9-]{0,39}$"
+    },
+    "label": {
+     "type": "string",
+     "minLength": 1
+    },
+    "confirm": {
+     "type": "string",
+     "minLength": 1,
+     "description": "Ask this before running it."
+    }
+   }
+  },
+  "component_status": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "component",
+    "version",
+    "started_at",
+    "uptime_s",
+    "active",
+    "details",
+    "actions"
+   ],
+   "description": "What a component says about itself. Heartbeat is not here: the caller measures it (an answer, in time, matching this).",
+   "properties": {
+    "component": {
+     "type": "string",
+     "minLength": 1
+    },
+    "version": {
+     "type": "string"
+    },
+    "started_at": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "uptime_s": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "active": {
+     "$ref": "#/$defs/component_active"
+    },
+    "details": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/component_detail"
+     }
+    },
+    "actions": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/component_action"
+     },
+     "description": "What it accepts; every component accepts restart."
+    }
+   }
+  },
+  "component_action_result": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "action",
+    "ok",
+    "message",
+    "restarting"
+   ],
+   "properties": {
+    "action": {
+     "type": "string"
+    },
+    "ok": {
+     "type": "boolean"
+    },
+    "message": {
+     "type": "string"
+    },
+    "restarting": {
+     "type": "boolean",
+     "description": "It answered and is about to exit; its service manager starts it again."
+    }
+   }
   }
  }
 }

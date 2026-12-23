@@ -34,8 +34,9 @@ def routes():
     return out
 
 
-def make_handler(svc: IntakeService, token=None):
+def make_handler(svc: IntakeService, token=None, comp=None):
     table = routes()
+    comp = comp or component(svc)
     max_raw = int(svc.cfg["intake"]["max_photo_mb"] * 1024 * 1024)
 
     class H(BaseHTTPRequestHandler):
@@ -58,6 +59,8 @@ def make_handler(svc: IntakeService, token=None):
                 self.wfile.write(body)
 
         def _dispatch(self):
+            if comp.answer(self, token):
+                return
             u = urlsplit(self.path)
             if u.path == "/health":
                 return self._send(200, {"ok": True, "reader": svc.reader.name})
@@ -112,11 +115,52 @@ def make_handler(svc: IntakeService, token=None):
     return H
 
 
-def serve(svc, listen="0.0.0.0:8085", token=None):
+def serve(svc, listen="0.0.0.0:8085", token=None, comp=None):
     host, _, port = listen.rpartition(":")
-    srv = ThreadingHTTPServer((host or "0.0.0.0", int(port)), make_handler(svc, token))
+    srv = ThreadingHTTPServer((host or "0.0.0.0", int(port)), make_handler(svc, token, comp))
     srv.daemon_threads = True
     return srv
+
+
+def reader_ok(reader, opener=None, timeout=3.0):
+    """-> (ok, why): can the reader be reached? An OpenAI-compatible server lists its models without loading one."""
+    import urllib.request
+    url = getattr(reader, "url", None)
+    if not url:
+        return True, reader.name
+    try:
+        with (opener or urllib.request.urlopen)(url + "/models", timeout=timeout) as r:
+            r.read(1 << 16)
+        return True, reader.name
+    except Exception as e:
+        return False, f"{type(e).__name__}: {getattr(e, 'reason', e)}"
+
+
+def component(svc, worker=None, check=reader_ok, every_s=60.0, clock=None):
+    """Status: red when the reading worker has stopped; yellow when the reader can't be reached (photos wait);
+    green otherwise (reading N photos, or waiting for one)."""
+    import time
+    from needlestack.component import Component
+    clock = clock or time.monotonic
+    seen = {"at": None, "ok": True, "why": ""}
+
+    def active():
+        if seen["at"] is None or clock() - seen["at"] >= every_s:
+            seen["ok"], seen["why"] = check(svc.reader)
+            seen["at"] = clock()
+        busy = svc.store.one("SELECT count(*) AS n FROM photos WHERE status IN ('queued','reading')")["n"]
+        busy += svc.store.one("SELECT count(*) AS n FROM items WHERE status='reading'")["n"]
+        check_n = svc.store.one("SELECT count(*) AS n FROM records WHERE status='open'")["n"]
+        det = [("reader", svc.reader.name if seen["ok"] else f"{svc.reader.name}: {seen['why']}", "green" if seen["ok"] else "yellow"),
+               ("being read", busy), ("waiting for you to check", check_n)]
+        if worker is not None and not worker.is_alive():
+            return "red", "the reading worker stopped: photos aren't read (restart it)", det
+        if not seen["ok"]:
+            return "yellow", "the reader isn't answering: photos wait until it does", det
+        if busy:
+            return "green", f"reading ({busy} waiting)", det
+        return "green", "ready for photos", det
+    return Component("intake", active)
 
 
 def http_proposer(catalog, token):
@@ -141,8 +185,8 @@ def main(argv=None):
     if not token:
         print("intake: no NEEDLESTACK_ADMIN_TOKEN: uploads and filing are refused", file=sys.stderr)
     svc = IntakeService(cfg, readers.make(cfg), http_proposer(cfg["urls"]["catalog"], token))
-    svc.start()
-    srv = serve(svc, a.listen, token)
+    worker = svc.start()
+    srv = serve(svc, a.listen, token, component(svc, worker))
     print(f"intake on {a.listen}, reader {svc.reader.name}", flush=True)
     srv.serve_forever()
 

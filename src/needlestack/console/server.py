@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import needlestack.contracts as vc
 
-from . import intake, library, pages
+from . import components, intake, library, pages
 from .plan import PlanStore, plan_items, span
 from .client import Api
 from .guard import Backoff, Guard, Sessions, passphrase_ok
@@ -132,6 +132,8 @@ ACTIONS = {
     r"/sessions/(?P<id>[0-9]{8}-[0-9]{6})/share/delete": ("unshareSession", lambda m, f: {"id": m["id"]}, lambda f: None, "/sessions"),
     r"/sessions/(?P<id>[0-9]{8}-[0-9]{6})/delete": ("deleteSession", lambda m, f: {"id": m["id"]}, lambda f: None, "/sessions"),
 }
+# a component's action (runComponentAction at that component's URL; the console's own card answers in-process)
+COMPONENT_ACTION = (r"/components/(?P<name>[a-z][a-z0-9-]{0,39})/(?P<action>[a-z][a-z0-9-]{0,39})", "runComponentAction")
 # console-local routes (the set planner): private state, never an API operation -> (what, page to return to)
 LOCAL_ACTIONS = {r"/plan/add": "add", r"/plan/clear": "clear", r"/plan/order": "order", r"/plan/(?P<id>[^/]+)/(?P<op>up|down|remove)": "item"}
 VIEWS = {"/requests": "getNow", "/requests.live": "getNow", "/review": "listReview", "/library": "getCatalog", "/library/shelf": "getCatalog",
@@ -168,6 +170,7 @@ class Console:
         self._open, self._gone = {}, {}                     # requests seen open / seen leaving: for re-adding
         self.changeover_s = c["changeover_s"]
         self._review = (None, None)                         # (fetched at, how many items wait)
+        self.board = components.Board(cfg)
 
     def review_count(self, clock=None, fresh=False):
         """How many review items wait (for the nav badge), cached a minute; None if the catalog can't say."""
@@ -394,6 +397,13 @@ def make_handler(con):
                 if m:
                     q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
                     return self._picker(op_id, urllib.parse.unquote(m["id"]), s, (q.get("from") or [""])[0])
+            if path in ("/components", "/components.live"):
+                probes = con.board.read()
+                if path == "/components.live":
+                    return self._send(200, components.live(con.board.targets, probes, s["csrf"]))
+                msg, err = self._msg()
+                return self._send(200, self._page(components.page(con.board.targets, probes, s["csrf"]), msg=msg, err=err,
+                                                  refresh="/components.live", wide=True))
             if path not in VIEWS:
                 return self._send(404, self._page("<p>Not here.</p>"))
             msg, err = self._msg()
@@ -541,6 +551,9 @@ def make_handler(con):
                 m = re.fullmatch(pat, path)
                 if m:
                     return self._local(what, m, f)
+            m = re.fullmatch(COMPONENT_ACTION[0], path)
+            if m:
+                return self._component_action(m["name"], m["action"])
             for pat, (op_id, params, body, back) in ACTIONS.items():
                 m = re.fullmatch(pat, path)
                 if not m:
@@ -600,6 +613,20 @@ def make_handler(con):
                 flag = j if 200 <= code < 300 else j + "err=1&"
                 return self._go(back + flag + "msg=" + urllib.parse.quote(note))
             return self._send(404, "Not found")
+
+        def _component_action(self, name, action):
+            try:
+                code, out = con.board.run(name, action, con.api.token)
+            except Exception as ex:
+                code, out = 0, {"error": str(ex)}
+            out = out or {}
+            if code == 202:
+                note, ok = f"{name} is restarting: it should answer again in a few seconds.", True
+            elif 200 <= code < 300:
+                note, ok = f"{name}: {out.get('message', 'done')}.", True
+            else:
+                note, ok = f"{name}: {code or 'unreachable'} {out.get('error', 'failed')}", False
+            return self._go("/components" + ("?" if ok else "?err=1&") + "msg=" + urllib.parse.quote(note))
 
         def _upload(self):
             """One photo, as the raw body (the page sends each file as it is): -> uploadIntakePhoto."""

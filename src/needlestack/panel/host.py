@@ -66,6 +66,8 @@ class Host:
         self.recent = collections.deque(maxlen=500)   # events, for the watchdog's replay
         self.check_at, self.mismatch = None, False
         self.net_beat = self.mono()
+        self.ready, self.pong_at, self.net_err, self.reset_wanted = None, None, None, False
+        self.listen, self.token = "", None        # component status + actions (run() serves them when listen is set)
 
     # ---------- catalog ----------
     def _catalog(self, fetch=True):
@@ -154,11 +156,13 @@ class Host:
                     self._answer(*job[1])
                     continue
                 evs = self.source.poll()
+                self.net_err = None
                 if evs:
                     self.inbox.put(("events", evs))
                 self._questions(force=bool(job and job[0] == "questions"))
                 self._catalog()
-            except Exception:
+            except Exception as e:
+                self.net_err = f"{type(e).__name__}: {e}"[:200]
                 log.exception("panel network step failed")
 
     def press(self, f):
@@ -222,7 +226,7 @@ class Host:
             return False
         log.info("panel on %s: %s %sx%s", self.link.name, ready.get("fw"), ready.get("w"), ready.get("h"))
         self.art_px, self.art_sent, self.sent = int(ready.get("art_px") or 0), None, None
-        self.waiting = None
+        self.waiting, self.ready = None, ready
         self.link.send({"t": "light", "level": self.brightness})
         return True
 
@@ -245,6 +249,11 @@ class Host:
 
     def step(self):
         self.watch()
+        if self.reset_wanted:                       # asked for by the reset-screen action (another thread)
+            self.reset_wanted = False
+            if self.link.reset():
+                log.info("screen reset (component action): waiting for it to say ready")
+                self.waiting, self.sent = None, None
         if self.background:
             while not self.inbox.empty():
                 self._apply(self.inbox.get_nowait())
@@ -257,9 +266,10 @@ class Host:
             if f["t"] == "press":
                 self.press(f)
             elif f["t"] == "pong":
-                self.waiting = None
+                self.waiting, self.pong_at = None, self.mono()
             elif f["t"] == "ready":                 # the panel rebooted: send everything again
                 self.art_px, self.art_sent, self.sent = int(f.get("art_px") or 0), None, None
+                self.ready = f
                 self.link.send({"t": "light", "level": self.brightness})
             elif f["t"] == "log":
                 log.info("panel: %s", f.get("text"))
@@ -278,9 +288,47 @@ class Host:
             if self.link.send({"t": "show", "seq": self.seq, "screen": screen}):
                 self.sent, self.sent_at = screen, mono
 
+    # ---------- component status ----------
+    def component(self):
+        """Status: red = no screen on the serial port; yellow = a screen that stopped answering pings, or one that
+        can't reach the servers (it shows what it last knew); green = showing what the events say."""
+        from needlestack.component import Action, Component, Refused
+
+        def active():
+            mono = self.mono()
+            r = self.ready or {}
+            screen = f"{r.get('fw', '?')} {r.get('w', '?')}x{r.get('h', '?')} on {self.link.name}" if self.link.up else "not connected"
+            pong = f"{mono - self.pong_at:.0f} s ago" if self.pong_at is not None else "never"
+            det = [("screen", screen, "green" if self.link.up else "red"), ("last pong", pong),
+                   ("servers", f"can't reach them: {self.net_err}" if self.net_err else "reachable", "yellow" if self.net_err else "green")]
+            if not self.link.up:
+                return "red", "no screen: nothing answering on the serial port (unplugged, or it hung)", det
+            if self.waiting is not None and mono - self.waiting > 2 * PING_S:
+                return "yellow", f"the screen hasn't answered pings for {mono - self.waiting:.0f} s", det
+            kind = (self.sent or {}).get("kind")
+            if self.net_err:
+                return "yellow", "the servers can't be reached: the screen shows what it last knew", det
+            return "green", f"showing {kind or 'nothing yet'}", det
+
+        def reset():
+            if not self.link.up:
+                raise Refused("no screen is connected to reset")
+            self.reset_wanted = True
+            return "the screen is rebooting: back in a few seconds"
+        return Component("panel", active, [Action("reset-screen", "Restart screen hardware", reset,
+                                                  confirm="Reboot the screen? It goes blank for a few seconds.")])
+
     def run(self, every=0.25):
         self.background = True
         threading.Thread(target=self._network, daemon=True, name="panel-network").start()
+        if self.listen:
+            from needlestack import component
+            try:
+                srv = component.serve(self.component(), self.listen, self.token)
+                threading.Thread(target=srv.serve_forever, daemon=True, name="panel-status").start()
+                log.info("component status on %s", self.listen)
+            except OSError as e:
+                log.warning("component status not served on %s: %s", self.listen, e)
         while True:
             try:
                 self.step()

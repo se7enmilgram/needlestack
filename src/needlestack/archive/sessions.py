@@ -311,6 +311,7 @@ class SessionService:
                  log=None, wait=None):
         c = cfg["sessions"]
         self.dir = Path(c["dir"])
+        self.capture_url = cfg["urls"]["capture"]
         self.max_s = float(c["max_hours"]) * 3600
         self.tz = ZoneInfo(cfg["site"]["timezone"])
         token = os.environ.get("NEEDLESTACK_ADMIN_TOKEN") or None
@@ -652,10 +653,11 @@ def routes():
     return out
 
 
-def make_handler(svc, token=None):
+def make_handler(svc, token=None, comp=None):
     from http.server import BaseHTTPRequestHandler
     from urllib.parse import unquote, urlsplit
     table = routes()
+    comp = comp or component(svc)
 
     class H(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -714,6 +716,8 @@ def make_handler(svc, token=None):
                     left -= len(b)
 
         def _dispatch(self):
+            if comp.answer(self, token):
+                return
             u = urlsplit(self.path)
             allowed = []
             for method, rx, op in table:
@@ -762,6 +766,35 @@ def make_handler(svc, token=None):
         do_GET = do_HEAD = do_POST = do_DELETE = _dispatch
 
     return H
+
+
+def component(svc, tap=None, every_s=30.0, clock=None):
+    """Status: recording (red if no audio is arriving from the capture tap), building chapters, or not recording
+    (yellow when the capture tap can't be reached: a session started now would get no audio)."""
+    import time as _time
+    from needlestack import component as comp
+    clock = clock or _time.monotonic
+    base = svc.capture_url
+    tap = tap or (lambda: comp.probe(base, timeout=2.0)["heartbeat"])
+    seen = {"at": None, "up": True}
+
+    def active():
+        m = svc.cur
+        if m and m["status"] == "recording":
+            mins = int(m["audio_s"] // 60)
+            det = [("session", m["title"]), ("audio", f"{mins} min"), ("dropouts", m["dropouts"])]
+            if not m["connected"]:
+                return "red", f"recording {m['title']!r}, but no audio is arriving from the capture tap", det
+            return "green", f"recording {m['title']!r} ({mins} min)", det
+        if m and m["status"] == "finishing":
+            return "green", f"building chapters for {m['title']!r}", [("session", m["title"])]
+        if seen["at"] is None or clock() - seen["at"] >= every_s:
+            seen["up"], seen["at"] = tap(), clock()
+        det = [("capture tap", "answering" if seen["up"] else "not answering", "green" if seen["up"] else "yellow")]
+        if not seen["up"]:
+            return "yellow", "not recording; the capture tap isn't answering, so a session started now would be silent", det
+        return "green", "not recording", det
+    return comp.Component("sessions", active)
 
 
 def serve(svc, listen="0.0.0.0:8083", token=None):

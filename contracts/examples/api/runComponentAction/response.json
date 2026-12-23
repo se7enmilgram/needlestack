@@ -1,0 +1,6 @@
+{
+ "action": "reset-screen",
+ "ok": true,
+ "message": "the screen is rebooting",
+ "restarting": false
+}
