@@ -2676,6 +2676,800 @@
      }
     ]
    }
+  },
+  "/proposals": {
+   "post": {
+    "operationId": "proposeRecord",
+    "summary": "File a record you own, read from a photo: found at a source or made from what's printed; it waits in Review",
+    "x-component": "catalog",
+    "x-access": "admin",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "../schemas/api.schema.json#/$defs/proposal"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/intake_result"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "502": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     }
+    ]
+   }
+  },
+  "/intake/photos": {
+   "post": {
+    "operationId": "uploadIntakePhoto",
+    "summary": "Send a photo of records (raw image body); its labels and sleeves are found and read in the background",
+    "x-component": "intake",
+    "x-access": "admin",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "image/jpeg": {
+       "schema": {
+        "type": "string",
+        "format": "binary"
+       }
+      },
+      "image/png": {
+       "schema": {
+        "type": "string",
+        "format": "binary"
+       }
+      },
+      "image/webp": {
+       "schema": {
+        "type": "string",
+        "format": "binary"
+       }
+      }
+     }
+    },
+    "responses": {
+     "202": {
+      "description": "Accepted",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/intake_accepted"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "413": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "415": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     }
+    ]
+   }
+  },
+  "/intake": {
+   "get": {
+    "operationId": "listIntake",
+    "summary": "Photos being read and records to check, then this week's filed ones",
+    "x-component": "intake",
+    "x-access": "lan",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/intake_page"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/intake/crops/{file}": {
+   "get": {
+    "operationId": "getIntakeCrop",
+    "summary": "A label or sleeve cut from a photo (JPEG)",
+    "x-component": "intake",
+    "x-access": "lan",
+    "parameters": [
+     {
+      "name": "file",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "JPEG",
+      "content": {
+       "image/jpeg": {
+        "schema": {
+         "type": "string",
+         "format": "binary"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/intake/{id}": {
+   "patch": {
+    "operationId": "updateIntake",
+    "summary": "Say what a record is: artist, title, kind, label, catalog number, shelf, each side's song",
+    "x-component": "intake",
+    "x-access": "admin",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "../schemas/api.schema.json#/$defs/intake_update"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/intake_record"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "409": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     }
+    ]
+   }
+  },
+  "/intake/{id}/file": {
+   "post": {
+    "operationId": "fileIntake",
+    "summary": "File a record with the catalog (proposeRecord), with any last changes",
+    "x-component": "intake",
+    "x-access": "admin",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": false,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "../schemas/api.schema.json#/$defs/intake_update"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/intake_record"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "409": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "502": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "503": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     }
+    ]
+   }
+  },
+  "/intake/{id}/merge": {
+   "post": {
+    "operationId": "mergeIntake",
+    "summary": "Join another intake record into this one (the other side of the same single)",
+    "x-component": "intake",
+    "x-access": "admin",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "../schemas/api.schema.json#/$defs/intake_merge"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/intake_record"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "409": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     }
+    ]
+   }
+  },
+  "/intake/{id}/dismiss": {
+   "post": {
+    "operationId": "dismissIntake",
+    "summary": "Not a record to file (a stray, a duplicate photo)",
+    "x-component": "intake",
+    "x-access": "admin",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/intake_record"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     }
+    ]
+   }
+  },
+  "/intake/items/{id}/rotate": {
+   "post": {
+    "operationId": "rotateIntakeItem",
+    "summary": "Turn a crop (clockwise) so it reads upright, as the cover would be",
+    "x-component": "intake",
+    "x-access": "admin",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "../schemas/api.schema.json#/$defs/intake_rotate"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/intake_record"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     }
+    ]
+   }
+  },
+  "/intake/items/{id}/read": {
+   "post": {
+    "operationId": "readIntakeItem",
+    "summary": "Read a crop again (after turning it)",
+    "x-component": "intake",
+    "x-access": "admin",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "202": {
+      "description": "Accepted",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/intake_record"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     }
+    ]
+   }
+  },
+  "/intake/items/{id}/split": {
+   "post": {
+    "operationId": "splitIntakeItem",
+    "summary": "Take a side out of a record into a record of its own",
+    "x-component": "intake",
+    "x-access": "admin",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/intake_record"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "409": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     }
+    ]
+   }
+  },
+  "/intake/photos/{id}/retry": {
+   "post": {
+    "operationId": "retryIntakePhoto",
+    "summary": "Find and read a photo again (after a reader failure)",
+    "x-component": "intake",
+    "x-access": "admin",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "202": {
+      "description": "Accepted",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/intake_accepted"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     }
+    ]
+   }
   }
  }
 }

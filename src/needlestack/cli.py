@@ -8,6 +8,9 @@
     needlestack questions | answer Q LINK|ID|"ARTIST" "TITLE"|guest|skip [--side B]
     needlestack review [ITEM [N|ID|"ARTIST" "TITLE"|guest|skip|not-mine|undo] [--side B]]   (questions + candidates, ranked)
     needlestack cover ID [OPTION]                                   list a record's cover choices, or pick one
+    needlestack intake [list] | upload PHOTO... | edit ID [--artist A] [--title T] [--kind K] [--label L] [--catno C]
+                       [--shelf S] [--side ITEM=LETTER:SONG] | file ID | merge ID OTHER | split ITEM | rotate ITEM [DEG]
+                       | read ITEM | retry PHOTO | dismiss ID                (photos of records -> filed; docs/intake.md)
     needlestack now
     needlestack session start [TITLE] | stop | status | list | show ID | download ID [--cue] [-o FILE] | delete ID | share ID | unshare ID
 
@@ -112,6 +115,13 @@ def parser():
     p = sub.add_parser("cover", help="a record's cover choices (Cover Art Archive, Discogs), or pick one")
     p.add_argument("id")
     p.add_argument("option", nargs="?")
+    p = sub.add_parser("intake", help="photos of records you own: send, check what was read, file (then: needlestack review)")
+    p.add_argument("action", nargs="?", default="list",
+                   choices=["list", "upload", "edit", "file", "merge", "split", "rotate", "read", "retry", "dismiss"])
+    p.add_argument("args", nargs="*")
+    for k in ("artist", "title", "kind", "label", "catno", "shelf"):
+        p.add_argument(f"--{k}")
+    p.add_argument("--side", action="append", default=[], help="ITEM=LETTER:SONG (either part may be left out)")
     sub.add_parser("now", help="what's playing")
     p = sub.add_parser("session", help="private listening sessions: an MP3 with track chapters, start to stop")
     p.add_argument("action", choices=["start", "stop", "status", "list", "show", "download", "delete", "share", "unshare"])
@@ -142,6 +152,16 @@ def main(argv=None, out=None):
         return 2
     cfg = vc.load_config(a.config)
     cat = a.catalog or cfg["urls"]["catalog"]
+    if a.cmd == "intake":
+        try:
+            return intake(a, cfg["urls"]["intake"], os.environ.get("NEEDLESTACK_ADMIN_TOKEN") or None, out,
+                          (lambda body: out.write(json.dumps(body, indent=1, ensure_ascii=False) + "\n")) if a.json else None)
+        except Unreachable as e:
+            out.write(f"error: can't reach {e}\n")
+            return 3
+        except (ValueError, OSError) as e:
+            out.write(f"error: {e}\n")
+            return 2
     if a.cmd == "session":
         try:
             return session(a, cfg["urls"]["sessions"], os.environ.get("NEEDLESTACK_ADMIN_TOKEN") or None, out,
@@ -301,6 +321,90 @@ def review_body(item, what, side):
     if len(what) == 2:
         return {"answer": "record", "record": {"artist": what[0], "title": what[1], **sd}}
     raise ValueError('answer with N, a record id, "ARTIST" "TITLE", guest, skip, not-mine or undo')
+
+
+def intake_edit(a):
+    body = {k: (getattr(a, k) or None) for k in ("artist", "title", "label", "catno", "shelf") if getattr(a, k) is not None}
+    if a.kind:
+        body["kind"] = a.kind
+    sides = []
+    for x in a.side:
+        item, _, rest = x.partition("=")
+        if ":" in rest:
+            letter, _, song = rest.partition(":")
+        else:
+            letter, song = (rest, "") if len(rest) == 1 else ("", rest)
+        if not item.isdigit():
+            raise ValueError("--side ITEM=LETTER:SONG, e.g. --side 15=B:Common as Muck")
+        sides.append({"item": int(item), **({"side": letter.upper()} if letter else {}), **({"title": song} if song else {})})
+    if sides:
+        body["sides"] = sides
+    return body
+
+
+def intake(a, base, tok, out, show):
+    """needlestack intake ...: the intake component's operations."""
+    act, args = a.action, a.args
+    need = {"edit": 1, "file": 1, "merge": 2, "split": 1, "rotate": 1, "read": 1, "retry": 1, "dismiss": 1}.get(act, 0)
+    if len(args) < need or (act == "upload" and not args):
+        raise ValueError(f"needlestack intake {act} needs {'PHOTO…' if act == 'upload' else str(need) + ' argument(s)'}")
+    if act == "list":
+        code, b = call(base, "GET", "/intake")
+        if code != 200:
+            return fail(out, code, b)
+        if show:
+            show(b)
+            return 0
+        for p in b["photos"]:
+            if p["status"] != "read":
+                out.write(f"photo {p['id']}: {p['status']}" + (f" ({p['error']})" if p.get("error") else "") + "\n")
+        for r in b["records"]:
+            sides = "; ".join(f"[{x['item']}] {x.get('side') or '?'}: {x.get('title') or '-'}" for x in r["sides"])
+            res = r.get("result") or {}
+            out.write(f"{r['id']}  {r['status']:7} {r['kind']:4} {r.get('artist') or '?'} – {r.get('title') or ''}  {sides}"
+                      + (f"  -> {res['status']} {res['record_id']}" if res else "") + "\n")
+        out.write(f"{sum(r['status'] in ('open', 'reading') for r in b['records'])} to check (reader: {b['reader']})\n")
+        return 0
+    if act == "upload":
+        import mimetypes
+        bad = 0
+        for f in args:
+            data = open(f, "rb").read()
+            ctype = mimetypes.guess_type(f)[0] or "image/jpeg"
+            req = urllib.request.Request(base.rstrip("/") + "/intake/photos", data=data, method="POST",
+                                         headers={"Content-Type": ctype, **({"Authorization": f"Bearer {tok}"} if tok else {})})
+            try:
+                with urllib.request.urlopen(req, timeout=120) as r:
+                    b = json.load(r)
+                out.write(f"{f}: photo {b['photo_id']} queued\n")
+            except urllib.error.HTTPError as e:
+                bad += 1
+                out.write(f"{f}: {e.code} {e.read(300).decode(errors='replace')}\n")
+            except urllib.error.URLError as e:
+                raise Unreachable(f"{base}: {e.reason}") from None
+        return 1 if bad else 0
+    path, body = {
+        "edit": lambda: (f"/intake/{args[0]}", intake_edit(a)),
+        "file": lambda: (f"/intake/{args[0]}/file", intake_edit(a) or None),
+        "merge": lambda: (f"/intake/{args[0]}/merge", {"with": int(args[1]) if args[1].isdigit() else args[1]}),
+        "split": lambda: (f"/intake/items/{args[0]}/split", None),
+        "rotate": lambda: (f"/intake/items/{args[0]}/rotate", {"by": int(args[1]) if len(args) > 1 and args[1].isdigit() else 90}),
+        "read": lambda: (f"/intake/items/{args[0]}/read", None),
+        "retry": lambda: (f"/intake/photos/{args[0]}/retry", None),
+        "dismiss": lambda: (f"/intake/{args[0]}/dismiss", None),
+    }[act]()
+    if act == "edit" and not body:
+        raise ValueError("nothing to change (see needlestack intake --help)")
+    code, b = call(base, "PATCH" if act == "edit" else "POST", path, body, tok)
+    if code not in (200, 202):
+        return fail(out, code, b)
+    if show:
+        show(b)
+        return 0
+    res = b.get("result") or {}
+    out.write((f"filed: {res['artist']} – {res['title']}: " + ("already yours" if res["status"] == "owned" else "waiting in review (needlestack review)")
+               if act == "file" else f"{act}: done") + "\n")
+    return 0
 
 
 def run(a, cat, web, tok, out, show):

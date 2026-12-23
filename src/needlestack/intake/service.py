@@ -1,0 +1,467 @@
+"""Intake: photos of records you own -> labels / sleeves found and read -> records to check -> filed with the catalog
+(proposeRecord), where they wait in Review like any record heard but not yet in the catalog (decision 59).
+
+A photo holds one or more records (four 45s laid two by two, a sleeve, a close-up of one label). Each label or sleeve
+found is an item; items are grouped into records: the two labels of a single are paired by artist and catalog
+number (never two from the same photo, since you can't see both sides at once), and anything can be merged or split
+by hand. Reading runs on a worker thread; everything here is plain data in one SQLite file plus image files."""
+from __future__ import annotations
+
+import io
+import json
+import queue
+import re
+import sqlite3
+import threading
+import time
+import unicodedata
+from datetime import datetime, timezone
+from pathlib import Path
+
+from .reader import ReaderError, timed
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS photos (id INTEGER PRIMARY KEY, at TEXT, file TEXT, status TEXT, error TEXT, found INTEGER);
+CREATE TABLE IF NOT EXISTS records (id INTEGER PRIMARY KEY, at TEXT, status TEXT, kind TEXT, artist TEXT, title TEXT,
+  label TEXT, catno TEXT, shelf TEXT, edited INTEGER DEFAULT 0, result TEXT, error TEXT, filed_at TEXT);
+CREATE TABLE IF NOT EXISTS items (id INTEGER PRIMARY KEY, photo_id INTEGER, n INTEGER, type TEXT, box TEXT,
+  rotation INTEGER DEFAULT 0, crop TEXT, status TEXT, error TEXT, read TEXT, record_id INTEGER, side TEXT, title TEXT,
+  at TEXT, secs REAL);
+"""
+KINDS = ('7"', '10"', '12"', "LP")
+CROP_MAX = 1024
+PHOTO_MAX = 4096
+
+
+def now_iso():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def err(code, msg):
+    return code, {"error": msg}
+
+
+def norm(s):
+    s = unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode().lower().replace("&", "and")
+    s = re.sub(r"^the\s+", "", s)
+    return re.sub(r"[^a-z0-9]+", "", s)
+
+
+def catno_core(c):
+    """"BUY 99A" / "BUY-99-B" -> "buy99": the part both sides of a single share."""
+    return re.sub(r"(?<=\d)[ab]$", "", norm(c))
+
+
+def _near(a, b):
+    """Catalog numbers that are the same one misread by a character or two."""
+    if not a or not b:
+        return False
+    if a == b or (min(len(a), len(b)) >= 4 and (a.startswith(b) or b.startswith(a))):
+        return True
+    if abs(len(a) - len(b)) > 2:
+        return False
+    prev = list(range(len(b) + 1))                     # edit distance
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
+        prev = cur
+    return prev[-1] <= 2 and min(len(a), len(b)) >= 5
+
+
+class Store:
+    def __init__(self, path):
+        self.db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
+        self.db.row_factory = sqlite3.Row
+        self.lock = threading.RLock()
+        self.db.executescript(SCHEMA)
+
+    def q(self, sql, *a):
+        with self.lock:
+            return self.db.execute(sql, a).fetchall()
+
+    def one(self, sql, *a):
+        r = self.q(sql, *a)
+        return r[0] if r else None
+
+    def ins(self, sql, *a):
+        with self.lock:
+            return self.db.execute(sql, a).lastrowid
+
+
+class IntakeService:
+    def __init__(self, cfg, reader, propose=None, data_dir=None, clock=time.time):
+        c = cfg["intake"]
+        self.cfg, self.reader, self.propose = cfg, reader, propose
+        self.dir = Path(data_dir or c["data"])
+        (self.dir / "photos").mkdir(parents=True, exist_ok=True)
+        (self.dir / "crops").mkdir(parents=True, exist_ok=True)
+        self.store = Store(self.dir / "intake.sqlite3")
+        self.pair_window_s = c["pair_window_h"] * 3600
+        self.clock = clock
+        self.jobs = queue.Queue()
+        for r in self.store.q("SELECT id FROM photos WHERE status IN ('queued','reading')"):
+            self.jobs.put(("photo", r["id"]))
+        for r in self.store.q("SELECT id FROM items WHERE status='reading'"):
+            self.jobs.put(("item", r["id"]))
+
+    # ---------- the worker ----------
+    def start(self):
+        t = threading.Thread(target=self.run, daemon=True)
+        t.start()
+        return t
+
+    def run(self, once=False):
+        while True:
+            try:
+                kind, i = self.jobs.get(timeout=0.1 if once else None)
+            except queue.Empty:
+                return
+            try:
+                self.read_photo(i) if kind == "photo" else self.read_item(i)
+            except Exception as e:                        # one bad photo never stops the worker
+                print(f"intake: {kind} {i}: {type(e).__name__}: {e}", flush=True)
+                tbl = "photos" if kind == "photo" else "items"
+                self.store.q(f"UPDATE {tbl} SET status='failed', error=? WHERE id=?", f"{type(e).__name__}: {e}"[:300], i)
+
+    def drain(self):
+        """Run every queued job now (tests, and the CLI's one-shot mode)."""
+        self.run(once=True)
+
+    def _image(self, photo_id):
+        from PIL import Image
+        p = self.store.one("SELECT file FROM photos WHERE id=?", photo_id)
+        return Image.open(self.dir / "photos" / p["file"]).convert("RGB")
+
+    def read_photo(self, pid):
+        self.store.q("UPDATE photos SET status='reading', error=NULL WHERE id=?", pid)
+        img = self._image(pid)
+        try:
+            found = self.reader.find(img)
+        except ReaderError as e:
+            self.store.q("UPDATE photos SET status='failed', error=? WHERE id=?", str(e)[:300], pid)
+            return
+        if not found:                                   # nothing found (or a manual reader): the photo is one item
+            found = [{"box": [0, 0, 1000, 1000], "type": "label", "rotation": 0, "whole": True}]
+        old = self.store.q("SELECT id FROM items WHERE photo_id=? AND status IN ('reading','read','failed') AND record_id IN "
+                           "(SELECT id FROM records WHERE status IN ('open','reading'))", pid)
+        for r in old:                                    # a retry replaces what an earlier try found
+            self._drop_item(r["id"])
+        for n, b in enumerate(found, 1):
+            iid = self.store.ins("INSERT INTO items (photo_id, n, type, box, rotation, status, at) VALUES (?,?,?,?,?,?,?)",
+                                 pid, n, b["type"], json.dumps(b["box"] if not b.get("whole") else None), b["rotation"], "reading", now_iso())
+            self._crop(iid)
+            rid = self.store.ins("INSERT INTO records (at, status, kind) VALUES (?,?,?)", now_iso(), "reading",
+                                 "LP" if b["type"] == "cover" else '7"')
+            self.store.q("UPDATE items SET record_id=? WHERE id=?", rid, iid)
+            self.jobs.put(("item", iid))
+        self.store.q("UPDATE photos SET status='read', found=? WHERE id=?", 0 if found[0].get("whole") else len(found), pid)
+
+    def _crop(self, iid):
+        """(Re)cut an item's crop from its photo at full resolution, turned by its rotation."""
+        from PIL import Image
+        it = self.store.one("SELECT * FROM items WHERE id=?", iid)
+        img = self._image(it["photo_id"])
+        W, H = img.size
+        box = json.loads(it["box"]) if it["box"] else None
+        if box:
+            x1, y1, x2, y2 = box[0] * W / 1000, box[1] * H / 1000, box[2] * W / 1000, box[3] * H / 1000
+            if it["type"] == "label":                    # a round label: a square around it, a little margin
+                cx, cy, r = (x1 + x2) / 2, (y1 + y2) / 2, max(x2 - x1, y2 - y1) / 2 * 1.06
+                x1, y1, x2, y2 = cx - r, cy - r, cx + r, cy + r
+            else:
+                px, py = (x2 - x1) * 0.02, (y2 - y1) * 0.02
+                x1, y1, x2, y2 = x1 - px, y1 - py, x2 + px, y2 + py
+            img = img.crop(tuple(int(v) for v in (x1, y1, x2, y2)))
+        if it["rotation"]:
+            img = img.rotate(-it["rotation"], expand=True)    # rotation is clockwise; PIL turns counter-clockwise
+        img.thumbnail((CROP_MAX, CROP_MAX), Image.LANCZOS)
+        name = f"{iid}-r{it['rotation']}.jpg"
+        img.save(self.dir / "crops" / name, "JPEG", quality=88)
+        if it["crop"] and it["crop"] != name:
+            (self.dir / "crops" / it["crop"]).unlink(missing_ok=True)
+        self.store.q("UPDATE items SET crop=? WHERE id=?", name, iid)
+        return img
+
+    def read_item(self, iid):
+        from PIL import Image
+        it = self.store.one("SELECT * FROM items WHERE id=?", iid)
+        if it is None:
+            return
+        self.store.q("UPDATE items SET status='reading', error=NULL WHERE id=?", iid)
+        img = Image.open(self.dir / "crops" / it["crop"]).convert("RGB")
+        try:
+            got, secs = timed(self.reader.read, img, it["type"])
+        except ReaderError as e:
+            self.store.q("UPDATE items SET status='failed', error=? WHERE id=?", str(e)[:300], iid)
+            self._settle(it["record_id"])
+            return
+        self.store.q("UPDATE items SET status='read', read=?, secs=?, title=COALESCE(?, title), side=COALESCE(side, ?) WHERE id=?",
+                     json.dumps(got), round(secs, 2), got.get("title") if it["type"] == "label" else None, got.get("side"), iid)
+        rec = self.store.one("SELECT * FROM records WHERE id=?", it["record_id"])
+        if rec and not rec["edited"]:
+            self.store.q("UPDATE records SET artist=COALESCE(artist, ?), label=COALESCE(label, ?), catno=COALESCE(catno, ?), "
+                         "title=COALESCE(title, ?) WHERE id=?", got.get("artist"), got.get("label"), got.get("catno"),
+                         got.get("title") if it["type"] == "cover" else None, rec["id"])
+        self._pair(iid)
+        self._settle(self.store.one("SELECT record_id FROM items WHERE id=?", iid)["record_id"])
+
+    def _pair(self, iid):
+        """Put a just-read label with the other side of its single, if that's here already (same artist, same or
+        nearly the same catalog number, a different song, a different photo, and only one side so far)."""
+        it = self.store.one("SELECT * FROM items WHERE id=?", iid)
+        mine = self.store.one("SELECT * FROM records WHERE id=?", it["record_id"])
+        if it["type"] != "label" or not mine or mine["edited"] or not mine["artist"]:
+            return
+        if self.store.one("SELECT COUNT(*) n FROM items WHERE record_id=?", mine["id"])["n"] != 1:
+            return
+        cut = datetime.fromtimestamp(self.clock() - self.pair_window_s, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        a, c = norm(mine["artist"]), catno_core(mine["catno"])
+        for r in self.store.q("SELECT * FROM records WHERE status IN ('open','reading') AND id<>? AND at>=? ORDER BY id", mine["id"], cut):
+            others = self.store.q("SELECT * FROM items WHERE record_id=?", r["id"])
+            if len(others) != 1 or others[0]["type"] != "label" or others[0]["photo_id"] == it["photo_id"]:
+                continue
+            ra = norm(r["artist"])
+            if not ra or not (a == ra or (min(len(a), len(ra)) >= 4 and (a in ra or ra in a))):
+                continue
+            if not _near(c, catno_core(r["catno"])):
+                continue
+            if (it["title"] or "").strip().lower() == (others[0]["title"] or "").strip().lower():
+                continue                                     # the same side twice: two copies, not one single
+            self.store.q("UPDATE items SET record_id=? WHERE id=?", r["id"], iid)
+            self.store.q("DELETE FROM records WHERE id=?", mine["id"])
+            self._sides(r["id"])
+            return
+
+    def _sides(self, rid):
+        """Side letters for a record's labels: as read; else from the catalog number's last letter; else in order."""
+        items = self.store.q("SELECT * FROM items WHERE record_id=? ORDER BY id", rid)
+        if len(items) < 2:
+            return
+        used = set()
+        for it in items:
+            s = it["side"]
+            if not s:
+                cat = json.loads(it["read"] or "{}").get("catno") or ""
+                m = re.search(r"\d\s*-?\s*([ABab])\s*$", cat)
+                s = m.group(1).upper() if m else None
+            if s in used:
+                s = None
+            if s:
+                used.add(s)
+            self.store.q("UPDATE items SET side=? WHERE id=?", s, it["id"])
+        for it in self.store.q("SELECT * FROM items WHERE record_id=? AND side IS NULL ORDER BY id", rid):
+            s = next(x for x in "ABCDEFGH" if x not in used)
+            used.add(s)
+            self.store.q("UPDATE items SET side=? WHERE id=?", s, it["id"])
+
+    def _settle(self, rid):
+        """A record is 'reading' while any of its items is; then open."""
+        busy = self.store.one("SELECT COUNT(*) n FROM items WHERE record_id=? AND status='reading'", rid)["n"]
+        self.store.q("UPDATE records SET status=? WHERE id=? AND status IN ('open','reading')", "reading" if busy else "open", rid)
+        if not busy:
+            self._sides(rid)
+
+    def _drop_item(self, iid):
+        it = self.store.one("SELECT * FROM items WHERE id=?", iid)
+        if it and it["crop"]:
+            (self.dir / "crops" / it["crop"]).unlink(missing_ok=True)
+        self.store.q("DELETE FROM items WHERE id=?", iid)
+        if it and not self.store.one("SELECT 1 FROM items WHERE record_id=?", it["record_id"]):
+            self.store.q("DELETE FROM records WHERE id=?", it["record_id"])
+
+    # ---------- documents ----------
+    def record_doc(self, r):
+        items = self.store.q("SELECT * FROM items WHERE record_id=? ORDER BY side IS NULL, side, id", r["id"])
+        sides = []
+        for it in items:
+            s = {"item": it["id"], "photo": it["photo_id"], "type": it["type"], "status": it["status"], "rotation": it["rotation"]}
+            for k in ("side", "title", "crop", "error"):
+                if it[k]:
+                    s[k] = it[k]
+            if it["read"]:
+                s["read"] = json.loads(it["read"])
+            sides.append(s)
+        out = {"id": r["id"], "status": r["status"], "kind": r["kind"], "at": r["at"], "sides": sides}
+        for k in ("artist", "title", "label", "catno", "shelf", "error", "filed_at"):
+            if r[k]:
+                out[k] = r[k]
+        if r["result"]:
+            out["result"] = json.loads(r["result"])
+        return out
+
+    def _rec(self, rid):
+        return self.store.one("SELECT * FROM records WHERE id=?", int(rid)) if str(rid).isdigit() else None
+
+    def _item(self, iid):
+        return self.store.one("SELECT * FROM items WHERE id=?", int(iid)) if str(iid).isdigit() else None
+
+    # ---------- operations ----------
+    def uploadIntakePhoto(self, data, ctype=None, **_):
+        from PIL import Image, ImageOps, UnidentifiedImageError
+        if not data:
+            return err(422, "send the photo as the request body")
+        try:
+            img = Image.open(io.BytesIO(data))
+            img = ImageOps.exif_transpose(img).convert("RGB")
+        except (UnidentifiedImageError, OSError, ValueError) as e:
+            return err(415, f"not a photo this can read (JPEG, PNG or WebP): {e}")
+        img.thumbnail((PHOTO_MAX, PHOTO_MAX), Image.LANCZOS)
+        pid = self.store.ins("INSERT INTO photos (at, status) VALUES (?, 'queued')", now_iso())
+        name = f"{pid}.jpg"
+        img.save(self.dir / "photos" / name, "JPEG", quality=90)
+        self.store.q("UPDATE photos SET file=? WHERE id=?", name, pid)
+        self.jobs.put(("photo", pid))
+        return 202, {"photo_id": pid, "status": "queued", "reader": self.reader.name}
+
+    def listIntake(self, **_):
+        day = datetime.fromtimestamp(self.clock() - 86400, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        week = datetime.fromtimestamp(self.clock() - 7 * 86400, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        photos = [{"id": p["id"], "at": p["at"], "status": p["status"], **({"found": p["found"]} if p["found"] is not None else {}),
+                   **({"error": p["error"]} if p["error"] else {})}
+                  for p in self.store.q("SELECT * FROM photos WHERE status<>'read' OR at>=? ORDER BY id DESC LIMIT 50", day)]
+        open_ = self.store.q("SELECT * FROM records WHERE status IN ('reading','open') ORDER BY id")
+        done = self.store.q("SELECT * FROM records WHERE status='filed' AND filed_at>=? ORDER BY filed_at DESC LIMIT 100", week)
+        return 200, {"reader": self.reader.name, "photos": photos, "records": [self.record_doc(r) for r in list(open_) + list(done)]}
+
+    def getIntakeCrop(self, file, **_):
+        if not re.fullmatch(r"[0-9]+-r[0-9]{1,3}\.jpg", file or ""):
+            return err(404, "no such crop")
+        p = self.dir / "crops" / file
+        if not p.exists():
+            return err(404, "no such crop")
+        return 200, (p.read_bytes(), "image/jpeg")
+
+    def _apply(self, r, body):
+        sets, args = [], []
+        for k in ("artist", "title", "label", "catno", "shelf", "kind"):
+            if k in body:
+                v = body[k].strip() if isinstance(body[k], str) else body[k]
+                sets.append(f"{k}=?")
+                args.append(v or None)
+        if sets:
+            self.store.q(f"UPDATE records SET {', '.join(sets)}, edited=1 WHERE id=?", *args, r["id"])
+        for s in body.get("sides", []):
+            it = self.store.one("SELECT * FROM items WHERE id=? AND record_id=?", s["item"], r["id"])
+            if it is None:
+                return err(409, f"item {s['item']} isn't part of record {r['id']}")
+            self.store.q("UPDATE items SET side=COALESCE(?, side), title=COALESCE(?, title) WHERE id=?",
+                         s.get("side"), (s.get("title") or "").strip() or None, it["id"])
+            self.store.q("UPDATE records SET edited=1 WHERE id=?", r["id"])
+        return None
+
+    def updateIntake(self, id, body, **_):
+        r = self._rec(id)
+        if r is None or r["status"] == "dismissed":
+            return err(404, f"no intake record {id}")
+        if r["status"] == "filed":
+            return err(409, "already filed: change it in the catalog now")
+        e = self._apply(r, body)
+        return e or (200, self.record_doc(self._rec(id)))
+
+    def rotateIntakeItem(self, id, body, **_):
+        it = self._item(id)
+        if it is None:
+            return err(404, f"no intake item {id}")
+        self.store.q("UPDATE items SET rotation=? WHERE id=?", (it["rotation"] + body["by"]) % 360, it["id"])
+        self._crop(it["id"])
+        return 200, self.record_doc(self._rec(it["record_id"]))
+
+    def readIntakeItem(self, id, **_):
+        it = self._item(id)
+        if it is None:
+            return err(404, f"no intake item {id}")
+        self.store.q("UPDATE items SET status='reading', title=NULL, side=NULL WHERE id=?", it["id"])
+        self.store.q("UPDATE records SET status='reading' WHERE id=? AND status IN ('open','reading')", it["record_id"])
+        alone = self.store.one("SELECT COUNT(*) n FROM items WHERE record_id=?", it["record_id"])["n"] == 1
+        if alone:                                         # its only side: what was read from it before goes (not your edits)
+            self.store.q("UPDATE records SET artist=NULL, label=NULL, catno=NULL, title=CASE WHEN kind='LP' THEN NULL ELSE title END "
+                         "WHERE id=? AND edited=0", it["record_id"])
+        self.jobs.put(("item", it["id"]))
+        return 202, self.record_doc(self._rec(it["record_id"]))
+
+    def mergeIntake(self, id, body, **_):
+        r, o = self._rec(id), self._rec(body["with"])
+        if r is None or o is None or r["id"] == o["id"]:
+            return err(404, "merge two different intake records")
+        if "filed" in (r["status"], o["status"]):
+            return err(409, "a filed record can't be merged")
+        self.store.q("UPDATE items SET record_id=? WHERE record_id=?", r["id"], o["id"])
+        self.store.q("UPDATE records SET artist=COALESCE(artist, ?), label=COALESCE(label, ?), catno=COALESCE(catno, ?), edited=1 WHERE id=?",
+                     o["artist"], o["label"], o["catno"], r["id"])
+        self.store.q("DELETE FROM records WHERE id=?", o["id"])
+        self._sides(r["id"])
+        self._settle(r["id"])
+        return 200, self.record_doc(self._rec(r["id"]))
+
+    def splitIntakeItem(self, id, **_):
+        it = self._item(id)
+        if it is None:
+            return err(404, f"no intake item {id}")
+        r = self._rec(it["record_id"])
+        if self.store.one("SELECT COUNT(*) n FROM items WHERE record_id=?", r["id"])["n"] < 2:
+            return err(409, "that's the record's only side")
+        nid = self.store.ins("INSERT INTO records (at, status, kind, artist, label, edited) VALUES (?,?,?,?,?,1)",
+                             now_iso(), "open" if it["status"] != "reading" else "reading", r["kind"], r["artist"], r["label"])
+        self.store.q("UPDATE items SET record_id=?, side=NULL WHERE id=?", nid, it["id"])
+        self.store.q("UPDATE records SET edited=1 WHERE id=?", r["id"])
+        return 200, self.record_doc(self._rec(nid))
+
+    def dismissIntake(self, id, **_):
+        r = self._rec(id)
+        if r is None or r["status"] == "dismissed":
+            return err(404, f"no intake record {id}")
+        self.store.q("UPDATE records SET status='dismissed' WHERE id=?", r["id"])
+        return 200, self.record_doc(self._rec(id))
+
+    def retryIntakePhoto(self, id, **_):
+        p = self.store.one("SELECT * FROM photos WHERE id=?", int(id)) if str(id).isdigit() else None
+        if p is None:
+            return err(404, f"no photo {id}")
+        self.store.q("UPDATE photos SET status='queued', error=NULL WHERE id=?", p["id"])
+        self.jobs.put(("photo", p["id"]))
+        return 202, {"photo_id": p["id"], "status": "queued", "reader": self.reader.name}
+
+    def proposal(self, r):
+        """What the catalog is asked to add (proposeRecord), or (None, why not)."""
+        items = self.store.q("SELECT * FROM items WHERE record_id=? ORDER BY side IS NULL, side, id", r["id"])
+        if any(i["status"] == "reading" for i in items):
+            return None, "still reading"
+        if not r["artist"]:
+            return None, "say who the artist is first"
+        sides = [{"side": i["side"] or "A", "title": i["title"]} for i in items if i["type"] == "label" and i["title"]]
+        if r["kind"] == "LP" or not sides:
+            if not r["title"]:
+                return None, "say what the album is called first" if r["kind"] == "LP" else "say what's on it first (a side's song)"
+        p = {"artist": r["artist"], "kind": r["kind"], "sides": sides}
+        for k in ("title", "label", "catno", "shelf"):
+            if r[k]:
+                p[k] = r[k]
+        face = next((i for i in items if i["type"] == "cover"), None) or next((i for i in items if i["side"] == "A"), None) \
+            or (items[0] if items else None)
+        if face is not None and face["crop"]:
+            p["photo"] = {"file": face["crop"]}
+        return p, None
+
+    def fileIntake(self, id, body=None, **_):
+        r = self._rec(id)
+        if r is None or r["status"] == "dismissed":
+            return err(404, f"no intake record {id}")
+        if r["status"] == "filed":
+            return err(409, "already filed")
+        if body:
+            e = self._apply(r, body)
+            if e:
+                return e
+            r = self._rec(id)
+        p, why = self.proposal(r)
+        if p is None:
+            return err(409, why)
+        if self.propose is None:
+            return err(503, "no catalog to file with")
+        code, out = self.propose(p)
+        if code != 200:
+            self.store.q("UPDATE records SET error=? WHERE id=?", (out or {}).get("error", f"catalog said {code}")[:300], r["id"])
+            return code if code in (404, 409, 422, 502) else 502, {"error": (out or {}).get("error", f"the catalog said {code}")}
+        self.store.q("UPDATE records SET status='filed', result=?, error=NULL, filed_at=? WHERE id=?", json.dumps(out), now_iso(), r["id"])
+        return 200, self.record_doc(self._rec(id))

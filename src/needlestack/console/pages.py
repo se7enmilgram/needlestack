@@ -60,7 +60,7 @@ async function nsLive(){const r=await fetch(location.pathname+'.live'+location.s
 if(r.ok)document.getElementById('live').innerHTML=await r.text()}
 document.addEventListener('submit',async ev=>{const f=ev.target;if(!(f.closest('#live')||f.classList.contains('dyn')))return;
 ev.preventDefault();const b=ev.submitter;if(b)b.disabled=true;
-try{const r=await fetch(f.action,{method:'POST',credentials:'same-origin',body:new URLSearchParams(new FormData(f))});
+try{const r=await fetch(b&&b.hasAttribute('formaction')?b.formAction:f.action,{method:'POST',credentials:'same-origin',body:new URLSearchParams(new FormData(f))});
 const u=new URL(r.url),m=u.searchParams.get('msg');
 if(r.redirected&&m!==null)nsToast(m,u.searchParams.get('err')==='1');else nsToast(r.ok?'Done.':(await r.text()).slice(0,200),!r.ok);
 if(f.classList.contains('addreq')&&u.searchParams.get('err')!=='1'){f.reset();f.record_id.value=''}
@@ -78,7 +78,7 @@ if(window.nsDrag||document.querySelector('#live details[open]')||(a&&a.closest&&
 try{{const r=await fetch('{refresh}',{{credentials:'same-origin'}});
 if(r.ok){{document.getElementById('live').innerHTML=await r.text()}}}}catch(_){{}}}},4000)</script>""" if refresh else ""
     badge = f'<span class="badge">{review_n}</span>' if review_n else ""
-    links = (f'<nav><a href="/requests">Requests</a><a href="/review">Review{badge}</a><a href="/library">Library</a><a href="/sessions">Sessions</a></nav>'
+    links = (f'<nav><a href="/requests">Requests</a><a href="/review">Review{badge}</a><a href="/library">Library</a><a href="/intake">Intake</a><a href="/sessions">Sessions</a></nav>'
              '<form method="post" action="/logout"><button>Log out</button></form>') if nav else ""
     note = f'<p class="msg{" err" if err else ""}">{e(msg)}</p>' if msg else ""
     cls = ' class="wide"' if wide else ""

@@ -16,6 +16,7 @@ needlestack = "needlestack.cli:main"
 [project.optional-dependencies]
 test = ["pytest>=8", "numpy>=1.26", "pyyaml>=6", "pillow>=10"]
 panel = ["pyserial>=3.5", "pillow>=10"]   # the touch screen by the turntable (docs/panel.md)
+intake = ["pillow>=10"]     # photos of records -> read -> filed (docs/intake.md)
 archive = ["numpy>=1.26"]   # optional: the level meter is ~20x cheaper with it (pure Python otherwise)
 
 [tool.setuptools.packages.find]

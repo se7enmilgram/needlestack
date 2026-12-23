@@ -27,6 +27,29 @@ class Api:
         return status, out
 
 
+    def send_raw(self, op_id, data, ctype, **params):
+        """An upload (a photo): the body as it is, not JSON. -> (status, JSON answer)."""
+        import json
+        import urllib.error
+        import urllib.request
+        op = self.ops[op_id]
+        path = op["path"]
+        for k, v in params.items():
+            path = path.replace("{" + k + "}", _quote(str(v)))
+        base = self.urls[op["component"].replace("-", "_")]
+        req = urllib.request.Request(base.rstrip("/") + path, data=data, method=op["method"],
+                                     headers={"Content-Type": ctype, **({"Authorization": f"Bearer {self.token}"} if op["security"] else {})})
+        try:
+            r = self._open(req)
+        except urllib.error.HTTPError as e:
+            r = e
+        with r:
+            raw = r.read()
+            try:
+                return r.status, json.loads(raw or b"null")
+            except ValueError:
+                return r.status, {"error": raw[:200].decode(errors="replace")}
+
     def open(self, op_id, **params):
         """A non-JSON GET (a download): -> an open response with .status/.headers/.read(); the caller closes it."""
         import urllib.error

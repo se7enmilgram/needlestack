@@ -7,6 +7,7 @@
 # Several hosts: run this file on each with the profiles that host runs, and set [urls] so they can reach each other
 # (e.g. a Pi with --profile pi, a server with --profile server). Coming as they are ported: pi (capture, icecast,
 # identifier). Secrets: secrets.env (mode 600), see docs/credentials.md.
+# intake = photos of records you own, read and filed (a vision model is optional: [intake.reader]).
 # console = the private admin UI: it answers only from [console] allow, so publish it on a LAN address only.
 x-component: &component
   build: .
@@ -35,6 +36,13 @@ services:
     command: ["python", "-m", "needlestack.catalog.server", "--listen", "0.0.0.0:8081"]
     ports:
       - "${NEEDLESTACK_CATALOG_PORT:-8081}:8081"
+
+  intake:                       # optional (docs/intake.md): photos of records -> read -> filed with the catalog
+    <<: *component
+    profiles: [intake]
+    command: ["python", "-m", "needlestack.intake.server", "--listen", "0.0.0.0:8085"]
+    ports:
+      - "${NEEDLESTACK_INTAKE_PORT:-8085}:8085"
 
   console:
     <<: *component

@@ -816,6 +816,9 @@ class CatalogService:
         opts = []
         if r.get("cover"):
             opts.append({"id": "current", "source": "current", "label": "current cover", "url": r["cover"], "thumb": r["cover"]})
+        photo = self.store.kv_get(f"photo:{r['id']}")
+        if photo and photo != r.get("cover") and (self.covers / photo.removeprefix("covers/")).is_file():
+            opts.append({"id": "photo", "source": "photo", "label": "your photo of it", "url": photo, "thumb": photo})
         rel = r.get("release") or ""
         mb_rel = rel[3:] if rel.startswith("mb:") else None
         rg = r["id"][3:] if r["id"].startswith("rg:") else None
@@ -849,6 +852,101 @@ class CatalogService:
                                  "url": im["uri"], "thumb": im.get("uri150") or im["uri"]})
         return opts
 
+    def _photo_cover(self, rid, file):
+        """Fetch an intake crop (by file name, from the configured intake component) into the covers dir.
+        -> "covers/<f>" or None."""
+        import urllib.request
+        base = (self.cfg["urls"].get("intake") or "").rstrip("/")
+        if not base or not re.fullmatch(r"[0-9]+-r[0-9]{1,3}\.jpg", file or ""):
+            return None
+        try:
+            with urllib.request.urlopen(f"{base}/intake/crops/{file}", timeout=20) as r:
+                img = r.read((8 << 20) + 1)
+        except Exception as e:
+            print(f"proposeRecord: photo {file}: {e}", flush=True)
+            return None
+        if not img or len(img) > 8 << 20 or img[:3] != b"\xff\xd8\xff":
+            return None
+        from .resolve import cover_file
+        f = cover_file(rid + ":photo", img)
+        self.covers.mkdir(parents=True, exist_ok=True)
+        (self.covers / f).write_bytes(img)
+        return f"covers/{f}"
+
+    def proposeRecord(self, body, **_):
+        """A record you own, read from a photo (intake, decision 59): found at a source when it can be, else made from
+        what's printed; kept as a candidate, so it waits in Review like a record heard but not yet in the catalog.
+        Your photo of it is a cover option, and becomes the cover when the source has none. -> where it went."""
+        artist = body["artist"].strip()
+        kind = body["kind"]
+        sides = [x for x in body.get("sides", []) if (x.get("title") or "").strip()]
+        songs = [x["title"].strip() for x in sides]
+        title = (body.get("title") or "").strip()
+        printed = " / ".join(songs) if songs else title
+        evidence = [f"from your photo: {artist} – {printed}"
+                    + (f" ({' '.join(x for x in (body.get('label'), body.get('catno')) if x)})" if body.get("label") or body.get("catno") else "")]
+        owned = self.store.list()
+        single = kind in ('7"', '10"') and songs
+        fit = rules.owned_fit(owned, artist, songs) if songs else None
+        if fit is None and title and not single:
+            fit = next((r for r in owned if same(main_artist(r["artist"]), main_artist(artist)) and title_tier(r["title"], title) == 2), None)
+        if fit is not None:
+            return 200, {"record_id": fit["id"], "status": "owned", "artist": fit["artist"], "title": fit["title"], "matched": True,
+                         "evidence": evidence}
+        d, res = None, None
+        if single:
+            twin = len(songs) > 1 and same(songs[0], songs[1])
+            res = self.resolver.resolve({"artist": artist, "title": songs[0]}, heard=songs[:1] if twin else songs)
+            d = res["draft"] if res["status"] in ("found", "review") else None
+            if d and not all(any(same(t["title"], x) for t in d["tracks"]) for x in songs):
+                d = None                                               # the source's record isn't this single
+            if d is None:
+                alt, apart = self.resolver.release_with(artist, songs[:1] if twin else songs, single=True)
+                if alt and not apart:
+                    res, d = alt, alt["draft"]
+        else:
+            res = self.resolver.resolve({"artist": artist, "title": title or songs[0]})
+            d = res["draft"] if res["status"] in ("found", "review") else None
+        if d is None and not songs:
+            return err(404, f"couldn't find {artist} – {title} at the sources; add it by link (needlestack add URL)")
+        if d is not None:
+            rec = to_record(res)
+        else:                                                          # made from what's printed on the labels
+            ordered = sorted(sides, key=lambda x: x.get("side") or "Z")
+            ta = ordered[0]["title"].strip()
+            tb = ordered[1]["title"].strip() if len(ordered) > 1 else None
+            rec = {"id": self.store.next_local_id(), "artist": artist, "title": ta if not tb or same(ta, tb) else f"{ta} / {tb}",
+                   "tracks": [{"n": x.get("side") or "AB"[i], "title": x["title"].strip()} for i, x in enumerate(ordered[:8])]}
+        rec["kind"], rec["rpm"] = kind, 45 if kind == '7"' else rec.get("rpm") or 33
+        if body.get("shelf"):
+            rec["shelf"] = body["shelf"]
+        try:
+            existing = self.store.get(rec["id"])
+        except NotFound:
+            existing = None
+        if existing and existing["status"] == "confirmed":
+            return 200, {"record_id": existing["id"], "status": "owned", "artist": existing["artist"], "title": existing["title"],
+                         "matched": True, "evidence": evidence}
+        photo = self._photo_cover(rec["id"], (body.get("photo") or {}).get("file"))
+        if photo:
+            self.store.kv_set(f"photo:{rec['id']}", photo)
+            if not rec.get("cover"):
+                rec["cover"] = photo
+        if existing:                                                   # heard before, or turned down: it's yours after all
+            self.store.set_candidate(existing["id"], evidence, songs or [title])
+            if existing["status"] != "candidate":
+                self.store.set_status(existing["id"], "candidate")
+            if photo and not existing.get("cover"):
+                self.store.update(existing["id"], cover=photo)
+            r = self.store.get(existing["id"])
+        else:
+            try:
+                r = self.store.add({**rec, "evidence": evidence, "heard": songs or [title], "first_heard": None}, status="candidate")
+            except vc.ContractError as e:
+                return err(422, "that record doesn't fit the catalog", e.errors)
+        return 200, {"record_id": r["id"], "status": "candidate", "artist": r["artist"], "title": r["title"], "matched": d is not None,
+                     "evidence": evidence}
+
     def listCoverOptions(self, id, **_):
         """Artwork to choose from: the current cover, Cover Art Archive (this pressing and the album), Discogs images
         (fetched only when asked). The options are remembered for a day so setCover only ever fetches one of them."""
@@ -872,6 +970,10 @@ class CatalogService:
         if opt is None:
             return err(404, f"no option {body['option']} for {id}")
         if opt["source"] == "current":
+            return 200, album_doc(r, self.plays()["records"].get(id))
+        if opt["source"] == "photo":                                   # already in the covers dir
+            r = self.store.update(id, cover=opt["url"])
+            self._changed()
             return 200, album_doc(r, self.plays()["records"].get(id))
         try:
             img = self.resolver.http.get(opt["url"], cache=False)

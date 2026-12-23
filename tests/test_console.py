@@ -18,7 +18,7 @@ from needlestack.console.guard import Backoff, Guard, Sessions
 EX = vc.EXAMPLES
 OPS = {o["id"]: o for o in vc.operations()}
 CLI_FOR = {"setParty": "party", "fillRequest": "fill", "dropRequest": "drop", "answerQuestion": "answer",
-           "confirmCandidate": "confirm", "rejectCandidate": "reject", "answerReview": "review", "setCover": "cover", "updateRecord": "edit", "deleteRecord": "remove",
+           "confirmCandidate": "confirm", "rejectCandidate": "reject", "answerReview": "review", "setCover": "cover", "updateRecord": "edit", "deleteRecord": "remove", **{o: "intake" for o in ("updateIntake", "fileIntake", "mergeIntake", "dismissIntake", "rotateIntakeItem", "readIntakeItem", "splitIntakeItem", "retryIntakePhoto")},
            "hostRequest": "request", "shareSession": "session", "unshareSession": "session", "startSession": "session", "stopSession": "session", "deleteSession": "session"}
 
 
@@ -153,6 +153,7 @@ def console(tmp_path):
 
     class C:
         cookie = None
+        server_port = port
 
         def req(self, method, path, form=None, headers=None):
             h = dict(headers or {})

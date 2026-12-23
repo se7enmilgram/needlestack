@@ -28,3 +28,11 @@ mqtt = "mqtt://broker.local:1883/needlestack"
 [stack]
 registry = "ghcr.io/needlestack"
 ci = "github"
+
+# Intake (optional, docs/intake.md): photos of records you own -> read -> filed (they wait in Review).
+# The default reader is manual (you type what each photo is). With a local vision model:
+# [intake.reader]
+# kind = "openai_compat"
+# url = "http://localhost:8000/api/v1"
+# model = "Qwen3-VL-8B-Instruct-GGUF"
+# body = { chat_template_kwargs = { enable_thinking = false } }

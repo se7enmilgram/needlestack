@@ -75,6 +75,7 @@ What these operations decide (segmentation, naming, which record and side, play 
 | `answerReview` | `POST /review/{id}/answer` | admin | Pick a record (a not-yet-owned candidate is added), guest, skip, undo, or not_mine |
 | `listCoverOptions` | `GET /records/{id}/covers` | admin | Artwork to choose from: current, Cover Art Archive (pressing + album), Discogs images (fetched only when asked) |
 | `setCover` | `POST /records/{id}/cover` | admin | Use one listed option as the cover (only listed options are ever fetched) |
+| `proposeRecord` | `POST /proposals` | admin | File a record you own as read from a photo (intake): found at a source, or made from what's printed; kept as a candidate, so it waits in Review. Your photo becomes a cover option (and the cover when the source has none) |
 | `getCover` | `GET /covers/{file}` | public | Cover art served by the catalog |
 
 <a id="feed"></a>
@@ -110,6 +111,25 @@ page, and the audio comes from the capture tap, so a session is never a listener
 | `unshareSession` | `DELETE /sessions/{id}/share` | admin | Revoke its share link (stops working at once) |
 | `getSharedSession` | `GET /s/{token}` | public | The shared session's page: player, track list, download; only with a valid token |
 | `getSharedAudio` | `GET /s/{token}/audio` | public | The shared MP3, seekable (Range); `?download=1` as an attachment |
+
+## intake
+
+Optional ([intake.md](intake.md), decision 59). Photos of records you own: labels and sleeves found and read in the
+background, grouped into records (a single's two labels paired), checked by you, then filed with the catalog.
+
+| operationId | call | access | purpose |
+|---|---|---|---|
+| `uploadIntakePhoto` | `POST /intake/photos` | admin | A photo as the raw body (JPEG / PNG / WebP, up to `max_photo_mb`); 202, read in the background |
+| `listIntake` | `GET /intake` | lan | Photos being read, records to check (oldest first), this week's filed ones |
+| `getIntakeCrop` | `GET /intake/crops/{file}` | lan | A label or sleeve cut from a photo |
+| `updateIntake` | `PATCH /intake/{id}` | admin | Say what a record is: artist, title, kind, label, catalog number, shelf, each side's song |
+| `fileIntake` | `POST /intake/{id}/file` | admin | File it with the catalog (proposeRecord), with any last changes |
+| `mergeIntake` | `POST /intake/{id}/merge` | admin | Join another intake record into this one (the other side of the same single) |
+| `dismissIntake` | `POST /intake/{id}/dismiss` | admin | Not a record to file |
+| `rotateIntakeItem` | `POST /intake/items/{id}/rotate` | admin | Turn a crop clockwise so it reads upright |
+| `readIntakeItem` | `POST /intake/items/{id}/read` | admin | Read a crop again (after turning it) |
+| `splitIntakeItem` | `POST /intake/items/{id}/split` | admin | Take a side out into a record of its own |
+| `retryIntakePhoto` | `POST /intake/photos/{id}/retry` | admin | Find and read a photo again |
 
 ## capture
 
