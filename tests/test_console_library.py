@@ -105,3 +105,10 @@ def test_cover_picker_from_the_editor_goes_back_to_it(console):  # noqa: F811
 
 def test_library_routes_are_contract_operations():
     assert S.ACTIONS[r"/records/(?P<id>[^/]+)"][0] == "updateRecord" and S.ACTIONS[r"/records/(?P<id>[^/]+)/delete"][0] == "deleteRecord"
+
+
+def test_filtered_rows_really_hide():
+    """The filters set `hidden`; a row's own display (flex) must never override it (2026-12-23: search did nothing)."""
+    from needlestack.console import pages
+    assert pages.CSS.startswith("[hidden]{display:none!important}")
+    assert "r.hidden=!ok" in library.LIST_JS

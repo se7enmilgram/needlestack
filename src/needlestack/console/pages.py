@@ -6,7 +6,7 @@ import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-CSS = """body{font:15px/1.45 system-ui,sans-serif;margin:0;background:#111;color:#eee}
+CSS = """[hidden]{display:none!important}body{font:15px/1.45 system-ui,sans-serif;margin:0;background:#111;color:#eee}
 header{display:flex;gap:1em;align-items:center;padding:.6em 1em;background:#1c1c1c;border-bottom:1px solid #333}
 header b{margin-right:auto}a{color:#9cf}nav a{margin-right:.8em}main{padding:1em;max-width:52em}
 .card{background:#1c1c1c;border:1px solid #333;border-radius:8px;padding:.7em .9em;margin:.6em 0}
