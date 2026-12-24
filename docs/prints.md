@@ -4,8 +4,9 @@ The fingerprint store keeps every play's prints and what each play was, and answ
 before does this clip come from, and where". It is what lets the second play of a side be named with no
 recognizer: the first play, once labelled, is the reference (decision 65).
 
-**Status.** Contract defined ([api.md](api.md#prints)); not built yet. The prototype's fingerprint store is the
-reference implementation, and its database works as is (see [compatibility](#compat)).
+**Status.** Built (`needlestack.prints`, `python -m needlestack.prints.server`); not deployed yet. The
+prototype's fingerprint store is the reference implementation: its database works as is, and re-judging
+a copy of a real library matches it on every labelled play (see [compatibility](#compat)).
 
 ## <a id="boundary"></a>What it owns, and what it doesn't
 

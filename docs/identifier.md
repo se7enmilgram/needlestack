@@ -4,7 +4,7 @@ The identifier listens to the turntable and says what is playing. It finds where
 names each track, works out which record and side the play is, judges how good the play was, and stores the play's
 fingerprints so the next play of that side is recognised without help.
 
-**Status.** The decision core is built (`needlestack.identifier`: titles, records, the side matcher, segmentation, judging a play) and passes every decision case; it needs no audio. Not built yet: the fingerprint store, the live loop (capture in, recognizers, events out) and its operations. The behaviour below is what the prototype identifier does today (it has run
+**Status.** The decision core is built (`needlestack.identifier`: titles, records, the side matcher, segmentation, judging a play) and passes every decision case; it needs no audio. The fingerprint store is its own component ([prints.md](prints.md)). Not built yet: the live loop (capture in, recognizers, events out) and its operations. The behaviour below is what the prototype identifier does today (it has run
 every play since late 2026), written down so the port reproduces it on purpose rather than by accident. Every rule
 that came from a real incident says so, with the date, because those are the rules most likely to be "simplified"
 away. Rules marked **(target)** are where Needlestack deliberately differs from the prototype.
