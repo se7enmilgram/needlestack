@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import urllib.request
 from datetime import datetime
@@ -124,6 +125,8 @@ def read_events(src):
             if len(evs) < 1000:
                 return out
             since = evs[-1]["seq"]
+    if not os.path.exists(src):
+        return []  # a shadow that has not heard anything yet
     with open(src) as f:
         text = f.read()
     if text.lstrip().startswith("{") and "\n{" not in text.strip():

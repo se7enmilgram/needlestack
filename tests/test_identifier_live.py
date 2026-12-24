@@ -531,3 +531,8 @@ def test_olaf_engine_prints_repeatably():
         out.append({fp_hash(*r) for r in raws})
     assert len(out[0] & out[1]) / len(out[0]) >= 0.25
     assert olaf_version(d).endswith("-eps2")
+
+
+def test_compare_missing_shadow_file_is_empty(tmp_path):
+    from needlestack.identifier.compare import read_events
+    assert read_events(str(tmp_path / "nope.jsonl")) == []
