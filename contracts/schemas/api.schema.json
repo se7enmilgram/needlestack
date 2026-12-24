@@ -2012,6 +2012,473 @@
      "$ref": "catalog.schema.json#/$defs/album"
     }
    }
+  },
+  "raw_print": {
+   "type": "array",
+   "minItems": 6,
+   "maxItems": 6,
+   "items": {
+    "type": "integer",
+    "minimum": 0
+   },
+   "description": "One print before hashing: three event points [t1, f1, t2, f2, t3, f3], t in engine time steps on the play's clock (olaf: 128 samples at 16 kHz = 8 ms), f in frequency bins. The store hashes them, so a lookup can re-hash over a speed grid (a turntable running off speed)."
+  },
+  "print_engine": {
+   "type": "object",
+   "required": [
+    "name",
+    "version"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "name": {
+     "x-open-enum": true,
+     "enum": [
+      "olaf"
+     ]
+    },
+    "version": {
+     "type": "string",
+     "minLength": 1
+    }
+   },
+   "description": "What extracted the prints. A store indexes one engine; prints from another are refused (409)."
+  },
+  "play_open": {
+   "type": "object",
+   "required": [
+    "key",
+    "started",
+    "engine"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "key": {
+     "type": "string",
+     "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+     "description": "The caller's id for this play: opening the same key again returns the same play (a retry after a restart doesn't make a second one)."
+    },
+    "started": {
+     "type": "string",
+     "format": "date-time",
+     "description": "Wall time of t = 0."
+    },
+    "engine": {
+     "$ref": "#/$defs/print_engine"
+    }
+   }
+  },
+  "play_opened": {
+   "type": "object",
+   "required": [
+    "play_id",
+    "created",
+    "fp_count",
+    "next_seq"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "play_id": {
+     "$ref": "event.schema.json#/$defs/play_id"
+    },
+    "created": {
+     "type": "boolean"
+    },
+    "fp_count": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "next_seq": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "The first batch not stored yet."
+    }
+   }
+  },
+  "play_prints": {
+   "type": "object",
+   "required": [
+    "seq",
+    "prints"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "seq": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "Batch number from 0; a batch already stored is acknowledged, not added twice."
+    },
+    "prints": {
+     "type": "array",
+     "maxItems": 20000,
+     "items": {
+      "$ref": "#/$defs/raw_print"
+     }
+    }
+   }
+  },
+  "prints_added": {
+   "type": "object",
+   "required": [
+    "play_id",
+    "fp_count",
+    "next_seq"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "play_id": {
+     "$ref": "event.schema.json#/$defs/play_id"
+    },
+    "fp_count": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "next_seq": {
+     "type": "integer",
+     "minimum": 0
+    }
+   }
+  },
+  "play_mark": {
+   "type": "object",
+   "required": [
+    "start_t",
+    "source"
+   ],
+   "additionalProperties": false,
+   "description": "Where a track starts on the play's clock, how that is known, and what was heard there.",
+   "properties": {
+    "start_t": {
+     "type": "number",
+     "description": "Negative = the play began inside this track."
+    },
+    "end_t": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "source": {
+     "enum": [
+      "gap",
+      "local",
+      "recognizer",
+      "length",
+      "manual"
+     ]
+    },
+    "title": {
+     "type": "string"
+    },
+    "artist": {
+     "type": "string"
+    },
+    "shazam_key": {
+     "type": "string"
+    },
+    "isrc": {
+     "type": "string"
+    }
+   }
+  },
+  "play_close": {
+   "type": "object",
+   "required": [
+    "duration_s",
+    "marks"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "duration_s": {
+     "type": "number",
+     "minimum": 0,
+     "description": "Without the silence that ended it."
+    },
+    "record_id": {
+     "oneOf": [
+      {
+       "type": "null"
+      },
+      {
+       "$ref": "event.schema.json#/$defs/record_id"
+      }
+     ],
+     "description": "The record the identifier settled on; absent / null = unknown (pending)."
+    },
+    "side": {
+     "oneOf": [
+      {
+       "type": "null"
+      },
+      {
+       "$ref": "event.schema.json#/$defs/side"
+      }
+     ]
+    },
+    "how": {
+     "x-open-enum": true,
+     "enum": [
+      "local",
+      "announced",
+      "recognizer"
+     ]
+    },
+    "marks": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/play_mark"
+     }
+    },
+    "reason": {
+     "type": "string",
+     "description": "Set to reject the play outright (e.g. too short to keep)."
+    }
+   }
+  },
+  "play_closed": {
+   "type": "object",
+   "required": [
+    "play_id",
+    "status"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "play_id": {
+     "$ref": "event.schema.json#/$defs/play_id"
+    },
+    "status": {
+     "x-open-enum": true,
+     "enum": [
+      "labelled",
+      "provisional",
+      "pending",
+      "rejected"
+     ]
+    },
+    "quality": {
+     "enum": [
+      "clean",
+      "partial",
+      "suspect"
+     ]
+    },
+    "coverage": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "minimum": 0
+    },
+    "qscore": {
+     "type": "number",
+     "minimum": 0
+    },
+    "record_id": {
+     "$ref": "event.schema.json#/$defs/record_id"
+    },
+    "side": {
+     "$ref": "event.schema.json#/$defs/side"
+    },
+    "tracks": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": [
+       "start_t",
+       "verdict"
+      ],
+      "additionalProperties": false,
+      "properties": {
+       "pos": {
+        "type": "integer",
+        "minimum": 1
+       },
+       "start_t": {
+        "type": "number"
+       },
+       "verdict": {
+        "enum": [
+         "ok",
+         "partial",
+         "shifted",
+         "inferred",
+         "split",
+         "assumed",
+         "unknown",
+         "short",
+         "long",
+         "cut"
+        ]
+       }
+      }
+     }
+    },
+    "reasons": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "superseded": {
+     "type": "array",
+     "items": {
+      "$ref": "event.schema.json#/$defs/play_id"
+     },
+     "description": "Plays of the same side retired to keep the best keep_per_side."
+    }
+   }
+  },
+  "record_detach": {
+   "type": "object",
+   "required": [
+    "record_id"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "record_id": {
+     "$ref": "event.schema.json#/$defs/record_id"
+    },
+    "reason": {
+     "type": "string"
+    }
+   }
+  },
+  "prints_query": {
+   "type": "object",
+   "required": [
+    "prints"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "prints": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 5000,
+     "items": {
+      "$ref": "#/$defs/raw_print"
+     },
+     "description": "A clip's prints (t on the clip's own clock)."
+    },
+    "record_id": {
+     "$ref": "event.schema.json#/$defs/record_id",
+     "description": "Try this record's sides first (the one playing)."
+    },
+    "exclude_play": {
+     "$ref": "event.schema.json#/$defs/play_id",
+     "description": "The play being built (never match yourself)."
+    }
+   }
+  },
+  "prints_match": {
+   "type": "object",
+   "required": [
+    "thin",
+    "match"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "thin": {
+     "type": "boolean",
+     "description": "Too few distinctive prints to look up: ask again with more audio."
+    },
+    "match": {
+     "oneOf": [
+      {
+       "type": "null"
+      },
+      {
+       "type": "object",
+       "required": [
+        "play_id",
+        "t",
+        "speed",
+        "score",
+        "second",
+        "confident"
+       ],
+       "additionalProperties": false,
+       "properties": {
+        "play_id": {
+         "$ref": "event.schema.json#/$defs/play_id"
+        },
+        "t": {
+         "type": "number",
+         "description": "Where on that play the clip's end lines up (s)."
+        },
+        "speed": {
+         "type": "number",
+         "description": "This turntable relative to that play (+0.005 = 0.5% fast)."
+        },
+        "score": {
+         "type": "integer",
+         "minimum": 0
+        },
+        "second": {
+         "type": "integer",
+         "minimum": 0
+        },
+        "confident": {
+         "type": "boolean"
+        },
+        "track": {
+         "oneOf": [
+          {
+           "type": "null"
+          },
+          {
+           "type": "object",
+           "required": [
+            "record_id",
+            "side",
+            "pos",
+            "title",
+            "start_t"
+           ],
+           "additionalProperties": false,
+           "properties": {
+            "record_id": {
+             "$ref": "event.schema.json#/$defs/record_id"
+            },
+            "side": {
+             "$ref": "event.schema.json#/$defs/side"
+            },
+            "pos": {
+             "type": "integer",
+             "minimum": 1
+            },
+            "n": {
+             "type": "string"
+            },
+            "title": {
+             "type": "string"
+            },
+            "artist": {
+             "type": "string"
+            },
+            "start_t": {
+             "type": "number"
+            },
+            "end_t": {
+             "type": [
+              "number",
+              "null"
+             ]
+            },
+            "isrc": {
+             "type": "string"
+            },
+            "shazam_key": {
+             "type": "string"
+            }
+           }
+          }
+         ]
+        }
+       }
+      }
+     ]
+    }
+   }
   }
  }
 }

@@ -1,0 +1,100 @@
+# Fingerprint store (`prints`): specification
+
+The fingerprint store keeps every play's prints and what each play was, and answers "which play I've heard
+before does this clip come from, and where". It is what lets the second play of a side be named with no
+recognizer: the first play, once labelled, is the reference (decision 65).
+
+**Status.** Contract defined ([api.md](api.md#prints)); not built yet. The prototype's fingerprint store is the
+reference implementation, and its database works as is (see [compatibility](#compat)).
+
+## <a id="boundary"></a>What it owns, and what it doesn't
+
+| The store | The identifier ([identifier.md](identifier.md)) |
+|---|---|
+| plays (one per play of a side) and their prints | the audio: capture in, prints extracted (raw event points) |
+| hashing, the index, lookups (`queryPrints`) | when to look up, and what a match means for the side |
+| the play lifecycle: open, add prints, close; labelling, restoring, detaching | segmentation, the matcher, announcements |
+| judging a closed play against the catalog's published lengths | (the judge is shared code: `needlestack.identifier.quality`) |
+| superseding (best `keep_per_side` plays per side), retention, purging | |
+| `play.labelled`, `play.rejected`, `play.restored`, `record.detached` | `play.started`, `track.*`, `play.ended`, `stream.changed` |
+
+Other callers: the console and CLI list, label and restore plays; the catalog labels plays when questions are
+answered and detaches a record's plays when it leaves the catalog; the archive follows stored track marks.
+
+No audio ever reaches the store.
+
+## <a id="prints"></a>Prints and engines
+
+A **raw print** is three spectral peaks `[t1, f1, t2, f2, t3, f3]` (engine time steps on the play's clock,
+frequency bins). The store hashes them itself rather than receiving hashes, because a lookup must tolerate a
+turntable running a little off speed: it re-hashes the clip's prints over a speed grid (−1.5 % … +1.5 % in 0.25 %
+steps) and votes on (play, time offset). The winning speed is reported and is stable for a whole play.
+
+A store indexes **one engine** (`[prints] engine`, default `olaf`: 128-sample steps at 16 kHz = 8 ms). Prints from
+another engine or engine version are refused (`409`): hashes from different engines never match, so mixing them
+would quietly break recognition. A second engine means a second store.
+
+## <a id="lifecycle"></a>A play's lifecycle
+
+1. **Open** (`openPlay`): the identifier opens a play when music starts, with its own `key` for it. The same key
+   again returns the same play, with how many prints and batches it already has (`next_seq`): an identifier that
+   restarts mid-side carries on with the same play instead of starting a second one.
+2. **Prints** (`addPrints`): batches numbered from 0. A batch already stored is acknowledged and not added again,
+   so a retry is always safe. Only a `building` play takes prints (`409` otherwise).
+3. **Close** (`closePlay`): duration, the track marks (where each track starts and how that is known), and the
+   record and side if the identifier settled on one. The store:
+   - with a record: fetches it from the catalog (`getCatalog`), files the play under that record's side, judges it
+     ([identifier.md § judging](identifier.md#quality)), holds the prints of `short` / `long` / `cut` tracks out of
+     matching, and labels it — `labelled`, or `provisional` when it is suspect but the side has no trusted play
+     yet, or `pending` when it is suspect and the side has one;
+   - without one: `pending`, keeping its marks so it can be labelled later;
+   - with `reason`: `rejected` (kept `retain_days`, restorable).
+
+   After a label, the side keeps its best `keep_per_side` plays (quality, then newest); the rest are retired
+   (`superseded` in the answer) and kept for restoring like any rejected play.
+4. **Later**: `labelPlay` (a person, or the catalog answering a question) files and judges a pending play the same
+   way; `restorePlay` brings back a retained rejected one; `detachRecord` returns a record's plays to pending when
+   the record left the catalog.
+
+Only `labelled` (and `provisional`, on its clean tracks) plays are matched. A play never matches itself
+(`exclude_play`).
+
+## <a id="query"></a>Lookups
+
+`queryPrints` takes a clip's raw prints (on the clip's own clock), optionally the record playing (its sides are
+tried first) and the play being built (excluded). Passes, stopping at the first confident one:
+
+1. rare hashes only (the most common 2 % of distinct hashes, and single-tone prints, are left out: a hum or a held
+   note matches everywhere and says nothing), scoped to the record's sides when given;
+2. the same, unscoped, when pass 1 was scoped;
+3. all hashes, unscoped, only when the best so far was close.
+
+A clip with too few rare prints is `thin`: nothing distinctive yet, ask again with more audio. A match is
+**confident** at 15 votes and 4× the best elsewhere. With the match comes the track at that point of the matched
+play (record, side, position, title, where it starts and ends), so the identifier can name the song and predict
+its end. The identifier still asks for two consistent answers in a row before it names a song.
+
+## <a id="failure"></a>When the store is unreachable
+
+The identifier carries on: it segments, uses an enabled recognizer, and keeps a play's prints and its close in an
+outbox until the store answers (batches and keys make the replay safe). Lookups simply fail until then, so a side
+played while the store is down is named by the recognizer or not at all.
+
+## <a id="compat"></a>Compatibility with the prototype
+
+`[prints] data` may point at a prototype `fingerprints.db`: the tables (`sides`, `side_tracks`, `takes`,
+`take_tracks`, `fingerprints`, `held_fingerprints`, `hash_counts`) are read and written as they are, so a library
+built by the prototype keeps working, and play ids are the prototype's take ids. Columns the store adds are added
+in place; nothing is dropped.
+
+## <a id="tunables"></a>Tunables
+
+| Name | Default | Meaning |
+|---|---|---|
+| `keep_per_side` | 3 | labelled plays kept per side |
+| `retain_days` | 180 | rejected plays keep their prints this long (restorable) |
+| `pending_days` | 365 | unlabelled plays are kept this long |
+| `MIN_SCORE` / `MIN_RATIO` | 15 / 4 | a confident match |
+| `RARE_TOP` | 2 % | most common share of distinct hashes left out of the rare passes |
+| `MIN_RARE` | 40 | rare prints a clip needs before it is worth a lookup |
+| speed grid | −1.5 % … +1.5 %, 13 steps | turntable speed tolerance |

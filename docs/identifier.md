@@ -39,7 +39,8 @@ and lengths), `announce` ("I'm putting this on"), `labelPlay` / `restorePlay` (a
 
 **Out:** events on the feed ([events.md](events.md)): `stream.changed`, `play.started`, `track.started`,
 `track.identified`, `play.ended`, `play.labelled`, `play.rejected`, `play.restored`, `record.detached`. Operations
-([api.md](api.md#identifier)): `getState`, `announce`, `listPlays`, `labelPlay`, `restorePlay`. And the **side
+([api.md](api.md#identifier)): `getState`, `announce`. Plays are stored by the fingerprint store
+([prints.md](prints.md)): the identifier opens each play there, streams its prints, queries it, and closes it. And the **side
 state** the archive recorder follows (which play is building, when it closes, its record and side): see
 [archive.md](archive.md).
 
@@ -296,7 +297,7 @@ building ──side over──▶ labelled        record + side known, not suspe
 - **Records that leave the catalog.** Missing from two catalog fetches in a row (never acted on when the catalog
   looks truncated: under 90% of the last one, or tiny), its plays are detached (`record.detached`) and wait to be
   re-attributed (an undone auto-commit, a renamed record).
-- **Retention.** Rejected plays keep prints and marks `[identifier] retain_days` (180) and can be restored; pending
+- **Retention.** Rejected plays keep prints and marks `[prints] retain_days` (180) and can be restored; pending
   plays are kept `pending_days` (365).
 - **A person's label wins.** `labelPlay` re-files a play whatever it was filed as before; the archive follows.
 

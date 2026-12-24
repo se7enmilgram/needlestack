@@ -1,0 +1,705 @@
+"""The fingerprint store's library (docs/prints.md). A port of the prototype's fpstore onto the same tables, so a
+prototype fingerprints.db works as is; play ids are its take ids.
+
+Tables (unchanged): sides, side_tracks, takes, take_tracks, fingerprints, held_fingerprints, hash_counts, meta.
+Added: ns_plays (openPlay keys, batch numbers, closing answers), ns_outbox (events for web-api).
+"""
+from __future__ import annotations
+
+import collections
+import json
+import re
+import sqlite3
+import threading
+import time
+
+from needlestack.identifier import quality as judging
+from needlestack.identifier.titles import hit, keys as title_keys
+
+from . import index
+from .index import STEP_S
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
+CREATE TABLE IF NOT EXISTS sides (
+  id INTEGER PRIMARY KEY, record_id TEXT NOT NULL, side TEXT NOT NULL, rpm INTEGER, created REAL NOT NULL,
+  UNIQUE (record_id, side));
+CREATE TABLE IF NOT EXISTS side_tracks (
+  side_id INTEGER NOT NULL REFERENCES sides(id) ON DELETE CASCADE, pos INTEGER NOT NULL, position TEXT,
+  artist TEXT, title TEXT NOT NULL, shazam_key TEXT, isrc TEXT, length_s REAL, PRIMARY KEY (side_id, pos));
+CREATE TABLE IF NOT EXISTS takes (
+  id INTEGER PRIMARY KEY, side_id INTEGER REFERENCES sides(id) ON DELETE SET NULL, started REAL NOT NULL,
+  duration_s REAL, speed REAL, fp_count INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'building' CHECK (status IN ('building', 'labelled', 'pending', 'rejected')),
+  note TEXT);
+CREATE INDEX IF NOT EXISTS takes_side ON takes(side_id, status);
+CREATE INDEX IF NOT EXISTS takes_status ON takes(status, started);
+CREATE TABLE IF NOT EXISTS take_tracks (
+  take_id INTEGER NOT NULL REFERENCES takes(id) ON DELETE CASCADE, start_t REAL NOT NULL, end_t REAL, pos INTEGER,
+  artist TEXT, title TEXT, shazam_key TEXT, source TEXT NOT NULL, PRIMARY KEY (take_id, start_t));
+CREATE TABLE IF NOT EXISTS held_fingerprints (
+  hash INTEGER NOT NULL, take_id INTEGER NOT NULL, t INTEGER NOT NULL, PRIMARY KEY (take_id, t, hash)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS hash_counts (hash INTEGER PRIMARY KEY, n INTEGER NOT NULL) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS fingerprints (
+  hash INTEGER NOT NULL, take_id INTEGER NOT NULL, t INTEGER NOT NULL, PRIMARY KEY (hash, take_id, t)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS ns_plays (
+  key TEXT PRIMARY KEY, play_id INTEGER NOT NULL UNIQUE, next_seq INTEGER NOT NULL DEFAULT 0, updated REAL NOT NULL,
+  closed TEXT);
+CREATE TABLE IF NOT EXISTS ns_outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL);
+"""
+ADDED_COLUMNS = (("take_tracks", "quality", "TEXT"), ("takes", "quality", "TEXT"), ("takes", "qscore", "REAL"),
+                 ("takes", "rejected_at", "REAL"), ("takes", "marks", "TEXT"))
+SOURCE_RANK = {"gap": 0, "shazam_offset": 1, "local": 2, "length": 3, "manual": 0}   # most precise first
+WIRE_SOURCE = {"recognizer": "shazam_offset"}           # contract name -> stored name (prototype compatible)
+LEN_K_RANGE = (0.9, 1.1)
+PROVISIONAL_HOLD = ("short", "long", "cut", "assumed")
+RETAIN_MIN_S = 60
+
+
+class Refused(Exception):
+    def __init__(self, code, msg):
+        super().__init__(msg)
+        self.code = code
+
+
+def _letter(n):
+    m = re.match(r"[A-Za-z]+", n or "")
+    return m.group(0).upper() if m else None
+
+
+def _iso(ts):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts))
+
+
+class PrintStore:
+    def __init__(self, path, *, engine="olaf", keep=3, retain_days=180, pending_days=365, clock=time.time):
+        self.engine, self.keep, self.clock = engine, keep, clock
+        self.retain_days, self.pending_days = retain_days, pending_days
+        self.lock = threading.RLock()
+        self.c = sqlite3.connect(str(path), timeout=30, check_same_thread=False)
+        self.c.row_factory = sqlite3.Row
+        self.c.execute("PRAGMA journal_mode = WAL")
+        self.c.executescript(SCHEMA)
+        for table, col, typ in ADDED_COLUMNS:
+            if col not in {r[1] for r in self.c.execute(f"PRAGMA table_info({table})")}:
+                self.c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {typ}")
+        self.c.commit()
+        self._rare = {"at": 0.0, "max": None}
+        self._gone = []
+
+    # ---------- helpers ----------
+    def one(self, sql, args=()):
+        return self.c.execute(sql, args).fetchone()
+
+    def _meta(self, k, v=None):
+        if v is None:
+            r = self.one("SELECT v FROM meta WHERE k = ?", (k,))
+            return r[0] if r else None
+        self.c.execute("INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v", (k, v))
+
+    def emit(self, typ, data):
+        self.c.execute("INSERT INTO ns_outbox (body) VALUES (?)",
+                       (json.dumps({"v": 1, "type": typ, "source": "prints", "data": data}),))
+
+    def outbox_peek(self, limit=100):
+        return [(r[0], json.loads(r[1])) for r in self.c.execute("SELECT id, body FROM ns_outbox ORDER BY id LIMIT ?",
+                                                                (limit,))]
+
+    def outbox_done(self, oid):
+        with self.lock:
+            self.c.execute("DELETE FROM ns_outbox WHERE id = ?", (oid,))
+            self.c.commit()
+
+    def labelled_count(self):
+        return self.one("SELECT count(*) FROM takes WHERE status = 'labelled'")[0]
+
+    def stats(self):
+        return {r[0]: r[1] for r in self.c.execute("SELECT status, count(*) FROM takes GROUP BY status")}
+
+    # ---------- the play lifecycle ----------
+    def open_play(self, key, started_ts, engine):
+        with self.lock:
+            name, version = engine["name"], engine["version"]
+            if name != self.engine:
+                raise Refused(409, f"this store indexes {self.engine} prints, not {name}")
+            have = self._meta("engine_version")
+            if have and have != version:
+                raise Refused(409, f"this store indexes {name} {have} prints, not {version}")
+            if not have:
+                self._meta("engine", name)
+                self._meta("engine_version", version)
+            r = self.one("SELECT p.play_id, p.next_seq, t.fp_count FROM ns_plays p JOIN takes t ON t.id = p.play_id "
+                         "WHERE p.key = ?", (key,))
+            if r:
+                self.c.commit()
+                return {"play_id": r[0], "created": False, "fp_count": r[2], "next_seq": r[1]}
+            pid = self.c.execute("INSERT INTO takes (started) VALUES (?)", (started_ts,)).lastrowid
+            self.c.execute("INSERT INTO ns_plays (key, play_id, updated) VALUES (?, ?, ?)", (key, pid, self.clock()))
+            self.c.commit()
+            return {"play_id": pid, "created": True, "fp_count": 0, "next_seq": 0}
+
+    def _building(self, play_id):
+        t = self.one("SELECT status FROM takes WHERE id = ?", (play_id,))
+        if t is None:
+            raise Refused(404, f"no play {play_id}")
+        p = self.one("SELECT next_seq, closed FROM ns_plays WHERE play_id = ?", (play_id,))
+        return t[0], p
+
+    def add_prints(self, play_id, seq, prints):
+        with self.lock:
+            status, p = self._building(play_id)
+            if status != "building" or p is None:
+                raise Refused(409, f"play {play_id} is {status}: it takes no prints")
+            if seq < p["next_seq"]:                               # a retry of a stored batch
+                fp = self.one("SELECT fp_count FROM takes WHERE id = ?", (play_id,))[0]
+                return {"play_id": play_id, "fp_count": fp, "next_seq": p["next_seq"]}
+            if seq > p["next_seq"]:
+                raise Refused(409, f"batch {p['next_seq']} is missing")
+            rows = [(index.fp_hash(*r), play_id, r[0]) for r in prints]
+            n = self.c.executemany("INSERT OR IGNORE INTO fingerprints (hash, take_id, t) VALUES (?, ?, ?)",
+                                   rows).rowcount
+            last = max((r[0] for r in prints), default=0) * STEP_S
+            self.c.execute("UPDATE takes SET fp_count = fp_count + ?, duration_s = max(coalesce(duration_s, 0), ?) "
+                           "WHERE id = ?", (max(n, 0), last, play_id))
+            self.c.execute("UPDATE ns_plays SET next_seq = next_seq + 1, updated = ? WHERE play_id = ?",
+                           (self.clock(), play_id))
+            self.c.commit()
+            fp = self.one("SELECT fp_count FROM takes WHERE id = ?", (play_id,))[0]
+            return {"play_id": play_id, "fp_count": fp, "next_seq": seq + 1}
+
+    def close_play(self, play_id, duration_s, marks, record=None, side=None, how=None, reason=None):
+        """-> play_closed. record = the catalog album dict, or None (pending)."""
+        with self.lock:
+            status, p = self._building(play_id)
+            if status != "building":
+                if p is not None and p["closed"]:
+                    return json.loads(p["closed"])                # a retry: the same answer
+                raise Refused(409, f"play {play_id} is {status}, not building")
+            self._gone = []
+            self.c.execute("UPDATE takes SET duration_s = ? WHERE id = ?", (duration_s, play_id))
+            pm = [self._proto_mark(m) for m in marks]
+            if reason:
+                self._finish(play_id, "rejected", note=reason)
+                self.emit("play.rejected", self._rejected_data(play_id, reason))
+                out = {"play_id": play_id, "status": "rejected"}
+            elif record is None:
+                self._finish(play_id, "pending", note="record unknown")
+                self._save_marks(play_id, pm)
+                out = {"play_id": play_id, "status": "pending"}
+            else:
+                out = self._label(play_id, record, pm, side, how or "local")
+            if p is not None:
+                self.c.execute("UPDATE ns_plays SET closed = ?, updated = ? WHERE play_id = ?",
+                               (json.dumps(out), self.clock(), play_id))
+            self.c.commit()
+            return out
+
+    @staticmethod
+    def _proto_mark(m):
+        src = WIRE_SOURCE.get(m["source"], m["source"])
+        return {"t": m["start_t"], "source": src, "title": m.get("title"), "artist": m.get("artist"),
+                "key": m.get("shazam_key")}
+
+    def _finish(self, play_id, status, side_id=None, note=None):
+        self.c.execute("UPDATE takes SET status = ?, side_id = ?, note = ? WHERE id = ?", (status, side_id, note, play_id))
+        if status == "rejected":
+            self._retire(play_id)
+
+    def _save_marks(self, play_id, marks):
+        self.c.execute("UPDATE takes SET marks = ? WHERE id = ?", (json.dumps(marks, ensure_ascii=False), play_id))
+
+    def _rejected_data(self, play_id, reason):
+        r = self.one("SELECT rejected_at, fp_count FROM takes WHERE id = ?", (play_id,))
+        d = {"play_id": play_id, "reason": reason[:200] or "rejected"}
+        if r and r[0] and self.one("SELECT 1 FROM takes WHERE id = ? AND duration_s >= ?", (play_id, RETAIN_MIN_S)):
+            d["retained_until"] = _iso(r[0] + self.retain_days * 86400)
+        return d
+
+    # ---------- labelling (prototype label_take) ----------
+    def _label(self, play_id, rec, marks, side_hint, how):
+        """File a play under one side of catalog record rec, judge it, settle it. -> play_closed."""
+        tracks = rec.get("tracks") or []
+        keyset = [title_keys(t.get("title")) for t in tracks]
+        songs = {}
+        for m in marks:
+            if not m.get("title"):
+                continue
+            i = next((j for j, k in enumerate(keyset) if hit(m["title"], against=k) == 2),
+                     next((j for j, k in enumerate(keyset) if hit(m["title"], against=k) == 1), None))
+            if i is None:
+                continue
+            cur = songs.get(i)
+            if cur is None or SOURCE_RANK.get(m["source"], 9) < SOURCE_RANK.get(cur["source"], 9):
+                songs[i] = dict(m)
+            elif m.get("key") and not cur.get("key"):
+                cur["key"] = m["key"]
+        gaps = sorted(m["t"] for m in marks if not m.get("title"))
+        if not songs and side_hint:
+            # nothing named (local only, a first play): the person said which side; its tracks follow the gaps
+            idx = [i for i, t in enumerate(tracks) if _letter(t.get("n")) == side_hint] if not side_hint.startswith("?") \
+                else list(range(len(tracks)))
+            for t0, i in zip(gaps, idx):
+                songs[i] = {"t": t0, "source": "gap", "title": tracks[i].get("title"), "artist": rec.get("artist"),
+                            "key": None}
+        if not songs:
+            self._finish(play_id, "pending", note=f"nothing matched {rec.get('title')}")
+            self._save_marks(play_id, marks)
+            return {"play_id": play_id, "status": "pending"}
+        for m in songs.values():                                 # a heard song starts at the gap nearest it
+            near = [g for g in gaps if abs(g - m["t"]) <= 5]
+            if near and m["source"] != "gap":
+                m["t"], m["source"] = min(near, key=lambda g: abs(g - m["t"])), "gap"
+        letters = [x for x in (_letter(tracks[i].get("n")) for i in songs) if x]
+        rid = str(rec["id"])
+        if letters:
+            side = collections.Counter(letters).most_common(1)[0][0]
+            on_side = [i for i, t in enumerate(tracks) if _letter(t.get("n")) == side]
+        else:
+            side = side_hint if side_hint and side_hint.startswith("?") else self._unknown_side(rid, sorted(songs), play_id)
+            on_side = list(range(len(tracks)))
+        row = self.one("SELECT id FROM sides WHERE record_id = ? AND side = ?", (rid, side))
+        side_id = row[0] if row else self.c.execute(
+            "INSERT INTO sides (record_id, side, rpm, created) VALUES (?, ?, ?, ?)",
+            (rid, side, rec.get("rpm"), self.clock())).lastrowid
+        pos_of = {i: pos for pos, i in enumerate(on_side, 1)}
+        duration = self.one("SELECT duration_s FROM takes WHERE id = ?", (play_id,))[0] or 0.0
+        starts = sorted((m["t"], i, m) for i, m in songs.items() if i in pos_of)
+        starts += fill_from_lengths(starts, tracks, on_side, duration, gaps)
+        starts.sort(key=lambda x: x[0])
+        used = {i for _, i, _ in starts}
+        for i in on_side:
+            if not letters and i not in used:                    # a "?N" side lists only the tracks heard on it
+                continue
+            t, m = tracks[i], songs.get(i) or {}
+            self.c.execute(
+                "INSERT INTO side_tracks (side_id, pos, position, artist, title, shazam_key, length_s) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (side_id, pos) DO UPDATE SET title = excluded.title, "
+                "position = excluded.position, shazam_key = COALESCE(excluded.shazam_key, side_tracks.shazam_key), "
+                "length_s = COALESCE(excluded.length_s, side_tracks.length_s)",
+                (side_id, pos_of[i], t.get("n"), rec.get("artist"), t.get("title"), m.get("key"), t.get("len")))
+        self.c.execute("DELETE FROM take_tracks WHERE take_id = ?", (play_id,))
+        for j, (t0, i, m) in enumerate(starts):
+            end = starts[j + 1][0] if j + 1 < len(starts) else duration
+            self.c.execute(
+                "INSERT OR REPLACE INTO take_tracks (take_id, start_t, end_t, pos, artist, title, shazam_key, source) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (play_id, round(t0, 2), round(end, 2), pos_of[i], rec.get("artist"), tracks[i].get("title"),
+                 m.get("key"), m["source"]))
+        note = f"{rec.get('artist')} — {rec.get('title')} side {side}"
+        self._finish(play_id, "labelled", side_id=side_id, note=note)
+        q = self.assess(play_id)
+        self.c.execute("UPDATE takes SET status = 'pending' WHERE id = ?", (play_id,))   # uncounted until settled
+        self._settle(play_id, q, note)
+        status = self.one("SELECT status, note FROM takes WHERE id = ?", (play_id,))
+        st = "provisional" if status[0] == "labelled" and (status[1] or "").startswith("provisional:") else status[0]
+        if status[0] == "labelled":
+            self.emit("play.labelled", {"play_id": play_id, "record_id": rid, "side": side, "how": how})
+        for gone in self._gone:
+            self.emit("play.rejected", self._rejected_data(gone, "superseded by better / newer plays"))
+        return {"play_id": play_id, "status": st, "quality": q["verdict"], "coverage": q["coverage"],
+                "qscore": q["qscore"], "record_id": rid, "side": side,
+                "tracks": [{k: t[k] for k in ("pos", "start_t", "verdict") if t.get(k) is not None}
+                           for t in q["tracks_out"]],
+                "reasons": q["reasons"], "superseded": list(self._gone)}
+
+    def _unknown_side(self, record_id, idxs, play_id):
+        """The "?N" side whose identified tracks overlap most, else the next unused one."""
+        lo, hi = min(idxs), max(idxs)
+        ranges = {r[0]: (r[1], r[2]) for r in self.c.execute(
+            "SELECT s.side, min(tt.pos) - 1, max(tt.pos) - 1 FROM sides s "
+            "JOIN takes k ON k.side_id = s.id AND k.status IN ('labelled', 'pending') AND k.id IS NOT ? "
+            "JOIN take_tracks tt ON tt.take_id = k.id AND tt.source != 'length' AND tt.pos IS NOT NULL "
+            "WHERE s.record_id = ? AND s.side LIKE '?_%' GROUP BY s.side", (play_id, record_id))}
+        over = [(min(hi, b) - max(lo, a) + 1, name) for name, (a, b) in ranges.items() if min(hi, b) >= max(lo, a)]
+        if over:
+            return max(over)[1]
+        names = {r[0] for r in self.c.execute("SELECT side FROM sides WHERE record_id = ? AND side LIKE '?_%'",
+                                              (record_id,))}
+        n = 1
+        while f"?{n}" in names:
+            n += 1
+        return f"?{n}"
+
+    # ---------- judging ----------
+    def assess(self, play_id):
+        """Judge a play's tracks (needlestack.identifier.quality) and store the verdict on it and its tracks."""
+        tk = self.one("SELECT side_id, duration_s FROM takes WHERE id = ?", (play_id,))
+        side = self.one("SELECT side FROM sides WHERE id = ?", (tk[0],))
+        side_tracks = [{"pos": r[0], "len": r[1]} for r in
+                       self.c.execute("SELECT pos, length_s FROM side_tracks WHERE side_id = ?", (tk[0],))]
+        rows = self.c.execute("SELECT start_t, end_t, pos, title, source FROM take_tracks WHERE take_id = ? "
+                              "ORDER BY start_t", (play_id,)).fetchall()
+        src = {"shazam_offset": "recognizer"}
+        q = judging.judge(side[0] if side else None, side_tracks,
+                          [{"pos": r["pos"], "start_t": r["start_t"], "end_t": r["end_t"],
+                            "source": src.get(r["source"], r["source"])} for r in rows], tk[1])
+        titles = {r["pos"]: r["title"] for r in rows}
+        for t in q["tracks"]:
+            if t["verdict"] != "inferred":
+                self.c.execute("UPDATE take_tracks SET quality = ? WHERE take_id = ? AND start_t = ?",
+                               (t["verdict"], play_id, t["start_t"]))
+        stored = {"verdict": q["verdict"], "coverage": q["coverage"], "qscore": q["qscore"], "reasons": q["reasons"],
+                  "tracks": [[t["pos"], titles.get(t["pos"]), t["verdict"]] for t in q["tracks"]]}
+        self.c.execute("UPDATE takes SET quality = ?, qscore = ? WHERE id = ?", (json.dumps(stored), q["qscore"], play_id))
+        return {**q, "tracks_out": q["tracks"]}
+
+    def _trusted_play(self, side_id, exclude=None):
+        return self.one("SELECT 1 FROM takes WHERE side_id = ? AND status = 'labelled' AND id IS NOT ? AND "
+                        "coalesce(note, '') NOT LIKE 'provisional:%'", (side_id, exclude)) is not None
+
+    def _settle(self, play_id, q, note):
+        """Apply a verdict to an uncounted play: clean / partial -> labelled; suspect -> provisional when the side has
+        no trusted play, else pending."""
+        side_id = self.one("SELECT side_id FROM takes WHERE id = ?", (play_id,))[0]
+        if q["verdict"] == "suspect":
+            why = "; ".join(q["reasons"])[:250]
+            if not self._trusted_play(side_id, play_id):
+                self.c.execute("UPDATE takes SET status = 'labelled', note = ? WHERE id = ?",
+                               (f"provisional: {why} || {note}", play_id))
+                self.hold(play_id, PROVISIONAL_HOLD)
+                if self.one("SELECT 1 FROM fingerprints WHERE take_id = ? LIMIT 1", (play_id,)):
+                    self._count(play_id, +1)
+                    self._supersede(side_id)
+                    return
+                self.unhold(play_id)
+            self.c.execute("UPDATE takes SET status = 'pending', note = ? WHERE id = ?",
+                           (f"suspect: {why} || {note}", play_id))
+            return
+        self.c.execute("UPDATE takes SET status = 'labelled', note = ? WHERE id = ?", (note, play_id))
+        self.hold(play_id)
+        self._count(play_id, +1)
+        self._supersede(side_id)
+
+    def _supersede(self, side_id):
+        """Keep the best `keep` labelled plays of a side (qscore, then newest); a trusted play retires provisional ones."""
+        if self._trusted_play(side_id):
+            for (tid,) in self.c.execute("SELECT id FROM takes WHERE side_id = ? AND status = 'labelled' AND "
+                                         "note LIKE 'provisional:%'", (side_id,)).fetchall():
+                self._drop(tid, "superseded by a clean play (was provisional)")
+                self._gone.append(tid)
+        for (tid,) in self.c.execute("SELECT id FROM takes WHERE side_id = ? AND status = 'labelled' "
+                                     "ORDER BY coalesce(qscore, 1.0) DESC, started DESC, id DESC LIMIT -1 OFFSET ?",
+                                     (side_id, self.keep)).fetchall():
+            self._drop(tid, "superseded by better / newer plays")
+            self._gone.append(tid)
+
+    def hold(self, play_id, quals=("short", "long", "cut")):
+        """Prints of doubtful tracks out of matching (kept in held_fingerprints)."""
+        for r in self.c.execute(f"SELECT start_t, end_t FROM take_tracks WHERE take_id = ? AND quality IN "
+                                f"({','.join('?' * len(quals))})", (play_id, *quals)).fetchall():
+            lo, hi = max(0.0, r[0]) / STEP_S, (r[1] if r[1] is not None else 1e9) / STEP_S
+            self.c.execute("INSERT OR IGNORE INTO held_fingerprints SELECT hash, take_id, t FROM fingerprints "
+                           "WHERE take_id = ? AND t >= ? AND t < ?", (play_id, lo, hi))
+            self.c.execute("DELETE FROM fingerprints WHERE take_id = ? AND t >= ? AND t < ?", (play_id, lo, hi))
+
+    def unhold(self, play_id):
+        self.c.execute("INSERT OR IGNORE INTO fingerprints SELECT hash, take_id, t FROM held_fingerprints "
+                       "WHERE take_id = ?", (play_id,))
+        self.c.execute("DELETE FROM held_fingerprints WHERE take_id = ?", (play_id,))
+
+    def _count(self, play_id, sign):
+        """A labelled play's hashes in (+1) or out of (-1) hash_counts. Before its prints are deleted."""
+        if sign > 0:
+            self.c.execute("INSERT INTO hash_counts (hash, n) SELECT hash, count(*) FROM fingerprints WHERE take_id = ? "
+                           "GROUP BY hash ON CONFLICT (hash) DO UPDATE SET n = n + excluded.n", (play_id,))
+        else:
+            self.c.execute("UPDATE hash_counts SET n = n - (SELECT count(*) FROM fingerprints f WHERE f.take_id = ? "
+                           "AND f.hash = hash_counts.hash) WHERE hash IN (SELECT hash FROM fingerprints WHERE take_id = ?)",
+                           (play_id, play_id))
+            self.c.execute("DELETE FROM hash_counts WHERE n <= 0")
+        self._rare["at"] = 0.0
+
+    def _retire(self, play_id):
+        """Just rejected: stamp it; keep prints / marks retain_days unless it's a blip."""
+        self.c.execute("UPDATE takes SET rejected_at = ? WHERE id = ?", (self.clock(), play_id))
+        d = self.one("SELECT duration_s FROM takes WHERE id = ?", (play_id,))[0]
+        if (d or 0) < RETAIN_MIN_S:
+            for table in ("fingerprints", "held_fingerprints", "take_tracks"):
+                self.c.execute(f"DELETE FROM {table} WHERE take_id = ?", (play_id,))
+
+    def _drop(self, play_id, note):
+        st = self.one("SELECT status FROM takes WHERE id = ?", (play_id,))[0]
+        if st == "labelled":
+            self._count(play_id, -1)
+        self.c.execute("UPDATE takes SET status = 'rejected', note = ? WHERE id = ?", (note, play_id))
+        self._retire(play_id)
+
+    # ---------- later decisions ----------
+    def label_play(self, play_id, rec, side=None, how="manual"):
+        """A person (or the catalog answering a question) says what a play was. -> play_closed."""
+        with self.lock:
+            r = self.one("SELECT status, side_id, marks FROM takes WHERE id = ?", (play_id,))
+            if r is None:
+                raise Refused(404, f"no play {play_id}")
+            if r["status"] == "building":
+                raise Refused(409, f"play {play_id} is still playing")
+            self._gone = []
+            if r["side_id"] is not None and r["status"] in ("labelled", "pending"):
+                self._detach_one(play_id, "re-filed by hand")
+                r = self.one("SELECT status, side_id, marks FROM takes WHERE id = ?", (play_id,))
+            marks = json.loads(r["marks"] or "[]")
+            if not marks and not side:
+                raise Refused(409, f"play {play_id} has nothing heard to file: say which side it was")
+            self.c.execute("UPDATE takes SET status = 'pending', rejected_at = NULL WHERE id = ?", (play_id,))
+            out = self._label(play_id, rec, marks, side, how)
+            if out["status"] == "pending" and "record_id" not in out:
+                self.c.rollback()
+                raise Refused(409, f"nothing heard on play {play_id} is on {rec.get('title')}: say which side it was")
+            self.c.commit()
+            return out
+
+    def _marks_of(self, play_id):
+        return [{"t": m["start_t"], "source": "gap" if m["source"] == "gap" else "shazam_offset",
+                 "title": m["title"], "artist": m["artist"], "key": m["shazam_key"]}
+                for m in self.c.execute("SELECT * FROM take_tracks WHERE take_id = ? AND source != 'length' "
+                                        "ORDER BY start_t", (play_id,))]
+
+    def _detach_one(self, play_id, why):
+        r = self.one("SELECT status, side_id FROM takes WHERE id = ?", (play_id,))
+        if r["status"] == "labelled":
+            self._count(play_id, -1)
+        self.unhold(play_id)
+        marks = self._marks_of(play_id)
+        self.c.execute("DELETE FROM take_tracks WHERE take_id = ?", (play_id,))
+        self.c.execute("UPDATE takes SET status = 'pending', side_id = NULL, qscore = NULL, quality = NULL, marks = ?, "
+                       "note = ? WHERE id = ?", (json.dumps(marks, ensure_ascii=False), f"detached: {why}", play_id))
+        if r["side_id"] is not None and not self.one("SELECT 1 FROM takes WHERE side_id = ?", (r["side_id"],)):
+            self.c.execute("DELETE FROM side_tracks WHERE side_id = ?", (r["side_id"],))
+            self.c.execute("DELETE FROM sides WHERE id = ?", (r["side_id"],))
+
+    def detach(self, record_id, why="left the catalog"):
+        """Every labelled / pending play of a record back to unattributed. -> record_detached."""
+        with self.lock:
+            ids = [r[0] for r in self.c.execute(
+                "SELECT k.id FROM takes k JOIN sides s ON s.id = k.side_id WHERE s.record_id = ? "
+                "AND k.status IN ('labelled', 'pending')", (str(record_id),)).fetchall()]
+            for tid in ids:
+                self._detach_one(tid, why)
+            out = {"record_id": str(record_id), "plays": len(ids), "reason": why}
+            if ids:
+                self.emit("record.detached", out)
+            self.c.commit()
+            return out
+
+    def restore(self, play_id):
+        """A retained rejected play back, re-judged like a fresh label. -> play_ref."""
+        with self.lock:
+            r = self.one("SELECT status, side_id, note FROM takes WHERE id = ?", (play_id,))
+            if r is None:
+                raise Refused(404, f"no play {play_id}")
+            if r["status"] != "rejected":
+                raise Refused(404, f"play {play_id} is {r['status']}, not rejected")
+            n = self.one("SELECT (SELECT count(*) FROM fingerprints WHERE take_id = ?) + "
+                         "(SELECT count(*) FROM held_fingerprints WHERE take_id = ?)", (play_id, play_id))[0]
+            if not n:
+                raise Refused(410, f"play {play_id}'s prints are no longer retained")
+            self._gone = []
+            note = re.sub(r"^(suspect|provisional): .*? \|\| ", "", r["note"] or "")
+            self.c.execute("UPDATE takes SET status = 'pending', rejected_at = NULL WHERE id = ?", (play_id,))
+            if r["side_id"] is not None:
+                self.unhold(play_id)
+                q = self.assess(play_id)
+                self._settle(play_id, q, f"restored (was: {note})" if note else "restored")
+            self.emit("play.restored", {"play_id": play_id})
+            for gone in self._gone:
+                self.emit("play.rejected", self._rejected_data(gone, "superseded by better / newer plays"))
+            self.c.commit()
+            return {"play_id": play_id}
+
+    def purge(self):
+        """Rejected plays past retain_days and pending ones past pending_days: gone. Labelled plays never."""
+        with self.lock:
+            now = self.clock()
+            cut, pcut = now - self.retain_days * 86400, now - max(self.retain_days, self.pending_days) * 86400
+            old = [r[0] for r in self.c.execute(
+                "SELECT id FROM takes WHERE (status = 'rejected' AND coalesce(rejected_at, started) < ?) "
+                "OR (status = 'pending' AND started < ?)", (cut, pcut))]
+            for tid in old:
+                for table in ("fingerprints", "held_fingerprints", "take_tracks"):
+                    self.c.execute(f"DELETE FROM {table} WHERE take_id = ?", (tid,))
+                self.c.execute("DELETE FROM ns_plays WHERE play_id = ?", (tid,))
+                self.c.execute("DELETE FROM takes WHERE id = ?", (tid,))
+            self.c.commit()
+            return len(old)
+
+    def abandon_stale(self, idle_s=3600):
+        """Plays left building with no prints for idle_s (the identifier went away mid-side): rejected."""
+        with self.lock:
+            ids = [r[0] for r in self.c.execute(
+                "SELECT t.id FROM takes t LEFT JOIN ns_plays p ON p.play_id = t.id WHERE t.status = 'building' "
+                "AND coalesce(p.updated, t.started) < ?", (self.clock() - idle_s,))]
+            for tid in ids:
+                self._finish(tid, "rejected", note="unfinished (the identifier went away)")
+                self.emit("play.rejected", self._rejected_data(tid, "unfinished"))
+            self.c.commit()
+            return ids
+
+    def list_plays(self, status=None, limit=200):
+        with self.lock:
+            st = {"provisional": "labelled"}.get(status, status)
+            rows = self.c.execute(
+                "SELECT k.*, s.record_id, s.side FROM takes k LEFT JOIN sides s ON s.id = k.side_id " +
+                ("WHERE k.status = ? " if st else "") + "ORDER BY k.id DESC LIMIT ?",
+                ((st, limit) if st else (limit,))).fetchall()
+            out = []
+            for r in rows:
+                prov = r["status"] == "labelled" and (r["note"] or "").startswith("provisional:")
+                if status == "provisional" and not prov or status == "labelled" and prov:
+                    continue
+                p = {"play_id": r["id"], "started": _iso(r["started"]), "duration_s": round(r["duration_s"] or 0.0, 1),
+                     "status": "provisional" if prov else r["status"], "tracks": []}
+                if r["quality"]:
+                    p["quality"] = json.loads(r["quality"])["verdict"]
+                if r["record_id"]:
+                    p["record_id"], p["side"] = r["record_id"], r["side"]
+                for t in self.c.execute("SELECT start_t, title FROM take_tracks WHERE take_id = ? ORDER BY start_t",
+                                        (r["id"],)):
+                    p["tracks"].append({"offset_s": max(0.0, t[0]), **({"title": t[1]} if t[1] else {})})
+                out.append(p)
+            return {"plays": out}
+
+    # ---------- lookups ----------
+    def rare_max(self):
+        if self.clock() - self._rare["at"] < 600 and self._rare["max"] is not None:
+            return self._rare["max"]
+        n = self.one("SELECT count(*) FROM hash_counts")[0]
+        if not n and self.labelled_count():
+            self.rebuild_counts()
+            n = self.one("SELECT count(*) FROM hash_counts")[0]
+        row = self.one("SELECT n FROM hash_counts ORDER BY n DESC LIMIT 1 OFFSET ?", (int(n * index.RARE_TOP),))
+        self._rare.update(at=self.clock(), max=max(index.RARE_FLOOR, row[0] if row else 0))
+        return self._rare["max"]
+
+    def rebuild_counts(self):
+        self.c.execute("DELETE FROM hash_counts")
+        self.c.execute("INSERT INTO hash_counts (hash, n) SELECT f.hash, count(*) FROM fingerprints f JOIN takes k ON "
+                       "k.id = f.take_id AND k.status = 'labelled' GROUP BY f.hash")
+        self.c.commit()
+        self._rare["at"] = 0.0
+
+    def side_ids(self, record_id):
+        return [r[0] for r in self.c.execute(
+            "SELECT DISTINCT s.id FROM sides s JOIN takes k ON k.side_id = s.id AND k.status = 'labelled' "
+            "WHERE s.record_id = ?", (str(record_id),))]
+
+    def query(self, raws, record_id=None, exclude_play=None):
+        """-> prints_match."""
+        with self.lock:
+            if self.c.in_transaction:
+                self.c.commit()
+            try:
+                return self._query(raws, record_id, exclude_play)
+            finally:
+                if self.c.in_transaction:
+                    self.c.commit()
+
+    def _query(self, raws, record_id, exclude_play):
+        c = self.c
+        rmax = self.rare_max()
+        rows, tone, base = index.speed_rows(raws)
+        c.execute("CREATE TEMP TABLE IF NOT EXISTS q (hash INTEGER, s INTEGER, tq INTEGER)")
+        c.execute("DELETE FROM q")
+        c.executemany("INSERT INTO q VALUES (?, ?, ?)", rows)
+        c.execute("CREATE TEMP TABLE IF NOT EXISTS qr (hash INTEGER PRIMARY KEY)")
+        c.execute("DELETE FROM qr")
+        c.execute("INSERT INTO qr SELECT DISTINCT q.hash FROM q LEFT JOIN hash_counts h ON h.hash = q.hash "
+                  "WHERE coalesce(h.n, 0) <= ?", (rmax,))
+        if tone:
+            c.executemany("DELETE FROM qr WHERE hash = ?", [(h,) for h in tone])
+        zero = index.SPEEDS.index(0.0)
+        rare = c.execute("SELECT count(*) FROM q JOIN qr ON qr.hash = q.hash WHERE q.s = ?", (zero,)).fetchone()[0]
+        if rare < index.MIN_RARE:
+            return {"thin": True, "match": None}
+
+        def run(rare_only, scope):
+            sql = ("SELECT q.s, f.take_id, f.t - q.tq, k.side_id FROM q " +
+                   ("JOIN qr ON qr.hash = q.hash " if rare_only else "") +
+                   "JOIN fingerprints f ON f.hash = q.hash "
+                   "JOIN takes k ON k.id = f.take_id AND k.status = 'labelled' WHERE f.take_id IS NOT ?")
+            args = [exclude_play]
+            if scope:
+                sql += f" AND k.side_id IN ({','.join('?' * len(scope))})"
+                args += list(scope)
+            return index.vote(c.execute(sql, args).fetchall(), raws, base)
+
+        sides = self.side_ids(record_id) if record_id else None
+        passes = ([(True, sides)] if sides else []) + [(True, None)]
+        best = None
+        for rare_only, scope in passes:
+            r = run(rare_only, scope)
+            if r and (best is None or r["score"] > best["score"]):
+                best = r
+            if r and r["confident"]:
+                return {"thin": False, "match": self._with_track(r)}
+        if best and best["score"] >= index.MIN_SCORE / 2:          # close: let the common hashes vote too
+            r = run(False, None)
+            if r:
+                return {"thin": False, "match": self._with_track(r)}
+        return {"thin": False, "match": self._with_track(best) if best else None}
+
+    def _with_track(self, m):
+        r = self.one(
+            "SELECT tt.*, st.position, st.isrc, s.record_id, s.side FROM take_tracks tt JOIN takes k ON k.id = tt.take_id "
+            "LEFT JOIN sides s ON s.id = k.side_id LEFT JOIN side_tracks st ON st.side_id = k.side_id AND st.pos = tt.pos "
+            "WHERE tt.take_id = ? AND tt.start_t <= ? AND (tt.end_t IS NULL OR tt.end_t > ?) "
+            "ORDER BY tt.start_t DESC LIMIT 1", (m["play_id"], m["t"], m["t"]))
+        out = {**m, "t": round(m["t"], 2), "track": None}
+        if r is not None and r["title"] and r["record_id"] and r["pos"]:
+            tr = {"record_id": r["record_id"], "side": r["side"], "pos": r["pos"], "title": r["title"],
+                  "start_t": r["start_t"], "end_t": r["end_t"]}
+            for k, v in (("n", r["position"]), ("artist", r["artist"]), ("isrc", r["isrc"]),
+                         ("shazam_key", r["shazam_key"])):
+                if v:
+                    tr[k] = v
+            out["track"] = tr
+        return out
+
+
+def len_factor(starts, tracks):
+    """How long published lengths run on this play: median measured/published between consecutive known starts."""
+    ks = []
+    for (t1, i1, *_), (t2, i2, *_) in zip(starts, starts[1:]):
+        L = tracks[i1].get("len")
+        if L and i2 == i1 + 1 and LEN_K_RANGE[0] < (t2 - t1) / L < LEN_K_RANGE[1]:
+            ks.append((t2 - t1) / L)
+    return sorted(ks)[len(ks) // 2] if ks else 1.0
+
+
+def fill_from_lengths(starts, tracks, on_side, take_len, gaps, margin=30):
+    """Predicted starts for side tracks nobody named, from published lengths (snapped to a gap within 5 s); only
+    with margin s of music left after the predicted start (2026-12-06: a 12 s "Songbird" that was never played)."""
+    if not starts:
+        return []
+    k = len_factor(starts, tracks)
+    known = {i for _, i, _ in starts}
+    out = []
+
+    def add(t, i):
+        near = [g for g in gaps if abs(g - t) <= 5]
+        t = min(near, key=lambda g: abs(g - t)) if near else t
+        out.append((t, i, {"t": t, "source": "gap" if near else "length", "key": None}))
+        known.add(i)
+
+    for j, (t0, i, _) in enumerate(starts):
+        limit = starts[j + 1][0] if j + 1 < len(starts) else take_len
+        cur_i, cur_t = i, t0
+        for i2 in on_side[on_side.index(i) + 1:] if i in on_side else []:
+            L = tracks[cur_i].get("len")
+            if i2 in known or not L:
+                break
+            t2 = cur_t + L * k
+            if t2 >= limit - margin:
+                break
+            add(t2, i2)
+            cur_i, cur_t = i2, out[-1][0]
+    t0, i = starts[0][0], starts[0][1]
+    for i2 in reversed(on_side[:on_side.index(i)] if i in on_side else []):
+        L = tracks[i2].get("len")
+        if i2 in known or not L or t0 <= margin:
+            break
+        t0 -= L * k
+        add(t0, i2)
+        t0 = out[-1][0]
+        if t0 <= 0:
+            break
+    return out

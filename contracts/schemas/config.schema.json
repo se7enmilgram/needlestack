@@ -71,6 +71,10 @@
      "format": "uri",
      "default": "http://panel:8086",
      "description": "The panel host's component status (panel.listen)."
+    },
+    "prints": {
+     "type": "string",
+     "default": "http://prints:8087"
     }
    }
   },
@@ -109,18 +113,6 @@
    "additionalProperties": false,
    "default": {},
    "properties": {
-    "retain_days": {
-     "type": "integer",
-     "minimum": 1,
-     "default": 180,
-     "description": "Keep rejected plays this long."
-    },
-    "pending_days": {
-     "type": "integer",
-     "minimum": 1,
-     "default": 365,
-     "description": "Keep unlabelled plays this long."
-    },
     "recognizers": {
      "type": "array",
      "uniqueItems": true,
@@ -157,6 +149,48 @@
      "minimum": 100,
      "default": 100000,
      "description": "Events queued locally while web-api is unreachable."
+    }
+   }
+  },
+  "prints": {
+   "type": "object",
+   "additionalProperties": false,
+   "default": {},
+   "description": "The fingerprint store (decision 65): plays and their prints, labelling, retention, lookups.",
+   "properties": {
+    "data": {
+     "type": "string",
+     "default": "/data/prints",
+     "description": "Directory of prints.sqlite3 (a prototype fingerprints.db works as is)."
+    },
+    "listen": {
+     "type": "string",
+     "default": "0.0.0.0:8087"
+    },
+    "engine": {
+     "x-open-enum": true,
+     "enum": [
+      "olaf"
+     ],
+     "default": "olaf"
+    },
+    "keep_per_side": {
+     "type": "integer",
+     "minimum": 1,
+     "default": 3,
+     "description": "Labelled plays kept per side: the best by quality, then newest."
+    },
+    "retain_days": {
+     "type": "integer",
+     "minimum": 1,
+     "default": 180,
+     "description": "Keep rejected plays this long."
+    },
+    "pending_days": {
+     "type": "integer",
+     "minimum": 1,
+     "default": 365,
+     "description": "Keep unlabelled plays this long."
     }
    }
   },

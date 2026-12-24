@@ -1,0 +1,299 @@
+"""The fingerprint store (decision 65): lifecycle, lookups, labelling, superseding, detaching, prototype tables, and
+the HTTP operations against the contract. Synthetic prints only: seeded random peak triples per synthetic song."""
+import json
+import random
+import sqlite3
+import threading
+import urllib.error
+import urllib.request
+
+import pytest
+
+import needlestack.contracts as vc
+from needlestack.prints import server
+from needlestack.prints.index import STEP_S
+from needlestack.prints.service import PrintsService
+from needlestack.prints.store import PrintStore, Refused
+
+RID = "rg:c03aba2b-48ad-384b-b48a-de669eeffde7"
+LENS = [15.2, 127.8, 144.4, 185.3, 27.9, 305.4]
+TITLES = ["Intro", "Waiting for the Bus", "Blister in the Sun", "Gone Daddy Gone", "Gordon’s Message", "Gimme the Car"]
+REC = {"id": RID, "artist": "Violent Femmes", "title": "Add It Up (1981–1993)",
+       "tracks": [{"n": f"A{i + 1}", "title": t, "len": L} for i, (t, L) in enumerate(zip(TITLES, LENS))]
+       + [{"n": "B1", "title": "Country Death Song", "len": 270.0}]}
+ENG = {"name": "olaf", "version": "1.0"}
+PER_S = 6                                              # prints per second (the real engine: ~30)
+
+
+def song(seed, secs):
+    """Synthetic prints of one song, t in steps from the song's start."""
+    r = random.Random(seed)
+    out = []
+    for i in range(int(secs * PER_S)):
+        t = int(i / PER_S / STEP_S) + r.randrange(3)
+        f = [r.randrange(20, 240)]
+        while len(f) < 3:
+            g = r.randrange(20, 240)
+            if all(abs(g - x) >= 6 for x in f):
+                f.append(g)
+        out.append([t, f[0], t + r.randrange(2, 20), f[1], t + r.randrange(20, 50), f[2]])
+    return out
+
+
+def side_a(speed=0.0):
+    """Side A as one play: each song's prints at its offset (and at a turntable speed)."""
+    out, t0 = [], 0.0
+    for i, L in enumerate(LENS):
+        base = int(t0 / STEP_S)
+        for p in song(100 + i, L):
+            k = 1 + speed
+            out.append([int((base + p[0]) / k), round(p[1] * k), int((base + p[2]) / k), round(p[3] * k),
+                        int((base + p[4]) / k), round(p[5] * k)])
+        t0 += L
+    return out
+
+
+def marks(names=True):
+    out, t0 = [], 0.0
+    for t, L in zip(TITLES, LENS):
+        out.append({"start_t": round(t0, 2), "source": "gap", **({"title": t} if names else {})})
+        t0 += L
+    return out
+
+
+def clip(prints, t_from, secs):
+    lo, hi = int(t_from / STEP_S), int((t_from + secs) / STEP_S)
+    return [[p[0] - lo, p[1], p[2] - lo, p[3], p[4] - lo, p[5]] for p in prints if lo <= p[0] < hi]
+
+
+@pytest.fixture
+def store(tmp_path):
+    return PrintStore(tmp_path / "p.sqlite3", keep=3)
+
+
+_T = [1_700_000_000.0]
+
+
+def stored_play(st, key, prints=None, record=REC, mk=None, batch=4000, duration=None):
+    _T[0] += 3600
+    pid = st.open_play(key, _T[0], ENG)["play_id"]
+    prints = side_a() if prints is None else prints
+    for seq, i in enumerate(range(0, len(prints), batch)):
+        st.add_prints(pid, seq, prints[i:i + batch])
+    return pid, st.close_play(pid, duration or sum(LENS), marks() if mk is None else mk, record)
+
+
+def events(st):
+    return [ev for _, ev in st.outbox_peek(1000)]
+
+
+def test_open_is_idempotent_and_batches_are_numbered(store):
+    a = store.open_play("deck1-1", 1.0, ENG)
+    assert a == {"play_id": a["play_id"], "created": True, "fp_count": 0, "next_seq": 0}
+    pid = a["play_id"]
+    b = song(1, 10)
+    assert store.add_prints(pid, 0, b)["next_seq"] == 1
+    assert store.add_prints(pid, 0, b)["fp_count"] == len(b)             # a retry is acknowledged, not added twice
+    with pytest.raises(Refused) as e:
+        store.add_prints(pid, 2, b)
+    assert e.value.code == 409 and "batch 1" in str(e.value)
+    again = store.open_play("deck1-1", 1.0, ENG)
+    assert (again["play_id"], again["created"], again["next_seq"]) == (pid, False, 1)
+
+
+def test_one_engine_per_store(store):
+    store.open_play("a", 1.0, ENG)
+    for eng in ({"name": "olaf", "version": "2.0"}, {"name": "other", "version": "1.0"}):
+        with pytest.raises(Refused) as e:
+            store.open_play("b", 1.0, eng)
+        assert e.value.code == 409
+
+
+def test_a_labelled_play_names_the_next_one(store):
+    pid, out = stored_play(store, "first")
+    assert (out["status"], out["quality"], out["side"]) == ("labelled", "clean", "A")
+    assert [t["verdict"] for t in out["tracks"]] == ["ok"] * 6
+    assert {"type": "play.labelled", "source": "prints",
+            "data": {"play_id": pid, "record_id": RID, "side": "A", "how": "local"}, "v": 1} in events(store)
+    second = side_a()
+    m = store.query(clip(second, 200.0, 12), record_id=RID)
+    assert not m["thin"] and m["match"]["confident"] and m["match"]["play_id"] == pid
+    assert abs(m["match"]["t"] - 212.0) < 0.5
+    tr = m["match"]["track"]
+    assert (tr["record_id"], tr["side"], tr["pos"], tr["n"], tr["title"]) == (RID, "A", 3, "A3", "Blister in the Sun")
+    assert store.query(clip(second, 200.0, 12), exclude_play=pid)["match"] is None     # never matches itself
+    assert store.query(clip(second, 200.0, 1))["thin"]                                 # too little to look up
+
+
+def test_a_turntable_off_speed_still_matches(store):
+    pid, _ = stored_play(store, "first")
+    m = store.query(clip(side_a(speed=0.005), 300.0, 12))["match"]
+    assert m["confident"] and m["play_id"] == pid and m["speed"] == pytest.approx(0.005, abs=0.0026)
+
+
+def test_unknown_record_waits_then_a_person_names_the_side(store):
+    """Local only, first play: nothing named, so the gaps are the tracks of the side the person names."""
+    pid, out = stored_play(store, "first", record=None, mk=marks(names=False))
+    assert out == {"play_id": pid, "status": "pending"}
+    assert store.query(clip(side_a(), 200.0, 12))["match"] is None                     # pending never matches
+    with pytest.raises(Refused):
+        store.label_play(pid, REC)                                                     # nothing heard says which side
+    lab = store.label_play(pid, REC, side="A")
+    assert (lab["status"], lab["side"]) == ("labelled", "A")
+    assert store.query(clip(side_a(), 200.0, 12))["match"]["track"]["title"] == "Blister in the Sun"
+
+
+def test_the_best_plays_of_a_side_are_kept(tmp_path):
+    st = PrintStore(tmp_path / "p.sqlite3", keep=1)
+    first, _ = stored_play(st, "one")
+    second, out = stored_play(st, "two")
+    assert out["superseded"] == [first]
+    plays = {p["play_id"]: p["status"] for p in st.list_plays()["plays"]}
+    assert plays == {first: "rejected", second: "labelled"}
+    rej = [ev["data"] for ev in events(st) if ev["type"] == "play.rejected"]
+    assert rej[0]["play_id"] == first and "retained_until" in rej[0]
+    assert st.restore(first) == {"play_id": first}       # back and re-judged: as good but older, so superseded again
+    assert {p["play_id"]: p["status"] for p in st.list_plays()["plays"]} == {first: "rejected", second: "labelled"}
+    assert {"type": "play.restored", "source": "prints", "data": {"play_id": first}, "v": 1} in events(st)
+
+
+def test_a_cut_side_is_provisional_and_its_cut_track_is_held(store):
+    """The needle lifted 150 s into the last track: suspect (62 %), but the side has no trusted play yet, so it is
+    kept provisional, matching on its clean tracks only."""
+    end = sum(LENS) - 150
+    prints = [p for p in side_a() if p[0] * STEP_S < end]
+    pid, out = stored_play(store, "cut", prints=prints, duration=end)
+    assert (out["status"], out["quality"]) == ("provisional", "suspect")
+    assert out["tracks"][-1]["verdict"] == "cut"
+    assert store.one("SELECT count(*) FROM held_fingerprints WHERE take_id = ?", (pid,))[0] > 0
+    assert store.query(clip(side_a(), 300.0, 12))["match"]["play_id"] == pid         # clean track: matched
+    assert store.query(clip(side_a(), sum(LENS[:5]) + 60, 12))["match"] is None       # the cut one: held
+    clean, out2 = stored_play(store, "clean")
+    assert out2["status"] == "labelled" and pid in out2["superseded"]               # a trusted play retires it
+
+
+def test_detach_returns_plays_to_pending(store):
+    pid, _ = stored_play(store, "first")
+    out = store.detach(RID)
+    assert out == {"record_id": RID, "plays": 1, "reason": "left the catalog"}
+    assert store.list_plays()["plays"][0]["status"] == "pending"
+    assert store.query(clip(side_a(), 200.0, 12))["match"] is None
+    assert store.label_play(pid, REC)["status"] == "labelled"                         # re-filed from its marks
+
+
+def test_close_is_idempotent(store):
+    pid, out = stored_play(store, "first")
+    assert store.close_play(pid, sum(LENS), marks(), REC) == out
+
+
+def test_reads_a_prototype_library(tmp_path):
+    """A prototype fingerprints.db (before its later columns) opens as is; its take ids are the play ids."""
+    db = tmp_path / "fingerprints.db"
+    c = sqlite3.connect(db)
+    c.executescript("""
+CREATE TABLE sides (id INTEGER PRIMARY KEY, record_id TEXT NOT NULL, side TEXT NOT NULL, rpm INTEGER, created REAL NOT NULL, UNIQUE (record_id, side));
+CREATE TABLE takes (id INTEGER PRIMARY KEY, side_id INTEGER, started REAL NOT NULL, duration_s REAL, speed REAL,
+  fp_count INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'building', note TEXT);
+CREATE TABLE take_tracks (take_id INTEGER NOT NULL, start_t REAL NOT NULL, end_t REAL, pos INTEGER, artist TEXT,
+  title TEXT, shazam_key TEXT, source TEXT NOT NULL, PRIMARY KEY (take_id, start_t));
+INSERT INTO takes (id, started, status) VALUES (395, 1.0, 'pending');""")
+    c.commit()
+    c.close()
+    st = PrintStore(db)
+    assert st.list_plays()["plays"][0]["play_id"] == 395
+    cols = {r[1] for r in st.c.execute("PRAGMA table_info(takes)")}
+    assert {"quality", "qscore", "rejected_at", "marks"} <= cols
+    assert st.open_play("new", 2.0, ENG)["play_id"] == 396
+
+
+# ---------- the service and HTTP ----------
+
+def cfg(tmp_path, **prints):
+    c = vc.load_config({"prints": {"data": str(tmp_path / "prints"), **prints}})
+    return c
+
+
+@pytest.fixture
+def http(tmp_path):
+    fetches = []
+
+    def fetch():
+        fetches.append(1)
+        return {"albums": [REC]}
+    svc = PrintsService(cfg(tmp_path), catalog_fetch=fetch)
+    srv = server.serve(svc, "127.0.0.1:0", token="t")
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+
+    def call(method, path, body=None, token="t"):
+        req = urllib.request.Request(base + path, method=method, data=json.dumps(body).encode() if body is not None else None,
+                                     headers={"Content-Type": "application/json",
+                                              **({"Authorization": f"Bearer {token}"} if token else {})})
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                return r.status, json.load(r)
+        except urllib.error.HTTPError as e:
+            return e.code, json.load(e)
+    yield call, svc
+    srv.shutdown()
+
+
+BY_ID = {o["id"]: o for o in vc.operations()}
+
+
+def ok(op, code, body):
+    assert code == 200, body
+    assert not vc.errors(BY_ID[op]["response"], body), (op, body)
+    return body
+
+
+def test_operations_over_http_match_the_contract(http):
+    call, svc = http
+    assert call("POST", "/plays", {"key": "k", "started": "2026-12-23T19:00:00Z", "engine": ENG}, token=None)[0] == 401
+    o = ok("openPlay", *call("POST", "/plays", {"key": "k", "started": "2026-12-23T19:00:00Z", "engine": ENG}))
+    pid, prints = o["play_id"], side_a()
+    for seq, i in enumerate(range(0, len(prints), 5000)):
+        ok("addPrints", *call("POST", f"/plays/{pid}/prints", {"seq": seq, "prints": prints[i:i + 5000]}))
+    assert call("POST", f"/plays/{pid}/prints", {"seq": 0, "prints": [[1, 2, 3]]})[0] == 422
+    closed = ok("closePlay", *call("POST", f"/plays/{pid}/close",
+                                   {"duration_s": sum(LENS), "record_id": RID, "how": "local", "marks": marks()}))
+    assert closed["status"] == "labelled"
+    m = ok("queryPrints", *call("POST", "/query", {"prints": clip(prints, 400.0, 12), "record_id": RID}, token=None))
+    assert m["match"]["track"]["title"] == "Gone Daddy Gone"
+    plays = ok("listPlays", *call("GET", "/plays", token=None))
+    assert plays["plays"][0]["record_id"] == RID
+    lab = ok("labelPlay", *call("POST", f"/plays/{pid}/label", {"record_id": RID, "side": "A"}))
+    assert lab["how"] == "manual"
+    det = ok("detachRecord", *call("POST", "/plays/detach", {"record_id": RID}))
+    assert det["plays"] == 1
+    assert call("POST", "/plays/999/restore")[0] == 404
+    st = call("GET", "/component/status", token=None)
+    assert st[0] == 200 and st[1]["active"]["state"] == "green"
+    sent = []
+    svc.outbox_send = sent.append
+    assert svc.flush() == len(sent) >= 3
+    assert all(not vc.errors("api#/$defs/event_in", ev) for ev in sent)
+
+
+def test_a_record_must_be_missing_twice_to_be_detached(tmp_path):
+    albums = {"albums": [REC]}
+    svc = PrintsService(cfg(tmp_path), catalog_fetch=lambda: albums)
+    stored_play(svc.store, "first")
+    albums["albums"] = [{"id": "rg:other", "artist": "x", "title": "y", "tracks": []}]
+    assert svc.sweep() == []
+    assert svc.sweep() == [RID]
+    assert svc.store.list_plays()["plays"][0]["status"] == "pending"
+
+
+def test_labelling_by_name_adds_the_record_through_the_catalog(tmp_path):
+    albums = {"albums": []}
+    added = []
+
+    def add(body):
+        added.append(body)
+        albums["albums"] = [REC]
+        return 201, {"record_id": RID, "artist": REC["artist"], "title": REC["title"]}
+    svc = PrintsService(cfg(tmp_path), catalog_fetch=lambda: albums, add_record=add)
+    pid, out = stored_play(svc.store, "first", record=None)
+    code, lab = svc.labelPlay(pid, {"artist": "Violent Femmes", "title": "Add It Up (1981–1993)"})
+    assert code == 200 and lab["record_id"] == RID and added == [{"artist": "Violent Femmes", "title": "Add It Up (1981–1993)"}]

@@ -1,0 +1,175 @@
+"""The fingerprint store's operations (docs/prints.md): each returns (HTTP status, body)."""
+from __future__ import annotations
+
+import json
+import time
+import urllib.request
+from datetime import datetime
+from pathlib import Path
+
+import needlestack.contracts as vc
+from needlestack.identifier.titles import artist_key, key
+
+from .store import PrintStore, Refused
+
+CATALOG_TTL_S = 60
+MISSING_FETCHES = 2          # a record gone from this many catalog fetches in a row is detached (not one: a hiccup)
+
+
+def err(code, msg):
+    return code, {"error": msg}
+
+
+def http_catalog(base, timeout=10):
+    def fetch():
+        with urllib.request.urlopen(base.rstrip("/") + "/catalog.json", timeout=timeout) as r:
+            return json.load(r)
+    return fetch
+
+
+class PrintsService:
+    def __init__(self, cfg, store=None, catalog_fetch=None, add_record=None, outbox_send=None, clock=time.time):
+        p = cfg["prints"]
+        self.cfg, self.clock = cfg, clock
+        if store is None:
+            Path(p["data"]).mkdir(parents=True, exist_ok=True)
+            store = PrintStore(Path(p["data"]) / "prints.sqlite3", engine=p["engine"], keep=p["keep_per_side"],
+                               retain_days=p["retain_days"], pending_days=p["pending_days"], clock=clock)
+        self.store = store
+        self.catalog_fetch = catalog_fetch or http_catalog(cfg["urls"]["catalog"])
+        self.add_record = add_record          # body -> (status, record_ref): the catalog's addRecord
+        self.outbox_send = outbox_send
+        self._cat = {"at": None, "albums": None, "error": None}
+        self._missing = {}
+
+    # ---------- the catalog ----------
+    def albums(self, fresh=False):
+        c = self._cat
+        if fresh or c["at"] is None or self.clock() - c["at"] >= CATALOG_TTL_S:
+            try:
+                c["albums"], c["error"] = self.catalog_fetch()["albums"], None
+            except Exception as e:                       # keep the last good copy
+                c["error"] = f"{type(e).__name__}: {e}"[:200]
+            c["at"] = self.clock()
+        return c["albums"] or []
+
+    def record(self, record_id):
+        rid = str(record_id)
+        for fresh in (False, True):
+            r = next((a for a in self.albums(fresh) if str(a.get("id")) == rid), None)
+            if r is not None:
+                return r
+        return None
+
+    def _by_name(self, artist, title):
+        a, t = artist_key(artist), key(title)
+        return next((r for r in self.albums() if key(r.get("title")) == t and a and a in key(r.get("artist"))), None)
+
+    def _resolve(self, choice):
+        """record_choice -> a catalog album (added to the catalog first when new), or Refused."""
+        if "record_id" in choice:
+            rec = self.record(choice["record_id"])
+            if rec is None:
+                raise Refused(404, f"{choice['record_id']} isn't in the catalog")
+            return rec
+        if "artist" in choice:
+            rec = self._by_name(choice["artist"], choice["title"])
+            body = {"artist": choice["artist"], "title": choice["title"]}
+        else:
+            ref = choice["ref"]
+            rec = self.record(ref) if not ref.startswith("http") else None
+            body = {"url": ref} if ref.startswith("https://") else None
+        if rec is not None:
+            return rec
+        if body is None or self.add_record is None:
+            raise Refused(409, "that record isn't in the catalog: answer through the catalog to add it")
+        code, ref = self.add_record(body)
+        if code >= 300:
+            raise Refused(409, f"the catalog couldn't add it ({code}: {ref.get('error', '')})")
+        rec = self.record(ref["record_id"])
+        if rec is None:
+            raise Refused(409, "the catalog added it, but it isn't in the catalog yet: try again")
+        return rec
+
+    # ---------- operations ----------
+    def _do(self, fn, *a, **kw):
+        try:
+            out = fn(*a, **kw)
+        except Refused as e:
+            return err(e.code, str(e))
+        return 200, out
+
+    def openPlay(self, body):
+        started = datetime.fromisoformat(body["started"].replace("Z", "+00:00")).timestamp()
+        return self._do(self.store.open_play, body["key"], started, body["engine"])
+
+    def addPrints(self, id, body):
+        return self._do(self.store.add_prints, int(id), body["seq"], body["prints"])
+
+    def closePlay(self, id, body):
+        rec = self.record(body["record_id"]) if body.get("record_id") else None
+        return self._do(self.store.close_play, int(id), body["duration_s"], body["marks"], rec, body.get("side"),
+                        body.get("how"), body.get("reason"))
+
+    def queryPrints(self, body):
+        return self._do(self.store.query, body["prints"], body.get("record_id"), body.get("exclude_play"))
+
+    def listPlays(self, status=None):
+        return 200, self.store.list_plays(status)
+
+    def labelPlay(self, id, body):
+        try:
+            rec = self._resolve(body)
+            out = self.store.label_play(int(id), rec, body.get("side"))
+        except Refused as e:
+            return err(e.code, str(e))
+        return 200, {"play_id": out["play_id"], "record_id": str(rec["id"]),
+                     "side": out.get("side") or body.get("side") or "?1", "how": "manual"}
+
+    def restorePlay(self, id):
+        return self._do(self.store.restore, int(id))
+
+    def detachRecord(self, body):
+        return self._do(self.store.detach, body["record_id"], body.get("reason") or "left the catalog")
+
+    # ---------- background ----------
+    def sweep(self):
+        """Records with plays that left the catalog (MISSING_FETCHES fetches in a row): detach their plays."""
+        albums = self.albums(fresh=True)
+        if self._cat["error"] or not albums:
+            return []
+        have = {str(a.get("id")) for a in albums}
+        stored = {r[0] for r in self.store.c.execute(
+            "SELECT DISTINCT s.record_id FROM sides s JOIN takes k ON k.side_id = s.id "
+            "AND k.status IN ('labelled', 'pending')")}
+        gone = []
+        for rid in stored - have:
+            self._missing[rid] = self._missing.get(rid, 0) + 1
+            if self._missing[rid] >= MISSING_FETCHES:
+                self.store.detach(rid, "left the catalog")
+                gone.append(rid)
+                self._missing.pop(rid)
+        for rid in list(self._missing):
+            if rid in have:
+                self._missing.pop(rid)
+        return gone
+
+    def flush(self):
+        """Deliver queued events in order; stop at the first failure."""
+        if self.outbox_send is None:
+            return 0
+        n = 0
+        for oid, ev in self.store.outbox_peek():
+            try:
+                vc.validate("api#/$defs/event_in", ev)
+            except vc.ContractError as e:                  # never block the queue on one bad event
+                print(f"prints: dropping an event that breaks the contract: {e}", flush=True)
+                self.store.outbox_done(oid)
+                continue
+            try:
+                self.outbox_send(ev)
+            except Exception:
+                return n
+            self.store.outbox_done(oid)
+            n += 1
+        return n

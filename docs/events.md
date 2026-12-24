@@ -28,15 +28,15 @@ Contract: [`contracts/schemas/event.schema.json`](../contracts/schemas/event.sch
 | `track.started` | identifier | A new track within the play (after a gap). Title unknown yet. |
 | `track.identified` | identifier | The current track has a name. `method` local / announced / manual / recognizer, with `evidence`. |
 | `play.ended` | identifier | The side ended. `quality` clean/partial/suspect; `status` how it was stored. |
-| `play.labelled` | identifier | A stored play now belongs to a record side (immediately, or later by attribution). |
-| `play.rejected` | identifier | A play was set aside (kept until `retained_until`, can be restored). |
-| `play.restored` | identifier, cli | A rejected play is back. |
+| `play.labelled` | prints | A stored play now belongs to a record side (immediately, or later by attribution). |
+| `play.rejected` | prints | A play was set aside (kept until `retained_until`, can be restored). |
+| `play.restored` | prints, cli | A rejected play is back. |
 | `question.asked` | catalog | Needs a human: what was this / is this the right record / which release. |
 | `question.answered` | catalog, cli | Answer received (record, guest, skip, undo). |
 | `record.added` | catalog | Record entered the catalog by hand / import / an answer. |
 | `record.committed` | catalog | Record auto-committed by rule; `evidence` explains why. Comes with an Undo path. |
 | `record.undone` | catalog, cli | An auto-commit was reversed. |
-| `record.detached` | identifier | Plays of a record that left the catalog returned to unattributed. |
+| `record.detached` | prints | Plays of a record that left the catalog returned to unattributed. |
 | `record.removed` | catalog | Record removed from the catalog by hand; the identifier detaches its plays (kept, re-attributable). |
 | `catalog.updated` | catalog | `catalog.json` changed (new `etag`). |
 | `listeners.changed` | web-api | Listener count, and coarse places if presence is on. |

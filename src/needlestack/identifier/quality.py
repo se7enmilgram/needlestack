@@ -103,4 +103,5 @@ def judge(side, side_tracks, tracks, duration_s):
         verdict = "partial" if any(it[4] in UNCOUNTED for it in items) else "clean"
     qscore = round(min(1.0, coverage) if coverage is not None else (clean / total if total else 0.0), 3)
     return {"verdict": verdict, "coverage": None if coverage is None else round(coverage, 3), "qscore": qscore,
-            "tracks": [{"pos": it[0]["pos"], "verdict": it[4]} for it in items], "reasons": reasons}
+            "tracks": [{"pos": it[0]["pos"], "start_t": it[0]["start_t"], "verdict": it[4]} for it in items],
+            "reasons": reasons}

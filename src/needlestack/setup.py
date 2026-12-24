@@ -119,7 +119,7 @@ def config_from_state(st, data_dir):
     cfg = {
         "site": {"title": st.get("site_title", "Now spinning"), "timezone": st.get("timezone", "UTC")},
         "urls": {"web_api": "http://127.0.0.1:8080", "catalog": "http://127.0.0.1:8081",
-                 "identifier": "http://127.0.0.1:8082", "stream": "http://127.0.0.1:8000/live.mp3"},
+                 "identifier": "http://127.0.0.1:8082", "prints": "http://127.0.0.1:8087", "stream": "http://127.0.0.1:8000/live.mp3"},
         "capture": {"device": st.get("audio_device", "default"), "sample_rate": int(st.get("sample_rate", 44100))},
         "catalog": {"db": str(d / "catalog.sqlite3"), "covers": str(d / "covers"),
                     "lookups": st.get("lookups", ["musicbrainz"]), "artwork": st.get("artwork", ["musicbrainz"]),

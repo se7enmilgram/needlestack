@@ -175,7 +175,7 @@ def http_sender(web_api, token):
 
 
 def http_labeller(identifier, token):
-    """Label calls: POST /plays/{id}/label on the identifier. 5xx / unreachable = try again later."""
+    """Label calls: POST /plays/{id}/label on the fingerprint store (prints, decision 65). 5xx / unreachable = try again later."""
     def send(play_id, body):
         req = urllib.request.Request(f"{identifier.rstrip('/')}/plays/{play_id}/label", data=json.dumps(body).encode(),
                                      method="POST", headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"})
@@ -199,7 +199,7 @@ def main():
     cfg = vc.load_config(a.config)
     token = os.environ.get("NEEDLESTACK_ADMIN_TOKEN") or None
     svc = CatalogService(cfg, outbox_send=http_sender(cfg["urls"]["web_api"], token) if token else None,
-                         label_send=http_labeller(cfg["urls"]["identifier"], token) if token else None)
+                         label_send=http_labeller(cfg["urls"]["prints"], token) if token else None)
     gone = svc.sweep_candidates()
     if gone:
         print(f"catalog: {len(gone)} candidate(s) are plays of records you own; removed: {', '.join(gone)}", flush=True)

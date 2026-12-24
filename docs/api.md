@@ -67,9 +67,22 @@ What these operations decide (segmentation, naming, which record and side, play 
 |---|---|---|---|
 | `getState` | `GET /state` | lan | Levels, current play, outbox depth (diagnostics) |
 | `announce` | `POST /announce` | admin | 'I'm putting this on' - labels the current or next play |
+
+## prints
+
+The fingerprint store (decision 65): plays and their prints, labelling, retention, lookups. Specified in
+[prints.md](prints.md).
+
+| operationId | call | access | purpose |
+|---|---|---|---|
+| `openPlay` | `POST /plays` | admin | Start storing a play (idempotent by key) |
+| `addPrints` | `POST /plays/{id}/prints` | admin | Add a batch of a building play's prints (idempotent by seq) |
+| `closePlay` | `POST /plays/{id}/close` | admin | Close a play: its marks, and its record if known; judged and filed |
+| `queryPrints` | `POST /query` | lan | Which labelled play (and where) a clip's prints come from |
 | `listPlays` | `GET /plays` | lan | Stored plays, filterable by status |
 | `labelPlay` | `POST /plays/{id}/label` | admin | Say what a play was (record id, or artist+title) |
 | `restorePlay` | `POST /plays/{id}/restore` | admin | Un-reject a retained play |
+| `detachRecord` | `POST /plays/detach` | admin | A record left the catalog: its plays go back to unattributed |
 
 ## catalog
 
@@ -104,7 +117,7 @@ What these operations decide (segmentation, naming, which record and side, play 
 
 `needlestack answer q-1 https://musicbrainz.org/release-group/…` → **catalog** resolves the answer to a record (adds it
 from the link, or from artist + title, if it's new: `record.added`), emits `question.answered`, then calls the
-**identifier**'s `labelPlay` → the identifier emits `play.labelled`. A *guest* answer labels nothing and marks the play
+fingerprint store's (**prints**) `labelPlay` → the store emits `play.labelled`. A *guest* answer labels nothing and marks the play
 as a guest's record. Home Assistant (or any overlay) answers through the same operation.
 
 ## Feed semantics
@@ -199,7 +212,7 @@ background, grouped into records (a single's two labels paired), checked by you,
   later `play.labelled` for that play answers it.
 - **Answering by name:** the catalog uses a record you own by that name, else adds one by name. When offline or
   unknown it adds a `local:` record whose tracks come from the play's gaps.
-- **Labelling:** the label call to the identifier (`labelPlay`) is queued and retried while the identifier is down.
+- **Labelling:** the label call to the fingerprint store (`labelPlay`) is queued and retried while it is down.
   A refusal is logged and dropped.
 - **Automatic commits** (opt-in via `[catalog] commit_rule`, which needs a recognizer):
   - When a recognizer names songs that no record you own fits, the catalog looks the album up.

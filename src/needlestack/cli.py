@@ -27,7 +27,7 @@ import urllib.request
 
 import needlestack.contracts as vc
 
-LATER = {"announce": "identifier", "label": "identifier", "plays": "identifier", "restore": "identifier",
+LATER = {"announce": "identifier", "label": "prints", "plays": "prints", "restore": "prints",
          "party": "web-api requests", "drop": "web-api requests", "request": "web-api requests (add one as the host)", "calibrate": "capture", "fill": "web-api requests (turntable | archive)", "relay": "streaming (on | off | status)"}
 
 
