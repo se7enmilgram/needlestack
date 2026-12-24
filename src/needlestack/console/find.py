@@ -16,18 +16,24 @@ def _q(**kw):
     return urllib.parse.urlencode({k: v for k, v in kw.items() if v})
 
 
-def find_page(res, csrf, item):
-    """Search results for a review item: picking one answers it (a record you don't have yet is added first)."""
-    out = [CSS, '<div class="row"><a href="/review">← Review</a></div><h3>Find the record</h3>'
-           '<p class="muted">Picking one answers the review item; a record you don\'t have yet is added to the catalog.</p>',
-           f'<form method="get" action="/find" class="card row"><input type="hidden" name="item" value="{e(item)}">'
+def find_page(res, csrf, item=None):
+    """Search results. item = a review item (picking one answers it, adding the record first); none = Add a record
+    (picking one adds it to the catalog: addRecord)."""
+    head = ('<div class="row"><a href="/review">← Review</a></div><h3>Find the record</h3>'
+            '<p class="muted">Picking one answers the review item; a record you don\'t have yet is added to the catalog.</p>' if item else
+            '<div class="row"><a href="/library">← Library</a></div><h3>Add a record</h3>'
+            '<p class="muted">Search by artist and album (a soundtrack or compilation: artist <b>Various Artists</b>), or paste a link.</p>')
+    out = [CSS, head,
+           f'<form method="get" action="/find" class="card row">' + (f'<input type="hidden" name="item" value="{e(item)}">' if item else "") +
            f'<input name="artist" value="{e(res.get("artist") if res else "")}" placeholder="Artist" required>'
            f'<input name="title" value="{e(res.get("title") if res else "")}" placeholder="Album (blank: named after the artist)">'
            '<button class="go">Search</button></form>',
-           f'<form method="post" action="{e(_act("review", item, "answer"))}" class="card row">'
-           f'<input type="hidden" name="csrf" value="{e(csrf)}"><input type="hidden" name="answer" value="record">'
-           '<input name="ref" placeholder="or paste a MusicBrainz / Discogs link" size="44" required>'
-           '<input name="side" placeholder="Side" size="3"><button>Use this link</button></form>']
+           (f'<form method="post" action="{e(_act("review", item, "answer"))}" class="card row">'
+            f'<input type="hidden" name="csrf" value="{e(csrf)}"><input type="hidden" name="answer" value="record">'
+            '<input name="ref" placeholder="or paste a MusicBrainz / Discogs link" size="44" required>'
+            '<input name="side" placeholder="Side" size="3"><button>Use this link</button></form>' if item else
+            f'<form method="post" action="/records" class="card row"><input type="hidden" name="csrf" value="{e(csrf)}">'
+            '<input name="url" placeholder="or paste a MusicBrainz / Discogs link" size="44" required><button>Add it</button></form>')]
     if res is None:
         return "".join(out)
     for n in res.get("notes") or []:
@@ -40,8 +46,13 @@ def find_page(res, csrf, item):
         meta = " · ".join(x for x in (o.get("year"), o.get("type")) if x)
         link = f' <a href="{e(o["url"])}" target="_blank" rel="noopener noreferrer">open ↗</a>' if o.get("url") else ""
         mine = o.get("record_id")
-        fields = {"answer": "record", **({"record_id": mine} if mine else {"ref": o["ref"]})}
-        btn = _btn(_act("review", item, "answer"), "That's the one" if mine else "That's the one (adds it)", csrf, "go", **fields)
+        if item:
+            fields = {"answer": "record", **({"record_id": mine} if mine else {"ref": o["ref"]})}
+            btn = _btn(_act("review", item, "answer"), "That's the one" if mine else "That's the one (adds it)", csrf, "go", **fields)
+        elif mine:
+            btn = f'<a href="/library/record?id={urllib.parse.quote(mine, safe="")}">yours: open it</a>'
+        else:
+            btn = _btn("/records", "Add it", csrf, "go", url=o["url"]) if o.get("url") else ""
         rows.append(f'<div class="opt">{_img(o.get("thumb"))}<div class="grow"><b>{e(o["artist"])} – {e(o["title"])}</b> '
                     f'<span class="src {e(o["source"])}">{e("yours" if o["source"] == "catalog" else o["source"])}</span>'
                     f'<div class="muted">{e(meta)}{link}</div></div>{btn}</div>')

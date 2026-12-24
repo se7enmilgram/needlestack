@@ -26,7 +26,7 @@ from .plays import plays_from_events
 from .resolve import Resolver, to_record
 from .sources import SourceError, parse_ref, ref_of, source_of
 from .store import CatalogStore, Exists, NotFound, album_doc
-from .text import main_artist, same, title_tier
+from .text import main_artist, norm, same, title_tier
 
 COVER = re.compile(r"^[0-9a-f]{12}\.(jpg|png|webp)$")
 CTYPE = {"jpg": "image/jpeg", "png": "image/png", "webp": "image/webp"}
@@ -48,6 +48,26 @@ def _epoch(ts):
 
 def _iso_of(t):
     return datetime.fromtimestamp(t, timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+VARIOUS = "Various Artists"
+
+
+def _album_named(heard, various):
+    """The album the recognizer named most (full name, parentheses and all). For a compilation, the album named for
+    the most different artists wins: one artist's own album is where only that song is from."""
+    by = {}
+    for title, artist, album, _ in heard:
+        if not album:
+            continue
+        s = by.setdefault(norm(album), [0, set(), album])
+        s[0] += 1
+        s[1].add(norm(main_artist(artist or "")))
+        if len(album) > len(s[2]):
+            s[2] = album
+    if not by:
+        return None
+    return max(by.values(), key=lambda s: ((len(s[1]) if various else 0), s[0], s[2]))[2]
 
 
 def ref_url(ref):
@@ -168,15 +188,19 @@ class CatalogService:
             return                                                    # every song already named a record you own
         titles = [h[0] for h in heard]
         artists = [main_artist(h[1]) for h in heard if h[1]]
-        artist = max(set(artists), key=artists.count) if artists else ""
+        top = max(sorted(set(artists)), key=artists.count) if artists else ""
+        various = len({norm(a) for a in artists}) >= 2 and artists.count(top) * 2 <= len(artists)
+        artist = VARIOUS if various else top                         # no artist has most of the songs: a compilation
         if not artist or rules.owned_fit(self.store.list(), artist, titles):
             return                                                    # one of yours: the identifier attributes it
         albums = [re.sub(r"\s*[\(\[][^\)\]]*[\)\]]", "", h[2] or "").strip() for h in heard]
-        named = [a for a in albums if a]
         res = None
-        if named:
-            album = max(set(named), key=named.count)
-            res = self.resolver.resolve({"artist": artist, "title": album}, heard=titles)
+        album = _album_named(heard, various)
+        if album:
+            for title in dict.fromkeys([album, re.sub(r"\s*[\(\[][^\)\]]*[\)\]]", "", album).strip()]):
+                res = self.resolver.resolve({"artist": artist, "title": title}, heard=titles)
+                if res["status"] in ("found", "review"):              # the full name first: "(Original Motion
+                    break                                             # Picture Soundtrack)" is part of the title
         if res is None or res["status"] not in ("found", "review"):
             if len(titles) == 1:                                      # one song: whose record? (decision 50)
                 alt, _ = self.resolver.release_with(artist, titles)
@@ -192,6 +216,8 @@ class CatalogService:
             return                                                    # owned already, or undone before: leave it
         c = self.cfg["catalog"]
         rule, evidence = rules.decide(c["commit_rule"], d, titles, albums, c["handful"])
+        if not rule and not any(i is not None for i in rules.positions(d["tracks"], titles)):
+            return                                                    # none of the songs heard is on it: not a guess
         if rule and res["status"] == "found":
             if existing:
                 self.store.update(d["id"], tracks=d["tracks"])
@@ -507,7 +533,8 @@ class CatalogService:
         out, notes = [], []
         for n in self.resolver.lookups:
             try:
-                hits = self.resolver.sources[n].search(artist, title)
+                src = self.resolver.sources[n]
+                hits = src.search(artist, title, loose=True) if n == "musicbrainz" else src.search(artist, title)
             except SourceError as ex:
                 notes.append(str(ex))
                 continue

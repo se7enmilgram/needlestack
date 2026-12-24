@@ -83,7 +83,8 @@ def library(albums):
     loose = sum(1 for a in albums if not a.get("shelf"))
     short = sum(1 for a in albums if no_lengths(a))
     kinds = sorted({a["kind"] for a in albums}, key=lambda k: (k not in KINDS, KINDS.index(k) if k in KINDS else 0, k))
-    chips = (f'<div class="chips muted"><a href="/library?shelf=-">{loose} not shelved</a><a href="/library?nocover=1">{bare} without a cover</a>'
+    chips = ('<div class="row"><a href="/find">Add a record… (search MusicBrainz / Discogs, or a link)</a></div>'
+             f'<div class="chips muted"><a href="/library?shelf=-">{loose} not shelved</a><a href="/library?nocover=1">{bare} without a cover</a>'
              f'<a href="/library?nolen=1">{short} missing track lengths</a><a href="/library">all {len(albums)}</a></div>')
     bar = ('<div class="lbar"><input id="lq" type="search" placeholder="Search artist or title" size="28" autocomplete="off">'
            '<select id="lshelf"><option value="">All shelves</option><option value="-">Not shelved</option>'

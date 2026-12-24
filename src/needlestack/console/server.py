@@ -103,6 +103,7 @@ def _record(f):
 
 # route pattern -> (operationId, path params from the match, body from the form, page to return to)
 ACTIONS = {
+    r"/records": ("addRecord", lambda m, f: {}, lambda f: {"url": f.get("url", "").strip()}, "/find"),
     r"/party": ("setParty", lambda m, f: {}, lambda f: {"prep": f["prep"] == "on"} if "prep" in f else {"mode": f.get("mode", "")}, "/requests"),
     r"/requests/(?P<id>[^/]+)/fill": ("fillRequest", lambda m, f: {"id": m["id"]}, lambda f: {"how": f.get("how", "")}, "/requests"),
     r"/party/requests": ("hostRequest", lambda m, f: {}, lambda f: {"record_id": f.get("record_id", "").strip()}, "/requests"),
@@ -151,7 +152,7 @@ DOWNLOADS = {r"/sessions/(?P<id>[0-9]{8}-[0-9]{6})/audio": "getSessionAudio", r"
 PICKERS = {r"/records/(?P<id>[^/]+)/covers": "listCoverOptions"}
 DONE = {"setParty": "Requests are now {mode}.", "fillRequest": "On deck: the identifier will expect it.", "fillRequest:archive": "Playing it from the archive.", "dropRequest": "Request declined.", "hostRequest": "Added to the queue.",
         "answerQuestion": "Answered.", "confirmCandidate": "Added to the catalog.", "rejectCandidate": "Marked not yours.",
-        "answerReview": "Answered.", "setCover": "Cover changed.", "updateRecord": "Saved.", "deleteRecord": "Removed.", "setLengths": "Lengths set.",
+        "answerReview": "Answered.", "setCover": "Cover changed.", "updateRecord": "Saved.", "deleteRecord": "Removed.", "setLengths": "Lengths set.", "addRecord": "Added.",
         "updateIntake": "Saved.", "fileIntake": "Filed.", "mergeIntake": "Joined: one record now.", "dismissIntake": "Set aside.",
         "rotateIntakeItem": "Turned.", "readIntakeItem": "Reading it again…", "splitIntakeItem": "Split into a record of its own.",
         "retryIntakePhoto": "Reading the photo again…",
@@ -484,13 +485,11 @@ def make_handler(con):
                         out = {**out, "release": rec.get("release") if rc == 200 else None}
                         return self._send(200, self._page(find.lengths_page(out, s["csrf"]), msg=msg, err=err))
                 else:
-                    if not arg("item"):
-                        return self._go("/review")
                     if not arg("artist"):
-                        return self._send(200, self._page(find.find_page(None, s["csrf"], arg("item")), msg=msg, err=err))
+                        return self._send(200, self._page(find.find_page(None, s["csrf"], arg("item") or None), msg=msg, err=err))
                     code, out = con.api("searchSources", query={"artist": arg("artist"), "title": arg("title")})
                     if code == 200:
-                        return self._send(200, self._page(find.find_page(out, s["csrf"], arg("item")), msg=msg, err=err))
+                        return self._send(200, self._page(find.find_page(out, s["csrf"], arg("item") or None), msg=msg, err=err))
             except Exception as ex:
                 return self._send(200, self._page(f'<p class="msg err">{pages.e(ex)}</p>'))
             return self._send(200, self._page(f'<p class="msg err">{code}: {pages.e((out or {}).get("error"))}</p>'))
@@ -626,7 +625,7 @@ def make_handler(con):
                     note = "No archived recording of that one yet: put the record on, or decline."
                 else:
                     note = f"{code}: {(out or {}).get('error', 'failed')}"
-                if 200 <= code < 300 and op_id in ("setCover", "updateRecord", "deleteRecord", "setLengths", "answerReview"):
+                if 200 <= code < 300 and op_id in ("setCover", "updateRecord", "deleteRecord", "setLengths", "answerReview", "addRecord"):
                     con._catalog, con._tracks = (None, None), {}   # shelves, covers and track lists change now
                 if 200 <= code < 300 and op_id == "setCover":
                     note = f"Cover set: {out['artist']} – {out['title']}."
@@ -638,6 +637,11 @@ def make_handler(con):
                 elif 200 <= code < 300 and op_id == "updateRecord":
                     note = (f"Moved: {out['title']}." if set(payload) == {"shelf_pos"}
                             else f"Saved: {out['artist']} – {out['title']}.")
+                elif 200 <= code < 300 and op_id == "addRecord":
+                    note = f"Added: {out.get('artist')} – {out.get('title')}."
+                    back = "/library/record?id=" + urllib.parse.quote(out.get("record_id") or out.get("id") or "", safe="")
+                elif code == 409 and op_id == "addRecord":
+                    note = f"{(out or {}).get('error', 'already in the catalog')}"
                 elif 200 <= code < 300 and op_id == "setLengths":
                     n = len(out.get("changed") or [])
                     note = f"{n} track length{'' if n == 1 else 's'} set." if n else "Nothing changed: those tracks already had lengths."

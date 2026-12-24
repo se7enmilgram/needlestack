@@ -28,6 +28,9 @@ def _fake(self, base, method, path, body=None, token=None, timeout=20):
         if method == "GET":
             return 200, LENGTHS
         return 200, fixture("api", "setLengths", "response.json")
+    if path == "/records" and method == "POST":
+        self.calls.append((method, path, body, token))
+        return 201, {"record_id": RID, "artist": "Mountain", "title": "Climbing!"}
     if path.startswith("/records/") and method == "GET":
         return 200, {**fixture("api", "updateRecord", "response.json"), "id": RID}
     return _orig(self, base, method, path, body, token, timeout)
@@ -75,3 +78,16 @@ def test_lengths_page_shows_each_option_and_fills_or_replaces(console):  # noqa:
     assert (f"/records/{urllib.parse.quote(RID, safe='')}/lengths", {"option": "plays", "mode": "fill"}) in posts
     _, _, ed = console.req("GET", "/library/record?id=" + urllib.parse.quote(RID, safe=""))
     assert "Track lengths…" in ed
+
+
+def test_add_a_record_from_the_library(console):  # noqa: F811
+    console.login()
+    _, _, lib = console.req("GET", "/library")
+    assert 'href="/find"' in lib and "Add a record" in lib
+    st, _, body = console.req("GET", "/find?artist=Mountain&title=Climbing%21")
+    assert st == 200 and "<h3>Add a record</h3>" in body and 'action="/records"' in body
+    assert 'name="url" value="https://www.discogs.com/master/12345"' in body and "yours: open it" in body
+    st, h, _ = console.req("POST", "/records", {"csrf": console.csrf(), "url": "https://www.discogs.com/master/12345"})
+    assert st == 303 and h["Location"].startswith("/library/record?id=")
+    posts = [(p, b) for m, p, b, _ in console.fake.calls if m == "POST"]
+    assert ("/records", {"url": "https://www.discogs.com/master/12345"}) in posts

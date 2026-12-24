@@ -40,10 +40,12 @@ class MusicBrainz:
                               headers={"Accept": "application/json"})
 
     # ---------- search ----------
-    def search(self, artist, title):
+    def search(self, artist, title, loose=False):
         """Release groups for artist + title, best first (same title, same artist, albums over singles, originals
-        over reissues). Empty when nothing plausibly matches."""
+        over reissues). Empty when nothing plausibly matches. loose (you choose from the list): also titles that
+        contain every word asked for ("The Crow" finds "The Crow: Original Motion Picture Soundtrack")."""
         a = main_artist(artist)
+        want = set(norm(title).split())
 
         def score(g):
             yr = int(year_of(g.get("first-release-date")) or 9999)
@@ -53,7 +55,9 @@ class MusicBrainz:
         for query in (f"releasegroup:{lucene(title)} AND artist:{lucene(a)}",
                       f"releasegroup:({norm(title)}) AND artist:{lucene(a)}"):
             res = self._ws("release-group", query=query, limit=25) or {}
-            ok = sorted((g for g in res.get("release-groups", []) if score(g)[0] and score(g)[1]), key=score, reverse=True)
+            fits = (lambda g: score(g)[1] and (score(g)[0] or want <= set(norm(g.get("title"), keep_paren=True).split()))) if loose \
+                else (lambda g: score(g)[0] and score(g)[1])
+            ok = sorted((g for g in res.get("release-groups", []) if fits(g)), key=score, reverse=True)
             if ok:
                 return [self._hit(g) for g in ok]
         return []

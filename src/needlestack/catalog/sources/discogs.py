@@ -70,6 +70,8 @@ class Discogs:
     def search(self, artist, title):
         if not self.token:
             return []                                     # by name: quietly skip, the next source in lookups answers
+        if artist.strip().lower() in ("various artists", "various"):
+            artist = "Various"                                # Discogs credits compilations to "Various"
         res = self._get("database/search", type="master", artist=artist, release_title=title, per_page=10) or {}
         return [{"source": self.name, "ref": f"discogs-master:{r['id']}", "artist": r.get("title", "").split(" - ")[0],
                  "title": r.get("title", "").split(" - ", 1)[-1], "year": str(r["year"]) if r.get("year") else None,
