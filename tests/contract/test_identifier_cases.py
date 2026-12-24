@@ -8,6 +8,7 @@ whose function is missing is skipped for that implementation):
     record_resolution(given) -> {"record_id": str|None, "side": str|None}
     segmentation(given) -> {"plays": [...]}
     take_quality(given) -> {"tracks": [...], "coverage": float|None, "verdict": str}
+    side_sequence(given) -> {"steps": [{"record_id": str|None, "side": str|None, "settled": bool}, ...]}
 """
 import importlib
 import re

@@ -1,0 +1,77 @@
+{
+ "v": 1,
+ "case": "sequence-song-without-title",
+ "kind": "side_sequence",
+ "section": "resolution",
+ "summary": "x",
+ "origin": "synthetic",
+ "given": {
+  "catalog": [
+   {
+    "id": "rg:bf263855-1a85-3038-91c2-881becf5fb24",
+    "artist": "Das EFX",
+    "title": "Dead Serious",
+    "tracks": [
+     {
+      "n": "1",
+      "title": "Mic Checka"
+     },
+     {
+      "n": "2",
+      "title": "Jussummen"
+     },
+     {
+      "n": "3",
+      "title": "They Want EFX"
+     },
+     {
+      "n": "4",
+      "title": "Looseys"
+     },
+     {
+      "n": "5",
+      "title": "Dum Dums"
+     },
+     {
+      "n": "6",
+      "title": "East Coast"
+     },
+     {
+      "n": "7",
+      "title": "If Only"
+     },
+     {
+      "n": "8",
+      "title": "Brooklyn to T\u2010Neck"
+     },
+     {
+      "n": "9",
+      "title": "Klap Ya Handz"
+     },
+     {
+      "n": "10",
+      "title": "Straight Out the Sewer"
+     }
+    ]
+   }
+  ],
+  "config": {},
+  "announced": null,
+  "previous_side": null,
+  "songs": [
+   {
+    "source": "shazam",
+    "artist": "Das EFX"
+   }
+  ]
+ },
+ "expect": {
+  "steps": [
+   {
+    "record_id": null,
+    "side": null,
+    "settled": false
+   }
+  ]
+ }
+}

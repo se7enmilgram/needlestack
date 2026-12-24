@@ -159,7 +159,7 @@ mono / stereo / live / mix` part. A catalog title also answers to each of its ` 
 
 A play's record is the owned record on which **every** song heard so far on this side appears, **in track-list
 order** (positions strictly increasing; the play may start anywhere: a needle dropped mid-side is fine,
-`record-mid-side-needle-drop`). The record's artist must contain the heard artist's first credited name: the heard
+`record-mid-side-needle-drop`), and on a lettered record all on **one side**: two songs on different sides can't follow each other in one play (2026-12-23: *Add It Up* fitted "Blister in the Sun" (A3) then "Kiss Off" through its D1 "Kiss Off (live)", and looked settled on the Violent Femmes debut, `sequence-songs-must-share-a-side`). The record's artist must contain the heard artist's first credited name: the heard
 artist is cut at the first `&`, `and`, `feat.`, `ft.`, `featuring`, `x`, `with` or comma, and keyed like a title
 (`record-featured-artist`).
 
@@ -182,6 +182,35 @@ artist is cut at the first `&`, `and`, `feat.`, `ft.`, `featuring`, `x`, `with` 
 **The side** is the letter of the matched tracks' numbers (`A3` → `A`). For a letterless record (`1`..`N`), a play
 joins the `?N` side whose identified tracks overlap its own, or starts a new `?N`; tracks filled in from published
 lengths don't count toward the overlap (2026-12-08: all plays of such a record competed for one side's slots).
+
+### Keeping a record through a side
+
+Songs arrive one at a time, from the **sources** the config enables: `local` (your own labelled plays' prints,
+always on) and each of `[identifier] recognizers` (none by default). A song from a source that isn't enabled is
+ignored (`sequence-local-only-ignores-recognizers`). A local match names the record of the labelled play its prints
+matched; that record breaks a tie after the announced record and the flip. Prints that match a play with no record
+name nothing (`sequence-unlabelled-play-names-nothing`).
+
+**Local only** therefore attributes nothing that wasn't labelled first: a song is named only when its audio matched
+a play you labelled, of a record you own, so a record you don't own is never named and a new record stays unknown
+until you label its play. The limit is the audio itself: two owned records that share a recording (an album and
+its compilation) can't be told apart by one song. Songs in order, the announced record or a quick flip decide.
+
+A record is **provisional** until `SETTLED_FIT` (2) songs of the side fit it in order, and **settled** after.
+
+- A song on none of your records while a **provisional** record plays drops it: one fingerprint match is one
+  recording, and the same recording is on the album you haven't catalogued yet (2026-12-23: the Violent Femmes
+  debut's first song matched a labelled play of *Add It Up*, and every later song was "not on any record you own -
+  keeping Add It Up", `sequence-one-local-song-is-provisional`).
+- A **settled** record is kept through `KEEP_MISFITS` − 1 (1) such songs: a sample or a misidentification, not a
+  record change (2026-12-06: Otis Redding's "The Happy Song (Dum-Dum)" mid *Dead Serious* wiped the record,
+  `sequence-settled-record-keeps-through-a-stray`). The next one drops it (`sequence-dropped-record-is-not-retaken`).
+- It is dropped at the first such song when a recognizer has named the same **other album** `KEEP_ALBUM_VOTES` (2)
+  times on the side: the recognizer's own album credit, never the record the identifier itself announced
+  (2026-12-23: every song was credited to *Violent Femmes* while *Add It Up* was kept,
+  `sequence-recognizer-album-votes-drop-a-record`).
+- A dropped record isn't taken again on that side, even when a later song is on it: the side starts over from the
+  song that dropped it.
 
 ### Record changes within a play
 
@@ -295,6 +324,9 @@ building ──side over──▶ labelled        record + side known, not suspe
 | `SIDE_END_SECS` | 10 s | quiet this long = side over |
 | `SIDE_MORE_SECS` | 20 s | … when the known record has more on this side |
 | `FLIP_SECS` | 600 s | a side starting this soon after one ended is likely its flip |
+| `SETTLED_FIT` | 2 | songs in order that settle a side's record (`[identifier] settled_fit`) |
+| `KEEP_MISFITS` | 2 | songs on none of your records that drop a settled record (`keep_misfits`) |
+| `KEEP_ALBUM_VOTES` | 2 | a recognizer naming another album this often drops it sooner (`keep_album_votes`) |
 | `ON_DECK_SECS` | 2700 s | an announcement lapses after this |
 | `LOCAL_EVERY` / `LOCAL_MIN_AGE` | 5 s / 6 s | local lookups while a track is unnamed |
 | `LOCAL_MISSES` / `LOCAL_BACKOFF` | 3 / 30 s | back off when the library doesn't know the record |
@@ -331,6 +363,13 @@ lengths are the catalog's.
 | `record-single-and-lp-tie` | [records](#resolution) | a single and its LP tie on the shared song |
 | `record-lp-songs-decide` | [records](#resolution) | a song only on the LP decides it |
 | `record-featured-artist` | [records](#resolution) | "X feat. Y" matches a record by X |
+| `sequence-songs-must-share-a-side` | [records](#resolution) | songs on different sides of a lettered record don't fit together |
+| `sequence-one-local-song-is-provisional` | [records](#resolution) | one print match is provisional: the next song not on it drops it |
+| `sequence-settled-record-keeps-through-a-stray` | [records](#resolution) | a settled record survives one song not on any record |
+| `sequence-dropped-record-is-not-retaken` | [records](#resolution) | a second stray drops it, and it isn't taken again on the side |
+| `sequence-recognizer-album-votes-drop-a-record` | [records](#resolution) | a recognizer naming another album twice drops it sooner |
+| `sequence-local-only-ignores-recognizers` | [records](#resolution) | a source that isn't enabled is ignored |
+| `sequence-unlabelled-play-names-nothing` | [records](#resolution) | prints of an unlabelled play attribute nothing |
 | `segment-quiet-intro-does-not-split` | [segmentation](#segmentation) | 16 dB down is music |
 | `segment-gap-is-a-track-boundary` | [segmentation](#segmentation) | 1.5 s of quiet = a gap |
 | `segment-long-pause-splits-an-unknown-record` | [segmentation](#segmentation) | 10 s ends the side when the record is unknown |
@@ -357,6 +396,7 @@ lengths are the catalog's.
 | Writes a side-state file for the archive recorder | the same state as part of `getState` / the feed (to be specified with the port) |
 | Catalog fetched from the published site every 10 min | reads the catalog component (`getCatalog`) |
 | Tunables in environment variables | `[identifier]` config keys, defaults as above |
+| Songs on different sides of a lettered record can fit it together | they must share a side |
 
 Open for the port: whether the segmenter's quantities (music level, noise floor) are exposed in `getState` for
 calibration (the schema has `music_db` and `floor_db`); how a recognizer plugin declares its clip length and

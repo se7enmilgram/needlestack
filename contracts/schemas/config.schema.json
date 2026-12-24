@@ -134,6 +134,24 @@
      },
      "description": "Opt-in. shazam uses an unofficial API: personal use only."
     },
+    "settled_fit": {
+     "type": "integer",
+     "minimum": 1,
+     "default": 2,
+     "description": "Songs of a side that must fit a record in order before it is settled (docs/identifier.md, keeping a record through a side)."
+    },
+    "keep_misfits": {
+     "type": "integer",
+     "minimum": 1,
+     "default": 2,
+     "description": "Songs on none of your records that drop a settled record (one fewer is kept through: a sample, a misidentification)."
+    },
+    "keep_album_votes": {
+     "type": "integer",
+     "minimum": 1,
+     "default": 2,
+     "description": "A recognizer crediting the same other album this many times on a side drops the record at the first song not on it."
+    },
     "outbox_max": {
      "type": "integer",
      "minimum": 100,

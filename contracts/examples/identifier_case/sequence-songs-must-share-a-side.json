@@ -1,0 +1,204 @@
+{
+ "v": 1,
+ "case": "sequence-songs-must-share-a-side",
+ "kind": "side_sequence",
+ "section": "resolution",
+ "summary": "Two songs on different sides of a lettered record don't fit it together; songs in order settle the album.",
+ "origin": "2026-12-23: Add It Up fitted Blister in the Sun (A3) then Kiss Off through its D1 \"Kiss Off (live)\"",
+ "given": {
+  "catalog": [
+   {
+    "id": "rg:c03aba2b-48ad-384b-b48a-de669eeffde7",
+    "artist": "Violent Femmes",
+    "title": "Add It Up (1981–1993)",
+    "tracks": [
+     {
+      "n": "A1",
+      "title": "Intro"
+     },
+     {
+      "n": "A2",
+      "title": "Waiting for the Bus"
+     },
+     {
+      "n": "A3",
+      "title": "Blister in the Sun"
+     },
+     {
+      "n": "A4",
+      "title": "Gone Daddy Gone"
+     },
+     {
+      "n": "A5",
+      "title": "Gordon’s Message"
+     },
+     {
+      "n": "A6",
+      "title": "Gimme the Car"
+     },
+     {
+      "n": "B1",
+      "title": "Country Death Song"
+     },
+     {
+      "n": "B2",
+      "title": "Black Girls"
+     },
+     {
+      "n": "B3",
+      "title": "Jesus Walking on the Water"
+     },
+     {
+      "n": "B4",
+      "title": "36‐24‐36"
+     },
+     {
+      "n": "B5",
+      "title": "I Held Her in My Arms"
+     },
+     {
+      "n": "C1",
+      "title": "I Hate the TV"
+     },
+     {
+      "n": "C2",
+      "title": "America Is"
+     },
+     {
+      "n": "C3",
+      "title": "Old Mother Reagan"
+     },
+     {
+      "n": "C4",
+      "title": "Degradation"
+     },
+     {
+      "n": "C5",
+      "title": "Dance, Motherfucker, Dance!"
+     },
+     {
+      "n": "C6",
+      "title": "Lies (live)"
+     },
+     {
+      "n": "C7",
+      "title": "American Music"
+     },
+     {
+      "n": "C8",
+      "title": "Out the Window"
+     },
+     {
+      "n": "D1",
+      "title": "Kiss Off (live)"
+     },
+     {
+      "n": "D2",
+      "title": "Add It Up (live)"
+     },
+     {
+      "n": "D3",
+      "title": "Vancouver (live)"
+     },
+     {
+      "n": "D4",
+      "title": "Johnny (live)"
+     }
+    ]
+   },
+   {
+    "id": "rg:616a1d80-83d0-3234-bf71-fe3de8109f99",
+    "artist": "Violent Femmes",
+    "title": "Violent Femmes",
+    "tracks": [
+     {
+      "n": "1",
+      "title": "Blister in the Sun"
+     },
+     {
+      "n": "2",
+      "title": "Kiss Off"
+     },
+     {
+      "n": "3",
+      "title": "Please Do Not Go"
+     },
+     {
+      "n": "4",
+      "title": "Add It Up"
+     },
+     {
+      "n": "5",
+      "title": "Confessions"
+     },
+     {
+      "n": "6",
+      "title": "Prove My Love"
+     },
+     {
+      "n": "7",
+      "title": "Promise"
+     },
+     {
+      "n": "8",
+      "title": "To the Kill"
+     },
+     {
+      "n": "9",
+      "title": "Gone Daddy Gone"
+     },
+     {
+      "n": "10",
+      "title": "Good Feeling"
+     }
+    ]
+   }
+  ],
+  "config": {
+   "recognizers": [
+    "shazam"
+   ]
+  },
+  "announced": null,
+  "previous_side": null,
+  "songs": [
+   {
+    "source": "local",
+    "title": "Blister in the Sun",
+    "artist": "Violent Femmes",
+    "record_id": "rg:c03aba2b-48ad-384b-b48a-de669eeffde7"
+   },
+   {
+    "source": "shazam",
+    "title": "Kiss Off",
+    "artist": "Violent Femmes",
+    "album": "Violent Femmes"
+   },
+   {
+    "source": "shazam",
+    "title": "Please Do Not Go",
+    "artist": "Violent Femmes",
+    "album": "Violent Femmes"
+   }
+  ]
+ },
+ "expect": {
+  "steps": [
+   {
+    "record_id": "rg:c03aba2b-48ad-384b-b48a-de669eeffde7",
+    "side": "A",
+    "settled": false
+   },
+   {
+    "record_id": "rg:616a1d80-83d0-3234-bf71-fe3de8109f99",
+    "side": "?1",
+    "settled": true
+   },
+   {
+    "record_id": "rg:616a1d80-83d0-3234-bf71-fe3de8109f99",
+    "side": "?1",
+    "settled": true
+   }
+  ]
+ }
+}
