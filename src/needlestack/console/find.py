@@ -1,0 +1,94 @@
+"""Picking a record yourself (searchSources -> answerReview / updateRecord) and choosing track lengths
+(listLengthOptions -> setLengths). Decision 61."""
+from __future__ import annotations
+
+import urllib.parse
+
+from .pages import _act, _btn, _img, _mmss, e
+
+CSS = """<style>.opt{display:flex;gap:.7em;align-items:flex-start;padding:.5em 0;border-top:1px solid #2a2a2a}.opt:first-child{border-top:0}
+.opt .grow{flex:1}.opt img,.opt .thumb{width:64px;height:64px;object-fit:cover;border-radius:4px;background:#222;flex:none}
+.src{font-size:.8em;padding:0 .4em;border-radius:3px;background:#333;color:#ccc}.src.catalog{background:#264}.lt td{padding:.1em .6em .1em 0}
+.lt .new{color:#8d8}.lt .chg{color:#db3}.lt .same{color:#777}</style>"""
+
+
+def _q(**kw):
+    return urllib.parse.urlencode({k: v for k, v in kw.items() if v})
+
+
+def find_page(res, csrf, item):
+    """Search results for a review item: picking one answers it (a record you don't have yet is added first)."""
+    out = [CSS, '<div class="row"><a href="/review">← Review</a></div><h3>Find the record</h3>'
+           '<p class="muted">Picking one answers the review item; a record you don\'t have yet is added to the catalog.</p>',
+           f'<form method="get" action="/find" class="card row"><input type="hidden" name="item" value="{e(item)}">'
+           f'<input name="artist" value="{e(res.get("artist") if res else "")}" placeholder="Artist" required>'
+           f'<input name="title" value="{e(res.get("title") if res else "")}" placeholder="Album (blank: named after the artist)">'
+           '<button class="go">Search</button></form>',
+           f'<form method="post" action="{e(_act("review", item, "answer"))}" class="card row">'
+           f'<input type="hidden" name="csrf" value="{e(csrf)}"><input type="hidden" name="answer" value="record">'
+           '<input name="ref" placeholder="or paste a MusicBrainz / Discogs link" size="44" required>'
+           '<input name="side" placeholder="Side" size="3"><button>Use this link</button></form>']
+    if res is None:
+        return "".join(out)
+    for n in res.get("notes") or []:
+        out.append(f'<p class="muted">{e(n)}</p>')
+    opts = res.get("options") or []
+    if not opts:
+        out.append('<p class="muted">Nothing found: try the album title as printed, or paste a link above.</p>')
+    rows = []
+    for o in opts:
+        meta = " · ".join(x for x in (o.get("year"), o.get("type")) if x)
+        link = f' <a href="{e(o["url"])}" target="_blank" rel="noopener noreferrer">open ↗</a>' if o.get("url") else ""
+        mine = o.get("record_id")
+        fields = {"answer": "record", **({"record_id": mine} if mine else {"ref": o["ref"]})}
+        btn = _btn(_act("review", item, "answer"), "That's the one" if mine else "That's the one (adds it)", csrf, "go", **fields)
+        rows.append(f'<div class="opt">{_img(o.get("thumb"))}<div class="grow"><b>{e(o["artist"])} – {e(o["title"])}</b> '
+                    f'<span class="src {e(o["source"])}">{e("yours" if o["source"] == "catalog" else o["source"])}</span>'
+                    f'<div class="muted">{e(meta)}{link}</div></div>{btn}</div>')
+    if rows:
+        out.append('<div class="card">' + "".join(rows) + "</div>")
+    return "".join(out)
+
+
+def find_link(item, artist="", title=""):
+    return "/find?" + _q(item=item, artist=artist, title=title)
+
+
+def lengths_page(doc, csrf):
+    rid = doc["record_id"]
+    have = {t["n"]: t for t in doc["tracks"]}
+    out = [CSS, f'<div class="row"><a href="/library/record?id={urllib.parse.quote(rid, safe="")}">← Back to the record</a></div>',
+           f'<h3>Track lengths: {e(doc["artist"])} – {e(doc["title"])}</h3>',
+           '<p class="muted"><b>Fill missing</b> sets only tracks with no length; <b>Replace</b> sets every track the option has. '
+           'Green = a track that has none now, amber = differs from now.</p>']
+    cur = "".join(f'<tr><td>{e(t["n"])}</td><td>{e(t["title"])}</td><td>'
+                  + (f'{_mmss(t["len"])}{"*" if t["measured"] else ""}' if t["len"] else '<span class="muted">—</span>') + "</td></tr>"
+                  for t in doc["tracks"])
+    out.append(f'<div class="card"><b>Now</b><table class="lt">{cur}</table><div class="muted">* measured from your plays</div></div>')
+    if not doc["options"]:
+        out.append('<p class="muted">No lengths to choose from: no pressing on MusicBrainz / Discogs lists them, and no play was just one '
+                   'of these songs. Lengths are also learned from the archive after a side is played.</p>')
+    for o in doc["options"]:
+        ls = o["lengths"]
+        new = [n for n in ls if not (have.get(n) or {}).get("len")]
+        diff = [n for n in ls if (have.get(n) or {}).get("len") and abs(have[n]["len"] - ls[n]) >= 1]
+        rows = "".join(
+            f'<tr><td>{e(t["n"])}</td><td>{e(t["title"])}</td><td class="{"new" if t["n"] in new else "chg" if t["n"] in diff else "same"}">'
+            + (_mmss(ls[t["n"]]) + (f' <span class="muted">({o["counts"][t["n"]]} play{"s" if o["counts"][t["n"]] > 1 else ""})</span>'
+                                    if o.get("counts", {}).get(t["n"]) else "") if t["n"] in ls else '<span class="muted">—</span>')
+            + "</td></tr>" for t in doc["tracks"])
+        link = f' <a href="{e(o["url"])}" target="_blank" rel="noopener noreferrer">open ↗</a>' if o.get("url") else ""
+        btns = []
+        if new:
+            btns.append(_btn(_act("records", rid, "lengths"), f"Fill missing ({len(new)})", csrf, "go", option=o["id"], mode="fill"))
+        if new or diff:
+            btns.append(_btn(_act("records", rid, "lengths"), f"Replace ({len(new) + len(diff)})", csrf, "", option=o["id"], mode="replace"))
+        if not btns:
+            btns.append('<span class="muted">same as now</span>')
+        if o["kind"] == "public" and o["id"].split(":")[0] in ("mb", "discogs") and o["id"] != doc.get("release"):
+            btns.append(_btn(_act("records", rid), "This is my pressing", csrf, "", release=o["id"], release_was=doc.get("release") or "",
+                             back="/library/lengths?id=" + urllib.parse.quote(rid, safe="")))
+        out.append(f'<div class="card"><b>{e(o["label"])}</b>{link}'
+                   + (f'<div class="muted">{e(o.get("detail"))}</div>' if o.get("detail") else "")
+                   + f'<table class="lt">{rows}</table><div class="row">{"".join(btns)}</div></div>')
+    return "".join(out)

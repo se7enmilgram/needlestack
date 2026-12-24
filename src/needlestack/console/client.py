@@ -11,13 +11,16 @@ class Api:
         self.urls, self.token, self._call = urls, token, call
         self.ops = {o["id"]: o for o in vc.operations()}
 
-    def __call__(self, op_id, body=None, **params):
-        """-> (status, body). Raises KeyError for an operation the contract doesn't have."""
+    def __call__(self, op_id, body=None, query=None, **params):
+        """-> (status, body). Raises KeyError for an operation the contract doesn't have. query = {name: value}."""
         op = self.ops[op_id]
         path = op["path"]
         for k, v in params.items():
             path = path.replace("{" + k + "}", _quote(str(v)))
         assert "{" not in path, f"{op_id}: missing path parameter in {path}"
+        if query:
+            import urllib.parse
+            path += "?" + urllib.parse.urlencode(query)
         if op["request"] and body is not None:
             vc.validate(op["request"], body)             # we're the producer of the request: strict
         base = self.urls[op["component"].replace("-", "_")]

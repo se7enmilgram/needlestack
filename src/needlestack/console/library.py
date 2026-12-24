@@ -157,7 +157,8 @@ def editor(rec, albums, csrf):
            + "</div><div class=\"edtop\">" + (_img(rec.get("cover"), "") if rec.get("cover") else '<span class="big"></span>')
            + f'<div><h3 style="margin:.2em 0">{e(rec["artist"])} – {e(rec["title"])}' + (f' <span class="muted">({e(rec["year"])})</span>' if rec.get("year") else "")
            + f'</h3><div class="muted">{near or "not shelved"}</div><div class="muted">{e(rid)}</div>'
-           f'<div class="row"><a href="{e(_act("records", rid, "covers"))}?from=library">Change cover…</a></div></div></div>')
+           f'<div class="row"><a href="{e(_act("records", rid, "covers"))}?from=library">Change cover…</a>'
+           f'<a href="/library/lengths?id={urllib.parse.quote(rid, safe="")}">Track lengths…</a></div></div></div>')
     form = (f'<form method="post" action="{e(act)}" class="card ed" style="display:block"><input type="hidden" name="csrf" value="{e(csrf)}">'
             + hid("back", back) + hid("artist_was", rec["artist"]) + hid("title_was", rec["title"]) + hid("kind_was", rec["kind"])
             + hid("rpm_was", rec.get("rpm") or "") + hid("shelf_was", rec.get("shelf") or "") + hid("shelf_pos_was", _num(rec.get("shelf_pos")))
@@ -172,7 +173,7 @@ def editor(rec, albums, csrf):
             '<datalist id="shelves">' + "".join(f'<option value="{e(n)}" data-end="{e(ends[n])}">' for n in sh) + "</datalist>"
             f'<label>Position on the shelf <span class="muted">(lower is further left; a new shelf puts it at the end)</span></label>'
             f'<input name="shelf_pos" value="{e(_num(rec.get("shelf_pos")))}" inputmode="decimal" size="8" style="min-width:6em">'
-            f'<label>Pressing <span class="muted">(a MusicBrainz or Discogs release link, or mb:… / discogs:…; changing it re-reads the track list)</span></label>'
+            f'<label>Pressing <span class="muted">(a MusicBrainz or Discogs release link, or mb:… / discogs:…, or pick one under Track lengths; changing it re-reads the track list)</span></label>'
             f'<input name="release" value="{e(rec.get("release") or "")}" placeholder="https://musicbrainz.org/release/…" size="48">'
             '<div class="row"><button class="go">Save</button></div></form>')
     tracks = rec.get("tracks") or []

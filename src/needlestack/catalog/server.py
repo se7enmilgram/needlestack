@@ -24,6 +24,7 @@ from .feed import FeedFollower, http_fetch
 from .service import NOT_BUILT, CatalogService, Retry, err
 
 MAX_BODY = 64 * 1024
+QUERY = {"searchSources": ("artist", "title")}          # operations that take query parameters
 
 
 def routes():
@@ -96,6 +97,9 @@ def make_handler(svc: CatalogService, token=None, comp=None):
             if op["id"] in NOT_BUILT:
                 return self._send(501, {"error": f"{op['id']} is not built yet"})
             kw = dict(params)
+            if op["id"] in QUERY:
+                q = parse_qs(u.query)
+                kw.update({k: q[k][-1][:200] for k in QUERY[op["id"]] if k in q})
             if op["request"]:
                 n = int(self.headers.get("Content-Length") or 0)
                 if n > MAX_BODY:

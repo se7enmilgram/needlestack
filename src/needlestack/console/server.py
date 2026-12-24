@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import needlestack.contracts as vc
 
-from . import components, intake, library, pages
+from . import components, find, intake, library, pages
 from .plan import PlanStore, plan_items, span
 from .client import Api
 from .guard import Backoff, Guard, Sessions, passphrase_ok
@@ -81,12 +81,15 @@ def _intake_body(f):
 def _lib_back(m, f):
     """Where a Library change returns: the page it came from (a Library page only), else the record's editor."""
     b = f.get("back") or ""
-    if re.fullmatch(r"/library(/shelf|/record)?(\?[A-Za-z0-9%=&._~+-]*)?", b):
+    if re.fullmatch(r"/library(/shelf|/record|/lengths)?(\?[A-Za-z0-9%=&._~+-]*)?", b):
         return b
     return "/library/record?id=" + urllib.parse.quote(m["id"], safe="")
 
 
 def _record(f):
+    if f.get("ref", "").strip():                             # picked on /find, or a pasted MusicBrainz / Discogs link
+        side = f.get("side", "").strip().upper()
+        return {"answer": "record", "record": {"ref": f["ref"].strip(), **({"side": side} if side else {})}}
     if f.get("record_id"):                                   # a button naming a catalog record (and side)
         rec = {"record_id": f["record_id"].strip()}
         side = f.get("side", "").strip().upper()
@@ -115,6 +118,9 @@ ACTIONS = {
                                       if f.get("from") == "nocover" else "/library/record?id=" + urllib.parse.quote(m["id"], safe="")
                                       if f.get("from") == "library" else "/review"),
     r"/records/(?P<id>[^/]+)": ("updateRecord", lambda m, f: {"id": m["id"]}, _edit, _lib_back),
+    r"/records/(?P<id>[^/]+)/lengths": ("setLengths", lambda m, f: {"id": m["id"]},
+                                        lambda f: {"option": f.get("option", ""), "mode": f.get("mode") or "fill"},
+                                        lambda m, f: "/library/lengths?id=" + urllib.parse.quote(m["id"], safe="")),
     r"/records/(?P<id>[^/]+)/delete": ("deleteRecord", lambda m, f: {"id": m["id"]}, lambda f: None, "/library"),
     r"/intake/(?P<id>[0-9]+)": ("updateIntake", lambda m, f: {"id": m["id"]}, _intake_body, "/intake"),
     r"/intake/(?P<id>[0-9]+)/file": ("fileIntake", lambda m, f: {"id": m["id"]}, _intake_body, "/intake"),
@@ -145,7 +151,7 @@ DOWNLOADS = {r"/sessions/(?P<id>[0-9]{8}-[0-9]{6})/audio": "getSessionAudio", r"
 PICKERS = {r"/records/(?P<id>[^/]+)/covers": "listCoverOptions"}
 DONE = {"setParty": "Requests are now {mode}.", "fillRequest": "On deck: the identifier will expect it.", "fillRequest:archive": "Playing it from the archive.", "dropRequest": "Request declined.", "hostRequest": "Added to the queue.",
         "answerQuestion": "Answered.", "confirmCandidate": "Added to the catalog.", "rejectCandidate": "Marked not yours.",
-        "answerReview": "Answered.", "setCover": "Cover changed.", "updateRecord": "Saved.", "deleteRecord": "Removed.",
+        "answerReview": "Answered.", "setCover": "Cover changed.", "updateRecord": "Saved.", "deleteRecord": "Removed.", "setLengths": "Lengths set.",
         "updateIntake": "Saved.", "fileIntake": "Filed.", "mergeIntake": "Joined: one record now.", "dismissIntake": "Set aside.",
         "rotateIntakeItem": "Turned.", "readIntakeItem": "Reading it again…", "splitIntakeItem": "Split into a record of its own.",
         "retryIntakePhoto": "Reading the photo again…",
@@ -392,6 +398,8 @@ def make_handler(con):
                     return self._download(op_id, **m.groupdict())
             if path == "/nocover/next":
                 return self._next_bare(s)
+            if path in ("/find", "/library/lengths"):
+                return self._find(path, s)
             for pat, op_id in PICKERS.items():
                 m = re.fullmatch(pat, path)
                 if m:
@@ -461,6 +469,31 @@ def make_handler(con):
                 return self._send(404 if code == 404 else 200, self._page(
                     f'<p><a href="/library">← Library</a></p><p class="msg err">{pages.e((rec or {}).get("error", code))}</p>', msg=msg, err=err))
             return self._send(200, self._page(library.editor(rec, albums, s["csrf"]), msg=msg, err=err))
+
+        def _find(self, path, s):
+            """/find?item=&artist=&title=: search MusicBrainz / Discogs to answer a review item. /library/lengths?id=:
+            a record's track-length options."""
+            q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            arg = lambda k: (q.get(k) or [""])[0].strip()
+            msg, err = self._msg()
+            try:
+                if path == "/library/lengths":
+                    code, out = con.api("listLengthOptions", id=arg("id"))
+                    if code == 200:
+                        rc, rec = con.api("getRecord", id=arg("id"))
+                        out = {**out, "release": rec.get("release") if rc == 200 else None}
+                        return self._send(200, self._page(find.lengths_page(out, s["csrf"]), msg=msg, err=err))
+                else:
+                    if not arg("item"):
+                        return self._go("/review")
+                    if not arg("artist"):
+                        return self._send(200, self._page(find.find_page(None, s["csrf"], arg("item")), msg=msg, err=err))
+                    code, out = con.api("searchSources", query={"artist": arg("artist"), "title": arg("title")})
+                    if code == 200:
+                        return self._send(200, self._page(find.find_page(out, s["csrf"], arg("item")), msg=msg, err=err))
+            except Exception as ex:
+                return self._send(200, self._page(f'<p class="msg err">{pages.e(ex)}</p>'))
+            return self._send(200, self._page(f'<p class="msg err">{code}: {pages.e((out or {}).get("error"))}</p>'))
 
         def _next_bare(self, s):
             """Working through the records without a cover: the next one's picker (in list order), or Review when done."""
@@ -593,7 +626,7 @@ def make_handler(con):
                     note = "No archived recording of that one yet: put the record on, or decline."
                 else:
                     note = f"{code}: {(out or {}).get('error', 'failed')}"
-                if 200 <= code < 300 and op_id in ("setCover", "updateRecord", "deleteRecord"):
+                if 200 <= code < 300 and op_id in ("setCover", "updateRecord", "deleteRecord", "setLengths", "answerReview"):
                     con._catalog, con._tracks = (None, None), {}   # shelves, covers and track lists change now
                 if 200 <= code < 300 and op_id == "setCover":
                     note = f"Cover set: {out['artist']} – {out['title']}."
@@ -605,6 +638,9 @@ def make_handler(con):
                 elif 200 <= code < 300 and op_id == "updateRecord":
                     note = (f"Moved: {out['title']}." if set(payload) == {"shelf_pos"}
                             else f"Saved: {out['artist']} – {out['title']}.")
+                elif 200 <= code < 300 and op_id == "setLengths":
+                    n = len(out.get("changed") or [])
+                    note = f"{n} track length{'' if n == 1 else 's'} set." if n else "Nothing changed: those tracks already had lengths."
                 elif 200 <= code < 300 and op_id == "deleteRecord":
                     note = f"Removed from the catalog: {out['artist']} – {out['title']}."
                 elif op_id == "setCover":                     # a failed pick: stay on the picker to try another

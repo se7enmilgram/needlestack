@@ -1,0 +1,44 @@
+{
+ "record_id": "rg:00000000-0000-4000-8000-000000000002",
+ "artist": "Mountain",
+ "title": "Climbing!",
+ "tracks": [
+  {
+   "n": "A1",
+   "title": "Mississippi Queen",
+   "len": null,
+   "measured": false
+  },
+  {
+   "n": "A2",
+   "title": "Theme for an Imaginary Western",
+   "len": 308.0,
+   "measured": true
+  }
+ ],
+ "options": [
+  {
+   "id": "plays",
+   "kind": "observed",
+   "label": "From your plays",
+   "detail": "plays that were just that song, start to end (median); approximate",
+   "lengths": {
+    "A1": 151.2
+   },
+   "counts": {
+    "A1": 2
+   }
+  },
+  {
+   "id": "mb:00000000-0000-4000-8000-000000000003",
+   "kind": "public",
+   "label": "MusicBrainz · 1970 US Vinyl",
+   "detail": "Climbing!",
+   "url": "https://musicbrainz.org/release/00000000-0000-4000-8000-000000000003",
+   "lengths": {
+    "A1": 152.0,
+    "A2": 310.0
+   }
+  }
+ ]
+}

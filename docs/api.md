@@ -93,6 +93,9 @@ What these operations decide (segmentation, naming, which record and side, play 
 | `answerReview` | `POST /review/{id}/answer` | admin | Pick a record (a not-yet-owned candidate is added), guest, skip, undo, or not_mine |
 | `listCoverOptions` | `GET /records/{id}/covers` | admin | Artwork to choose from: current, Cover Art Archive (pressing + album), Discogs images (fetched only when asked) |
 | `setCover` | `POST /records/{id}/cover` | admin | Use one listed option as the cover (only listed options are ever fetched) |
+| `searchSources` | `GET /sources/search` | admin | `?artist=&title=` (blank title = an album named after the artist): records you own by that artist, then MusicBrainz release groups and Discogs masters, to pick one yourself. Answering a review item with `record: {ref}` (a pick, or a pasted MusicBrainz / Discogs link) adds that record first |
+| `listLengthOptions` | `GET /records/{id}/lengths` | admin | Track lengths to choose from: your plays (plays that were one song start to end; approximate) and each MusicBrainz pressing / the Discogs release, matched to your tracks by title |
+| `setLengths` | `POST /records/{id}/lengths` | admin | Use one listed option: `fill` (tracks with no length) or `replace` (every track it has) |
 | `proposeRecord` | `POST /proposals` | admin | File a record you own as read from a photo (intake): found at a source, or made from what's printed; kept as a candidate, so it waits in Review. Your photo becomes a cover option (and the cover when the source has none) |
 | `getCover` | `GET /covers/{file}` | public | Cover art served by the catalog |
 
@@ -169,6 +172,8 @@ background, grouped into records (a single's two labels paired), checked by you,
     reused if you already own it.
   - `session start [TITLE] | stop | status | list | show ID | download ID [--cue] [-o FILE] | delete ID`:
     private listening sessions.
+  - `find ARTIST [TITLE]`: search MusicBrainz / Discogs (and your catalog); answer with `review ITEM <link or ref>`.
+  - `lengths ID [OPTION] [--replace]`: a record's track-length options (your plays, each pressing), or use one.
   - `status [NAME [ACTION]]`: every component's heartbeat and active state (exit 1 if any is down or red); `NAME`
     for its details and actions; `NAME ACTION` runs one (`needlestack status panel reset-screen`). Who is asked:
     `[console] components`, or every `[urls]` entry but the stream. The console's Components page shows the same.

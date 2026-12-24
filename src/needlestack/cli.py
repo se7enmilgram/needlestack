@@ -112,6 +112,13 @@ def parser():
     p.add_argument("item", nargs="?")
     p.add_argument("what", nargs="*", help='N (the Nth guess), a record id, "ARTIST" "TITLE", guest, skip, not-mine or undo')
     p.add_argument("--side", help="which side it was")
+    p = sub.add_parser("find", help="search MusicBrainz / Discogs (and your catalog) by name; answer with: review ITEM LINK-OR-REF")
+    p.add_argument("artist")
+    p.add_argument("title", nargs="?", default="")
+    p = sub.add_parser("lengths", help="a record's track-length choices (your plays, each pressing), or use one")
+    p.add_argument("id")
+    p.add_argument("option", nargs="?")
+    p.add_argument("--replace", action="store_true", help="set every track the option has (default: only tracks with no length)")
     p = sub.add_parser("cover", help="a record's cover choices (Cover Art Archive, Discogs), or pick one")
     p.add_argument("id")
     p.add_argument("option", nargs="?")
@@ -364,6 +371,8 @@ def review_body(item, what, side):
         c = item["candidates"][n - 1]
         sd = sd or ({"side": c["side"]} if c.get("side") else {})
         return {"answer": "record", "record": {"record_id": c["record_id"], **sd}}
+    if len(what) == 1 and what[0].startswith(("https://", "discogs-master:")):
+        return {"answer": "record", "record": {"ref": what[0], **sd}}       # a link (needlestack find prints them): added first
     if len(what) == 1:
         return {"answer": "record", "record": {"record_id": what[0], **sd}}
     if len(what) == 2:
@@ -484,6 +493,43 @@ def run(a, cat, web, tok, out, show):
         rec = r.get("record")
         out.write(json.dumps(r) + "\n" if show else
                   f"{a.item}: " + (f"{rec['artist']} - {rec['title']}  [{rec['record_id']}]" if rec else r["answer"]) + "\n")
+        return 0
+    if a.cmd == "find":
+        import urllib.parse
+        q = urllib.parse.urlencode({"artist": a.artist, "title": a.title})
+        code, b = call(cat, "GET", f"/sources/search?{q}", None, tok)
+        if code != 200:
+            return fail(out, code, b)
+        if show:
+            show(b)
+            return 0
+        for n in b["notes"]:
+            out.write(f"note: {n}\n")
+        for o in b["options"]:
+            meta = ", ".join(x for x in (o.get("year"), o.get("type")) if x)
+            where = f"yours: {o['record_id']}" if o["source"] == "catalog" else (o.get("url") or o["ref"])
+            out.write(f"{o['source']:<11} {o['artist']} - {o['title']}" + (f" ({meta})" if meta else "") + f"\n            {where}\n")
+        out.write(f"{len(b['options'])} found; answer a review item with: needlestack review ITEM LINK (or a yours: id)\n")
+        return 0
+    if a.cmd == "lengths":
+        if a.option is None:
+            code, b = call(cat, "GET", f"/records/{a.id}/lengths", None, tok)
+            if code != 200:
+                return fail(out, code, b)
+            if show:
+                show(b)
+                return 0
+            mmss = lambda s: f"{int(s) // 60}:{int(s) % 60:02d}" if s else "-"
+            for t in b["tracks"]:
+                out.write(f"  {t['n']:>5}  {mmss(t['len'])}{'*' if t['measured'] else ' '}  {t['title']}\n")
+            for o in b["options"]:
+                out.write(f"{o['id']}  {o['label']}: " + ", ".join(f"{n} {mmss(s)}" for n, s in o["lengths"].items()) + "\n")
+            out.write(f"{len(b['options'])} option(s); use one with: needlestack lengths {a.id} OPTION [--replace]\n")
+            return 0
+        code, b = call(cat, "POST", f"/records/{a.id}/lengths", {"option": a.option, "mode": "replace" if a.replace else "fill"}, tok)
+        if code != 200:
+            return fail(out, code, b)
+        out.write(json.dumps(b) + "\n" if show else f"{len(b['changed'])} track length(s) set: {', '.join(b['changed']) or 'none'}\n")
         return 0
     if a.cmd == "cover":
         if a.option is None:

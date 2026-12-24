@@ -50,6 +50,30 @@ def _iso_of(t):
     return datetime.fromtimestamp(t, timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
+def ref_url(ref):
+    kind, _, rid = ref.partition(":")
+    return {"rg": f"https://musicbrainz.org/release-group/{rid}", "mb": f"https://musicbrainz.org/release/{rid}",
+            "discogs": f"https://www.discogs.com/release/{rid}", "discogs-master": f"https://www.discogs.com/master/{rid}"}.get(kind)
+
+
+def ref_thumb(ref):
+    kind, _, rid = ref.partition(":")
+    return f"https://coverartarchive.org/release-group/{rid}/front-250" if kind == "rg" else None
+
+
+def _match_lengths(mine, theirs):
+    """{my track n: seconds} for my tracks a source track matches by title (or, with the same number of tracks and no
+    title matches at all, by position)."""
+    out = {}
+    for t in mine:
+        hit = next((x for x in theirs if x.get("len") and same(x.get("title") or "", t["title"])), None)
+        if hit:
+            out[t["n"]] = round(float(hit["len"]), 1)
+    if not out and len(mine) == len(theirs):
+        out = {t["n"]: round(float(x["len"]), 1) for t, x in zip(mine, theirs) if x.get("len")}
+    return {n: s for n, s in out.items() if 10 <= s <= 3600}
+
+
 class CatalogService:
     def __init__(self, cfg, store=None, resolver=None, outbox_send=None, label_send=None, clock=time.time):
         self.cfg, self.clock = cfg, clock
@@ -429,6 +453,171 @@ class CatalogService:
                 return r
         return None
 
+    # ---------- picking a record yourself (decision 61) ----------
+    def _choice(self, body, keep=None):
+        """An answer naming a record by a source ref (picked from searchSources, or a pasted MusicBrainz / Discogs link):
+        the record is added to the catalog first (or brought back, if it was a candidate or rejected), and the answer
+        then names it by record_id. keep = the candidate being answered: picking it is the candidate's own path.
+        -> (body, None) | (None, error)."""
+        ch = (body or {}).get("record") or {}
+        if "ref" not in ch:
+            return body, None
+        try:
+            parse_ref(ch["ref"])
+        except ValueError as ex:
+            return None, err(422, str(ex))
+        res = self.resolver.resolve({"ref": ch["ref"]})
+        if res["status"] == "notfound":
+            return None, err(404, f"nothing found at {ch['ref']}", res["notes"])
+        if res["status"] == "error":
+            return None, err(502, res["reason"], res["notes"])
+        d = res["draft"]
+        try:
+            have = self.store.get(d["id"])
+        except NotFound:
+            have = self._same_album(d)
+        try:
+            if have and have["status"] == "confirmed":
+                r = have
+            elif have and have["id"] == keep:
+                r = have                                            # the candidate itself: answered as "it's mine"
+            elif have:
+                self.store.update(have["id"], tracks=d["tracks"] or None)
+                r = self.store.set_status(have["id"], "confirmed")
+                self._changed(("record.added", self.ref(r)))
+            else:
+                r = self._add_resolved(res)
+                self._changed(("record.added", self.ref(r)))
+        except vc.ContractError as ex:
+            return None, err(422, "the source's data doesn't fit the catalog", ex.errors)
+        pick = {"record_id": r["id"], **({"side": ch["side"]} if ch.get("side") else {})}
+        return {**body, "record": pick}, None
+
+    def searchSources(self, artist="", title="", **_):
+        """Records by name from every lookup source (MusicBrainz release groups, Discogs masters), plus records you own
+        by that artist, for picking one yourself."""
+        artist, title = artist.strip(), title.strip()
+        if not artist:
+            return err(422, "say an artist (and an album title; blank = an album named after the artist)")
+        title = title or artist
+        a = main_artist(artist)
+        mine = [{"ref": r["id"], "source": "catalog", "artist": r["artist"], "title": r["title"], "year": r.get("year"),
+                 "type": r.get("kind"), "url": None, "thumb": r.get("cover"), "record_id": r["id"]}
+                for r in self.store.list() if same(main_artist(r["artist"]), a)]
+        out, notes = [], []
+        for n in self.resolver.lookups:
+            try:
+                hits = self.resolver.sources[n].search(artist, title)
+            except SourceError as ex:
+                notes.append(str(ex))
+                continue
+            for h in hits[:10]:
+                owned = next((m["record_id"] for m in mine if m["record_id"] == h["ref"].replace("discogs-master:", "discogs:")), None)
+                out.append({"ref": h["ref"], "source": n, "artist": h["artist"], "title": h["title"], "year": h.get("year"),
+                            "type": " ".join([h.get("type") or "", *h.get("secondary", [])]).strip() or None,
+                            "url": ref_url(h["ref"]), "thumb": h.get("thumb") or ref_thumb(h["ref"]), "record_id": owned})
+        if not out and not notes:
+            notes.append(f"nothing on {', '.join(self.resolver.lookups)} for {artist} - {title}: try another title, or paste a link")
+        return 200, {"artist": artist, "title": title, "options": mine + out, "notes": notes}
+
+    # ---------- track lengths (decision 61) ----------
+    def _lengths_now(self, id):
+        return {row["n"]: row["measured"] for row in self.store.db.execute("SELECT n, measured FROM tracks WHERE record_id = ?", (id,))}
+
+    def _observed(self, r):
+        """{track n: seconds} from plays that were one song start to end (one identified song, a clean ending): the
+        median of those plays. An estimate: a needle dropped mid-song makes it short, so it's offered, never applied."""
+        got = {}
+        rows = self.store.db.execute("SELECT play_id, body FROM feed WHERE type = 'track.identified'").fetchall()
+        by_play = {}
+        for row in rows:
+            by_play.setdefault(row["play_id"], []).append(json.loads(row["body"])["data"])
+        for pid, ids in by_play.items():
+            if len(ids) != 1 or not same(main_artist((ids[0].get("track") or {}).get("artist") or ""), main_artist(r["artist"])):
+                continue
+            t = next((t for t in r["tracks"] if same(t["title"], ids[0]["track"].get("title") or "")), None)
+            if t is None:
+                continue
+            ended = next((e for e in self.store.feed_play(pid) if e["type"] == "play.ended"), None)
+            if not ended or (ended["data"].get("quality") not in (None, "clean")):
+                continue
+            sec = float(ended["data"].get("duration_s") or 0)
+            if 30 <= sec <= 1200:
+                got.setdefault(t["n"], []).append(sec)
+        import statistics
+        return {n: round(statistics.median(v), 1) for n, v in got.items()}, {n: len(v) for n, v in got.items()}
+
+    def _length_options(self, r):
+        opts = []
+        obs, count = self._observed(r)
+        if obs:
+            opts.append({"id": "plays", "kind": "observed", "label": "From your plays",
+                         "detail": "plays that were just that song, start to end (median); approximate",
+                         "lengths": obs, "counts": count})
+        rg = r["id"][3:] if r["id"].startswith("rg:") else None
+        mb = self.resolver.sources.get("musicbrainz")
+        if rg and mb:
+            try:
+                rels = mb.releases(rg)
+            except SourceError:
+                rels = []
+            seen = set()
+            for rel in rels:
+                ts = [{"title": t.get("title") or (t.get("recording") or {}).get("title") or "", "len": (t.get("length") or 0) / 1000 or None,
+                       "n": t.get("number")} for m in rel.get("media", []) for t in m.get("tracks", [])]
+                ls = _match_lengths(r["tracks"], ts)
+                key = tuple(sorted(ls.items()))
+                if not ls or key in seen:
+                    continue
+                seen.add(key)
+                fmt = ", ".join(sorted({m.get("format") or "?" for m in rel.get("media", [])}))
+                opts.append({"id": f"mb:{rel['id']}", "kind": "public",
+                             "label": f"MusicBrainz · {rel.get('date') or 'undated'} {rel.get('country') or ''} {fmt}".replace("  ", " ").strip(),
+                             "detail": rel.get("title") or "", "url": ref_url(f"mb:{rel['id']}"), "lengths": ls})
+                if len(opts) >= 12:
+                    break
+        dg = self.resolver.sources.get("discogs")
+        refs = [x for x in (r["id"], r.get("release")) if x and x.startswith(("discogs:", "discogs-master:"))]
+        if dg and getattr(dg, "token", None):
+            for ref in dict.fromkeys(refs):
+                try:
+                    d = dg.draft(ref)
+                except SourceError:
+                    continue
+                ls = _match_lengths(r["tracks"], d["tracks"])
+                if ls:
+                    opts.append({"id": ref, "kind": "public", "label": f"Discogs · {d.get('year') or ''} {d.get('title')}".strip(),
+                                 "detail": "", "url": ref_url(ref), "lengths": ls})
+        return opts
+
+    def listLengthOptions(self, id, **_):
+        try:
+            r = self.store.get(id)
+        except NotFound:
+            return err(404, f"no record {id}")
+        if r["status"] != "confirmed":
+            return err(404, f"{id} is a {r['status']}, not in the catalog")
+        m = self._lengths_now(id)
+        tracks = [{"n": t["n"], "title": t["title"], "len": t.get("len"), "measured": bool(m.get(t["n"]))} for t in r["tracks"]]
+        return 200, {"record_id": id, "artist": r["artist"], "title": r["title"], "tracks": tracks, "options": self._length_options(r)}
+
+    def setLengths(self, id, body, **_):
+        try:
+            r = self.store.get(id)
+        except NotFound:
+            return err(404, f"no record {id}")
+        if r["status"] != "confirmed":
+            return err(404, f"{id} is a {r['status']}, not in the catalog")
+        opt = next((o for o in self._length_options(r) if o["id"] == body["option"]), None)
+        if opt is None:
+            return err(404, f"no length option {body['option']} for {id} (see listLengthOptions)")
+        replace = body.get("mode", "fill") == "replace"
+        changed = self.store.set_lengths(id, opt["lengths"], measured=opt["kind"] == "observed", replace=replace)
+        self._changed()
+        r = self.store.get(id)
+        return 200, {"record_id": id, "option": opt["id"], "mode": "replace" if replace else "fill", "changed": changed,
+                     "record": album_doc(r, self.plays()["records"].get(id))}
+
     def _add_resolved(self, res, **extra):
         rec = to_record(res, **extra)
         r = self.store.add(rec)
@@ -628,6 +817,9 @@ class CatalogService:
             q = self.store.question(id)
         except NotFound:
             return err(404, f"no question {id}")
+        body, e = self._choice(body)
+        if e:
+            return e
         if q["status"] != "open":
             return err(409, f"{id} is already {q['status']}")
         a = body["answer"]
@@ -764,6 +956,9 @@ class CatalogService:
         catalog yet (a candidate) adds it first. A candidate item: pick it (it's yours), another record (it was that
         one: the candidate goes), not_mine / guest (it goes), skip (stays)."""
         a = body["answer"]
+        body, e = self._choice(body, keep=id[5:] if id.startswith("cand-") else None)
+        if e:
+            return e
         if id.startswith("cand-"):
             rid = id[5:]
             r, e = self._candidate(rid)

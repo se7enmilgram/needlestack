@@ -1,0 +1,40 @@
+{
+ "artist": "Mountain",
+ "title": "Climbing!",
+ "notes": [],
+ "options": [
+  {
+   "ref": "rg:00000000-0000-4000-8000-000000000001",
+   "source": "catalog",
+   "artist": "Mountain",
+   "title": "Nantucket Sleighride",
+   "year": "1971",
+   "type": "LP",
+   "url": null,
+   "thumb": "covers/abc.jpg",
+   "record_id": "rg:00000000-0000-4000-8000-000000000001"
+  },
+  {
+   "ref": "rg:00000000-0000-4000-8000-000000000002",
+   "source": "musicbrainz",
+   "artist": "Mountain",
+   "title": "Climbing!",
+   "year": "1970",
+   "type": "Album",
+   "url": "https://musicbrainz.org/release-group/00000000-0000-4000-8000-000000000002",
+   "thumb": "https://coverartarchive.org/release-group/00000000-0000-4000-8000-000000000002/front-250",
+   "record_id": null
+  },
+  {
+   "ref": "discogs-master:12345",
+   "source": "discogs",
+   "artist": "Mountain",
+   "title": "Climbing!",
+   "year": "1970",
+   "type": "Album",
+   "url": "https://www.discogs.com/master/12345",
+   "thumb": null,
+   "record_id": null
+  }
+ ]
+}

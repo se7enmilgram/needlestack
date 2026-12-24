@@ -95,7 +95,7 @@
    }
   },
   "record_choice": {
-   "description": "Which record: an id from the catalog, or artist+title (added to the catalog if new - the zero-setup path).",
+   "description": "Which record: an id from the catalog, or artist+title (added to the catalog if new - the zero-setup path). Or a source ref / link (rg:, mb:, discogs:, discogs-master:, or a MusicBrainz / Discogs URL): that record is added first (decision 61).",
    "oneOf": [
     {
      "type": "object",
@@ -127,6 +127,23 @@
       "title": {
        "type": "string",
        "minLength": 1
+      },
+      "side": {
+       "$ref": "event.schema.json#/$defs/side"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "ref"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "ref": {
+       "type": "string",
+       "minLength": 3,
+       "maxLength": 300
       },
       "side": {
        "$ref": "event.schema.json#/$defs/side"
@@ -1732,6 +1749,267 @@
     "restarting": {
      "type": "boolean",
      "description": "It answered and is about to exit; its service manager starts it again."
+    }
+   }
+  },
+  "source_option": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "ref",
+    "source",
+    "artist",
+    "title",
+    "year",
+    "type",
+    "url",
+    "thumb",
+    "record_id"
+   ],
+   "properties": {
+    "ref": {
+     "type": "string",
+     "minLength": 1
+    },
+    "source": {
+     "type": "string"
+    },
+    "artist": {
+     "type": "string"
+    },
+    "title": {
+     "type": "string"
+    },
+    "year": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "type": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "url": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "thumb": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "record_id": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "description": "Already in your catalog as this record."
+    }
+   }
+  },
+  "source_search": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "artist",
+    "title",
+    "options",
+    "notes"
+   ],
+   "description": "Records you own by the artist first (source catalog), then each lookup source's matches.",
+   "properties": {
+    "artist": {
+     "type": "string"
+    },
+    "title": {
+     "type": "string"
+    },
+    "options": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/source_option"
+     }
+    },
+    "notes": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  "length_option": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "id",
+    "kind",
+    "label",
+    "lengths"
+   ],
+   "properties": {
+    "id": {
+     "type": "string",
+     "minLength": 1
+    },
+    "kind": {
+     "enum": [
+      "observed",
+      "public"
+     ],
+     "description": "observed = from your plays (approximate); public = a pressing's published lengths."
+    },
+    "label": {
+     "type": "string"
+    },
+    "detail": {
+     "type": "string"
+    },
+    "url": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "lengths": {
+     "type": "object",
+     "propertyNames": {
+      "minLength": 1,
+      "maxLength": 16
+     },
+     "additionalProperties": {
+      "type": "number",
+      "minimum": 10,
+      "maximum": 3600
+     }
+    },
+    "counts": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "description": "observed: how many plays each length comes from."
+    }
+   }
+  },
+  "length_options": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "record_id",
+    "artist",
+    "title",
+    "tracks",
+    "options"
+   ],
+   "properties": {
+    "record_id": {
+     "type": "string"
+    },
+    "artist": {
+     "type": "string"
+    },
+    "title": {
+     "type": "string"
+    },
+    "tracks": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "n",
+       "title",
+       "len",
+       "measured"
+      ],
+      "properties": {
+       "n": {
+        "type": "string"
+       },
+       "title": {
+        "type": "string"
+       },
+       "len": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "measured": {
+        "type": "boolean"
+       }
+      }
+     }
+    },
+    "options": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/length_option"
+     }
+    }
+   }
+  },
+  "set_lengths": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "option"
+   ],
+   "properties": {
+    "option": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 80
+    },
+    "mode": {
+     "enum": [
+      "fill",
+      "replace"
+     ],
+     "default": "fill",
+     "description": "fill = only tracks with no length; replace = every track the option has."
+    }
+   }
+  },
+  "lengths_result": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "record_id",
+    "option",
+    "mode",
+    "changed",
+    "record"
+   ],
+   "properties": {
+    "record_id": {
+     "type": "string"
+    },
+    "option": {
+     "type": "string"
+    },
+    "mode": {
+     "enum": [
+      "fill",
+      "replace"
+     ]
+    },
+    "changed": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "record": {
+     "$ref": "catalog.schema.json#/$defs/album"
     }
    }
   }

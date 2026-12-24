@@ -18,7 +18,7 @@ from needlestack.console.guard import Backoff, Guard, Sessions
 EX = vc.EXAMPLES
 OPS = {o["id"]: o for o in vc.operations()}
 CLI_FOR = {"setParty": "party", "fillRequest": "fill", "dropRequest": "drop", "answerQuestion": "answer",
-           "confirmCandidate": "confirm", "rejectCandidate": "reject", "answerReview": "review", "setCover": "cover", "updateRecord": "edit", "deleteRecord": "remove", **{o: "intake" for o in ("updateIntake", "fileIntake", "mergeIntake", "dismissIntake", "rotateIntakeItem", "readIntakeItem", "splitIntakeItem", "retryIntakePhoto")},
+           "confirmCandidate": "confirm", "rejectCandidate": "reject", "answerReview": "review", "setCover": "cover", "setLengths": "lengths", "updateRecord": "edit", "deleteRecord": "remove", **{o: "intake" for o in ("updateIntake", "fileIntake", "mergeIntake", "dismissIntake", "rotateIntakeItem", "readIntakeItem", "splitIntakeItem", "retryIntakePhoto")},
            "hostRequest": "request", "shareSession": "session", "unshareSession": "session", "startSession": "session", "stopSession": "session", "deleteSession": "session"}
 
 

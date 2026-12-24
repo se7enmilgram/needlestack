@@ -73,7 +73,7 @@ class Discogs:
         res = self._get("database/search", type="master", artist=artist, release_title=title, per_page=10) or {}
         return [{"source": self.name, "ref": f"discogs-master:{r['id']}", "artist": r.get("title", "").split(" - ")[0],
                  "title": r.get("title", "").split(" - ", 1)[-1], "year": str(r["year"]) if r.get("year") else None,
-                 "type": "Album", "secondary": [], "exact": None} for r in res.get("results", [])]
+                 "type": "Album", "secondary": [], "exact": None, "thumb": r.get("thumb") or None} for r in res.get("results", [])]
 
     def release_with(self, artist, titles, single=False, per_page=50, fetch=6):
         """The vinyl release carrying every one of `titles` (both sides of a single, or one song) -> (ref | None, apart).

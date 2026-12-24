@@ -248,6 +248,25 @@ class CatalogStore:
         self._tx(do, rid)
         return filled
 
+    def set_lengths(self, rid, lengths, measured, replace=False):
+        """Set track lengths ({track n: seconds}) you chose: fill = only tracks with none, replace = every one given.
+        measured = they came from plays (a later published length may replace them). -> the track numbers changed."""
+        self.get(rid)
+        changed = []
+
+        def do():
+            for n, sec in lengths.items():
+                row = self.db.execute("SELECT len FROM tracks WHERE record_id = ? AND n = ?", (rid, n)).fetchone()
+                if row is None or (row["len"] is not None and not replace) or row["len"] == round(float(sec), 1):
+                    continue
+                self.db.execute("UPDATE tracks SET len = ?, measured = ? WHERE record_id = ? AND n = ?",
+                                (round(float(sec), 1), 1 if measured else 0, rid, n))
+                changed.append(n)
+            if changed:
+                self.db.execute("UPDATE records SET updated = ? WHERE id = ?", (_iso(self.clock()), rid))
+        self._tx(do, rid)
+        return changed
+
     def set_status(self, rid, status):
         self.get(rid)
         self._tx(lambda: self.db.execute("UPDATE records SET status = ?, updated = ? WHERE id = ?",

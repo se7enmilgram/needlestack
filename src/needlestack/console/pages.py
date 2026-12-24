@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import html
+import urllib.parse
 import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -448,6 +449,10 @@ def review_card(it, csrf, tz="UTC"):
              "confirm_record": [("Wrong – undo it", "undo"), ("A guest's record", "guest"), ("Skip", "skip")],
              "which_side": [("Skip", "skip")]}.get(it["kind"], [("A guest's record", "guest"), ("Skip", "skip")])
     out.append('<div class="row">' + "".join(_btn(act, label, csrf, answer=a) for label, a in words) + "</div>")
+    if it["kind"] != "which_side":
+        guess = next((c["artist"] for c in it["candidates"] if c.get("artist")), "")
+        q = urllib.parse.urlencode({"item": it["id"], **({"artist": guess} if guess else {})})
+        out.append(f'<div class="row"><a href="/find?{e(q)}">It was a different record: search MusicBrainz / Discogs, or paste a link…</a></div>')
     if it["kind"] in ("what_record", "confirm_record"):
         out.append(f'<details><summary class="muted">It was something else</summary><form method="post" action="{e(act)}" class="row">'
                    f'<input type="hidden" name="csrf" value="{e(csrf)}"><input type="hidden" name="answer" value="record">'
