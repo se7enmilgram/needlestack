@@ -4076,6 +4076,188 @@
      }
     }
    }
+  },
+  "/plays/{id}/split": {
+   "post": {
+    "operationId": "splitPlay",
+    "summary": "Split a building play where another record started: the part before is a play of its own",
+    "x-component": "prints",
+    "x-access": "admin",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer",
+       "minimum": 1
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "../schemas/api.schema.json#/$defs/play_split"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/play_split_result"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "409": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     }
+    ]
+   }
+  },
+  "/sides": {
+   "get": {
+    "operationId": "listSides",
+    "summary": "Which sides of a record the library can recognise",
+    "x-component": "prints",
+    "x-access": "lan",
+    "parameters": [
+     {
+      "name": "record_id",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "minLength": 3
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/stored_sides"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/log": {
+   "post": {
+    "operationId": "logIdentifications",
+    "summary": "Record identification attempts (local and recognizer) for tuning",
+    "x-component": "prints",
+    "x-access": "admin",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "../schemas/api.schema.json#/$defs/id_log"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/id_logged"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     }
+    ]
+   }
   }
  }
 }

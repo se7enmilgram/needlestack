@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 
 import needlestack.contracts as vc
-from needlestack.identifier.titles import artist_key, key
+from needlestack.identifier.titles import artist_key, hit, key, keys as title_keys
 
 from .store import PrintStore, Refused
 
@@ -128,6 +128,51 @@ class PrintsService:
 
     def restorePlay(self, id):
         return self._do(self.store.restore, int(id))
+
+    def splitPlay(self, id, body):
+        return self._do(self.store.split, int(id), body["at_s"])
+
+    def listSides(self, record_id):
+        return 200, self.store.sides(record_id)
+
+    def logIdentifications(self, body):
+        return 200, self.store.log_ids(body["entries"])
+
+    def backup(self):
+        p = self.cfg["prints"]
+        return self.store.backup(p["backup_dir"] or str(Path(p["data"]) / "backup"), p["backup_keep"])
+
+    def record_for(self, marks):
+        """The record a pending play's named songs belong to: most distinct titles on it (at least 2, or the only
+        one named), a unique best; None when unsure (the prototype's rule)."""
+        titles = {key(m["title"]): m["title"] for m in marks if m.get("title")}
+        if not titles:
+            return None
+        need, scored = min(2, len(titles)), []
+        for a in self.albums():
+            ks = [title_keys(t.get("title")) for t in a.get("tracks") or []]
+            n = sum(1 for t in titles.values() if any(hit(t, against=k) for k in ks))
+            if n >= need:
+                scored.append((n, a))
+        if not scored:
+            return None
+        top = max(n for n, _ in scored)
+        best = [a for n, a in scored if n == top]
+        return best[0] if len(best) == 1 else None
+
+    def attribute(self):
+        """File pending plays whose record is now in the catalog. -> [(play id, record id, status)]."""
+        out = []
+        for pid, marks in self.store.unattributed():
+            rec = self.record_for(marks)
+            if rec is None:
+                continue
+            try:
+                r = self.store.label_play(pid, rec, how="attributed")
+            except Refused:
+                continue
+            out.append((pid, str(rec["id"]), r["status"]))
+        return out
 
     def detachRecord(self, body):
         return self._do(self.store.detach, body["record_id"], body.get("reason") or "left the catalog")

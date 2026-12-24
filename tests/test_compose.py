@@ -10,7 +10,7 @@ yaml = pytest.importorskip("yaml")
 ROOT = Path(__file__).resolve().parents[1]
 DOC = yaml.safe_load((ROOT / "compose.yml").read_text())
 SERVICES = DOC["services"]
-DEFAULT_PORTS = {"web-api": 8080, "catalog": 8081, "intake": 8085, "console": 8090}
+DEFAULT_PORTS = {"web-api": 8080, "catalog": 8081, "intake": 8085, "prints": 8087, "console": 8090}
 
 
 def test_every_service_is_in_a_profile():

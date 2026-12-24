@@ -2479,6 +2479,163 @@
      ]
     }
    }
+  },
+  "play_split": {
+   "type": "object",
+   "required": [
+    "at_s"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "at_s": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "description": "Where on the play's clock the other record starts."
+    }
+   }
+  },
+  "play_split_result": {
+   "type": "object",
+   "required": [
+    "play_id",
+    "rest",
+    "fp_count"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "play_id": {
+     "$ref": "event.schema.json#/$defs/play_id",
+     "description": "The new play: everything before at_s (close it next)."
+    },
+    "rest": {
+     "$ref": "event.schema.json#/$defs/play_id",
+     "description": "The play still building (from at_s on)."
+    },
+    "fp_count": {
+     "type": "integer",
+     "minimum": 0
+    }
+   }
+  },
+  "stored_sides": {
+   "type": "object",
+   "required": [
+    "record_id",
+    "sides"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "record_id": {
+     "$ref": "event.schema.json#/$defs/record_id"
+    },
+    "sides": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": [
+       "side",
+       "labelled"
+      ],
+      "additionalProperties": false,
+      "properties": {
+       "side": {
+        "$ref": "event.schema.json#/$defs/side"
+       },
+       "labelled": {
+        "type": "integer",
+        "minimum": 1
+       },
+       "first": {
+        "type": "integer",
+        "minimum": 1,
+        "description": "Letterless records: the first catalog track (1-based) heard on this side."
+       },
+       "last": {
+        "type": "integer",
+        "minimum": 1
+       }
+      }
+     }
+    }
+   }
+  },
+  "id_log": {
+   "type": "object",
+   "required": [
+    "entries"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "entries": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 500,
+     "items": {
+      "type": "object",
+      "required": [
+       "source",
+       "result"
+      ],
+      "additionalProperties": false,
+      "properties": {
+       "at": {
+        "type": "string",
+        "format": "date-time"
+       },
+       "source": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+        "description": "local, or a recognizer."
+       },
+       "play_id": {
+        "$ref": "event.schema.json#/$defs/play_id"
+       },
+       "t": {
+        "type": "number"
+       },
+       "match_play": {
+        "$ref": "event.schema.json#/$defs/play_id"
+       },
+       "match_t": {
+        "type": "number"
+       },
+       "speed": {
+        "type": "number"
+       },
+       "score": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "second": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "ms": {
+        "type": "number",
+        "minimum": 0
+       },
+       "result": {
+        "type": "string",
+        "maxLength": 300,
+        "description": "What it said: a title, none, thin, held..."
+       }
+      }
+     }
+    }
+   }
+  },
+  "id_logged": {
+   "type": "object",
+   "required": [
+    "logged"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "logged": {
+     "type": "integer",
+     "minimum": 0
+    }
+   }
   }
  }
 }

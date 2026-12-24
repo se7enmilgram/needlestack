@@ -16,7 +16,7 @@ get each one, and `setup.sh` walks through them.
 | `[site]` | page title |
 | `[urls]` | where each component is reachable; defaults = one Compose project. Split hosts by changing these. |
 | `[capture]` | ALSA device, bitrate |
-| `[prints]` | the fingerprint store ([prints.md](prints.md)): `data` dir, `listen`, `engine` (olaf), `keep_per_side` (3), retention of rejected / unlabelled plays (`retain_days` 180, `pending_days` 365) |
+| `[prints]` | the fingerprint store ([prints.md](prints.md)): `data` dir, `listen`, `engine` (olaf), `keep_per_side` (3), retention of rejected / unlabelled plays (`retain_days` 180, `pending_days` 365), daily backups (`backup_dir`, `backup_keep` 3) |
 | `[identifier]` | opt-in `recognizers`, outbox size; how sure the matcher must be before it keeps a record: `settled_fit`, `keep_misfits`, `keep_album_votes` (2 each; [identifier.md](identifier.md#resolution)) |
 | `[catalog]` | auto-commit rule (`never` by default; `handful` / `whole_side` need a recognizer, and also file a single heard on both sides: `single_side_max_s` 480, `flip_window_s` 600); `lookups` and `artwork`: sources in order of preference (default MusicBrainz; see [catalog-sources.md](catalog-sources.md)); `contact` for the User-Agent |
 | `[web_api]` | event DB path, `retention_days` (14), requests and presence (both off) |

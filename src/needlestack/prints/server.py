@@ -85,6 +85,10 @@ def make_handler(svc: PrintsService, token=None, comp=None):
                 return self._send(404, {"error": "no such play"})
             if op["id"] == "listPlays" and query.get("status"):
                 kw["status"] = query["status"]
+            if op["id"] == "listSides":
+                if not query.get("record_id"):
+                    return self._send(422, {"error": "record_id is required"})
+                kw["record_id"] = query["record_id"]
             n = int(self.headers.get("Content-Length") or 0)
             if op["request"]:
                 if n > MAX_JSON:
@@ -118,11 +122,14 @@ def serve(svc, listen="0.0.0.0:8087", token=None, comp=None):
     return srv
 
 
-def component(svc):
-    """green: the library (N labelled plays) and the catalog are reachable; yellow: the catalog can't be read (plays
-    close as pending) or events pile up for web-api; red: no library to match against is not red - an empty
-    library is just a first play waiting (green)."""
-    from needlestack.component import Component
+BACKUP_STALE_S = 2 * 86400
+
+
+def component(svc, clock=time.time):
+    """green: storing plays / N labelled plays. yellow: the catalog can't be read (plays close as pending), events
+    pile up for web-api, or the last backup is over two days old or failed. An empty library is not a fault: it's a
+    first play waiting (green). Action: backup."""
+    from needlestack.component import Action, Component
 
     def active():
         st = svc.store.stats()
@@ -132,13 +139,21 @@ def component(svc):
                ("building", st.get("building", 0)),
                ("engine", f"{svc.store.engine} {engine}" if engine else svc.store.engine),
                ("events waiting for web-api", waiting, "yellow" if waiting >= BACKLOG else "green")]
+        last, berr = svc.store.last_backup()
+        det.append(("last backup", time.strftime("%Y-%m-%d %H:%M", time.localtime(last)) if last else "never",
+                    "green" if last and clock() - last < BACKUP_STALE_S and not berr else "yellow"))
+        if berr:
+            return "yellow", f"the last backup failed ({berr})", det
+        if st.get("labelled") and (not last or clock() - last >= BACKUP_STALE_S):
+            return "yellow", "no backup in two days: the library can't be rebuilt", det
         if svc._cat["error"]:
             return "yellow", f"the catalog can't be read ({svc._cat['error']}): plays wait as pending", det
         if waiting >= BACKLOG:
             return "yellow", f"{waiting} events waiting for web-api", det
         building = st.get("building", 0)
         return "green", (f"storing {building} play(s)" if building else f"{st.get('labelled', 0)} labelled plays"), det
-    return Component("prints", active)
+    return Component("prints", active, actions=[Action("backup", "Back up the library now",
+                                                       run=lambda: f"backed up to {svc.backup()}")])
 
 
 def http_sender(web_api, token):
@@ -185,7 +200,12 @@ def main(argv=None):
                     last_sweep = time.time()
                     svc.store.abandon_stale()
                     svc.sweep()
+                    for pid, rid, st in svc.attribute():
+                        print(f"prints: play {pid} attributed to {rid}: {st}", flush=True)
                     svc.store.purge()
+                    last, _ = svc.store.last_backup()
+                    if not last or time.time() - last >= 86400:
+                        print(f"prints: backed up to {svc.backup()}", flush=True)
             except Exception as e:
                 print(f"prints: background: {type(e).__name__}: {e}", flush=True)
             time.sleep(3)

@@ -83,6 +83,9 @@ The fingerprint store (decision 65): plays and their prints, labelling, retentio
 | `labelPlay` | `POST /plays/{id}/label` | admin | Say what a play was (record id, or artist+title) |
 | `restorePlay` | `POST /plays/{id}/restore` | admin | Un-reject a retained play |
 | `detachRecord` | `POST /plays/detach` | admin | A record left the catalog: its plays go back to unattributed |
+| `splitPlay` | `POST /plays/{id}/split` | admin | Split a building play where another record started: the part before is a play of its own |
+| `listSides` | `GET /sides` | lan | Which sides of a record the library can recognise |
+| `logIdentifications` | `POST /log` | admin | Record identification attempts (local and recognizer) for tuning |
 
 ## catalog
 

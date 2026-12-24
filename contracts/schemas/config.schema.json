@@ -191,6 +191,17 @@
      "minimum": 1,
      "default": 365,
      "description": "Keep unlabelled plays this long."
+    },
+    "backup_dir": {
+     "type": "string",
+     "default": "",
+     "description": "Where daily backups go (empty = <data>/backup). Put it on another disk if you can."
+    },
+    "backup_keep": {
+     "type": "integer",
+     "minimum": 1,
+     "default": 3,
+     "description": "Daily backups kept."
     }
    }
   },

@@ -9,9 +9,12 @@ from __future__ import annotations
 import collections
 import json
 import re
+import shutil
 import sqlite3
 import threading
 import time
+from datetime import datetime, timezone
+from pathlib import Path
 
 from needlestack.identifier import quality as judging
 from needlestack.identifier.titles import hit, keys as title_keys
@@ -46,6 +49,10 @@ CREATE TABLE IF NOT EXISTS ns_plays (
   key TEXT PRIMARY KEY, play_id INTEGER NOT NULL UNIQUE, next_seq INTEGER NOT NULL DEFAULT 0, updated REAL NOT NULL,
   closed TEXT);
 CREATE TABLE IF NOT EXISTS ns_outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS id_log (
+  id INTEGER PRIMARY KEY, ts REAL NOT NULL, source TEXT NOT NULL, take_id INTEGER, t REAL, match_take INTEGER,
+  match_t REAL, speed REAL, score INTEGER, second INTEGER, ms REAL, result TEXT);
+CREATE INDEX IF NOT EXISTS id_log_ts ON id_log(ts);
 """
 ADDED_COLUMNS = (("take_tracks", "quality", "TEXT"), ("takes", "quality", "TEXT"), ("takes", "qscore", "REAL"),
                  ("takes", "rejected_at", "REAL"), ("takes", "marks", "TEXT"))
@@ -557,6 +564,102 @@ class PrintStore:
                     p["tracks"].append({"offset_s": max(0.0, t[0]), **({"title": t[1]} if t[1] else {})})
                 out.append(p)
             return {"plays": out}
+
+    # ---------- record changes, what's stored, the log ----------
+    def split(self, play_id, at_s):
+        """Everything of a building play before at_s becomes a new play (same clock: times don't shift), to be
+        closed with its own record; the play keeps [at_s, end)."""
+        with self.lock:
+            status, _ = self._building(play_id)
+            if status != "building":
+                raise Refused(409, f"play {play_id} is {status}, not building")
+            started = self.one("SELECT started FROM takes WHERE id = ?", (play_id,))[0]
+            new = self.c.execute("INSERT INTO takes (started) VALUES (?)", (started,)).lastrowid
+            lo = at_s / STEP_S
+            n = self.c.execute("UPDATE fingerprints SET take_id = ? WHERE take_id = ? AND t < ?",
+                               (new, play_id, lo)).rowcount
+            self.c.execute("UPDATE take_tracks SET take_id = ? WHERE take_id = ? AND start_t < ?", (new, play_id, at_s))
+            self.c.execute("UPDATE takes SET fp_count = ?, duration_s = ? WHERE id = ?", (n, at_s, new))
+            self.c.execute("UPDATE takes SET fp_count = max(0, fp_count - ?) WHERE id = ?", (n, play_id))
+            self.c.commit()
+            return {"play_id": new, "rest": play_id, "fp_count": n}
+
+    def sides(self, record_id):
+        """-> stored_sides: sides with labelled plays; letterless "?N" sides with the catalog tracks they cover."""
+        with self.lock:
+            out = []
+            for r in self.c.execute(
+                    "SELECT s.id, s.side, count(DISTINCT k.id) FROM sides s JOIN takes k ON k.side_id = s.id "
+                    "AND k.status = 'labelled' WHERE s.record_id = ? GROUP BY s.id ORDER BY s.side", (str(record_id),)):
+                d = {"side": r[1], "labelled": r[2]}
+                if r[1].startswith("?"):
+                    lo, hi = self.one(
+                        "SELECT min(tt.pos), max(tt.pos) FROM take_tracks tt JOIN takes k ON k.id = tt.take_id "
+                        "AND k.status = 'labelled' WHERE k.side_id = ? AND tt.source != 'length' AND tt.pos IS NOT NULL",
+                        (r[0],))
+                    if lo is not None:
+                        d["first"], d["last"] = lo, hi
+                out.append(d)
+            return {"record_id": str(record_id), "sides": out}
+
+    def unattributed(self):
+        """Pending plays with prints and named songs but no record: [(play id, marks)], newest first."""
+        with self.lock:
+            out = []
+            for r in self.c.execute(
+                    "SELECT id, marks FROM takes WHERE side_id IS NULL AND marks IS NOT NULL AND status = 'pending' "
+                    "AND fp_count > 0 ORDER BY id DESC").fetchall():
+                m = json.loads(r[1])
+                if any(x.get("title") for x in m):
+                    out.append((r[0], m))
+            return out
+
+    def log_ids(self, entries):
+        with self.lock:
+            rows = []
+            for e in entries:
+                ts = (datetime.fromisoformat(e["at"].replace("Z", "+00:00")).timestamp() if e.get("at")
+                      else self.clock())
+                rows.append((ts, e["source"], e.get("play_id"), e.get("t"), e.get("match_play"), e.get("match_t"),
+                             e.get("speed"), e.get("score"), e.get("second"), e.get("ms"), e["result"]))
+            self.c.executemany("INSERT INTO id_log (ts, source, take_id, t, match_take, match_t, speed, score, second, "
+                               "ms, result) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
+            self.c.commit()
+            return {"logged": len(rows)}
+
+    # ---------- backups ----------
+    def backup(self, directory, keep=3):
+        """A consistent copy (SQLite online backup) -> directory/prints-YYYYMMDD.sqlite3 and prints-latest.sqlite3;
+        keeps the newest `keep` dated ones. -> the path."""
+        d = Path(directory)
+        d.mkdir(parents=True, exist_ok=True)
+        day = datetime.fromtimestamp(self.clock(), timezone.utc).strftime("%Y%m%d")
+        path, tmp = d / f"prints-{day}.sqlite3", d / f".prints-{day}.sqlite3.tmp"
+        try:
+            dst = sqlite3.connect(str(tmp))
+            with self.lock:
+                self.c.backup(dst)
+            dst.close()
+            tmp.replace(path)
+            shutil.copyfile(path, d / ".prints-latest.tmp")
+            (d / ".prints-latest.tmp").replace(d / "prints-latest.sqlite3")
+            for old in sorted(d.glob("prints-[0-9]*.sqlite3"))[:-keep]:
+                old.unlink()
+        except Exception as e:
+            with self.lock:
+                self._meta("backup_error", f"{type(e).__name__}: {e}"[:200])
+                self.c.commit()
+            raise
+        with self.lock:
+            self._meta("last_backup", str(self.clock()))
+            self._meta("backup_error", "")
+            self.c.commit()
+        return str(path)
+
+    def last_backup(self):
+        """-> (unix time or None, error or "")."""
+        t = self._meta("last_backup")
+        return (float(t) if t else None), (self._meta("backup_error") or "")
 
     # ---------- lookups ----------
     def rare_max(self):

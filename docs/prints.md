@@ -57,6 +57,10 @@ would quietly break recognition. A second engine means a second store.
    way; `restorePlay` brings back a retained rejected one; `detachRecord` returns a record's plays to pending when
    the record left the catalog.
 
+**Record changes.** When another record starts on the same play (a second deck, a quick swap), the identifier calls `splitPlay` at the cut: everything before it becomes a play of its own, which the identifier closes with its record; the rest keeps building.
+
+**Filed by themselves.** A pending play whose named songs clearly belong to one record you own (at least two of them on it, or the only one named, and no other record as good) is labelled `attributed` once that record is in the catalog: usually within minutes of it being added. A record missing from two catalog fetches in a row has its plays detached (one missing fetch is a hiccup, not a removal).
+
 Only `labelled` (and `provisional`, on its clean tracks) plays are matched. A play never matches itself
 (`exclude_play`).
 
@@ -74,6 +78,14 @@ A clip with too few rare prints is `thin`: nothing distinctive yet, ask again wi
 **confident** at 15 votes and 4× the best elsewhere. With the match comes the track at that point of the matched
 play (record, side, position, title, where it starts and ends), so the identifier can name the song and predict
 its end. The identifier still asks for two consistent answers in a row before it names a song.
+
+**What the library knows** (`listSides`): the sides of a record with labelled plays, and for a letterless record which catalog tracks each `?N` side covers. The identifier uses it to skip lookups that can't succeed (a first play of a side) and to tell a new physical side from a stored one.
+
+**The identification log** (`logIdentifications`): every attempt, local or recognizer, with its timing and score, kept in the store for tuning (how often the prints answered before the recognizer was needed).
+
+## <a id="backups"></a>Backups
+
+The library can't be rebuilt from anything else: it is every play you labelled. The store makes a consistent copy every day (`backup_dir`, default `<data>/backup`; `prints-YYYYMMDD.sqlite3` plus `prints-latest.sqlite3`) and keeps `backup_keep` (3). The component action `backup` makes one now. Its status turns yellow when the last backup is more than two days old or failed. Copy `backup_dir` off the host for real safety.
 
 ## <a id="failure"></a>When the store is unreachable
 
@@ -95,6 +107,7 @@ in place; nothing is dropped.
 | `keep_per_side` | 3 | labelled plays kept per side |
 | `retain_days` | 180 | rejected plays keep their prints this long (restorable) |
 | `pending_days` | 365 | unlabelled plays are kept this long |
+| `backup_dir` / `backup_keep` | `<data>/backup` / 3 | daily backups |
 | `MIN_SCORE` / `MIN_RATIO` | 15 / 4 | a confident match |
 | `RARE_TOP` | 2 % | most common share of distinct hashes left out of the rare passes |
 | `MIN_RARE` | 40 | rare prints a clip needs before it is worth a lookup |
