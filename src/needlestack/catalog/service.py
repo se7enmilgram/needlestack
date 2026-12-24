@@ -201,12 +201,17 @@ class CatalogService:
                 res = self.resolver.resolve({"artist": artist, "title": title}, heard=titles)
                 if res["status"] in ("found", "review"):              # the full name first: "(Original Motion
                     break                                             # Picture Soundtrack)" is part of the title
+        if (res is None or res["status"] not in ("found", "review")) and len(titles) > 1:
+            res = self._better_fit(artist, titles, {"tracks": []}, various)      # no album named, or not found
         if res is None or res["status"] not in ("found", "review"):
             if len(titles) == 1:                                      # one song: whose record? (decision 50)
                 alt, _ = self.resolver.release_with(artist, titles)
                 if alt:
                     self._suggest(play_id, alt, titles, [f"{titles[0]} is on {alt['draft']['title']} (Discogs)"])
             return
+        better = self._better_fit(artist, titles, res["draft"], various)
+        if better:
+            res = better
         d = res["draft"]
         try:
             existing = self.store.get(d["id"])
@@ -234,6 +239,27 @@ class CatalogService:
         else:
             self.store.add({**to_record(res), "evidence": evidence, "heard": titles,
                             "first_heard": self.store.feed_play(play_id)[0]["ts"]}, status="candidate")
+
+    def _better_fit(self, artist, titles, draft, various=False):
+        """Songs heard in order beat one song's album (decision 63). When the album the recognizer named doesn't carry
+        every heard song in order (it named a compilation: the same recordings are on the original album), look for
+        a record that carries more of them: Discogs by track, then the artist's MusicBrainz albums. -> resolve() | None."""
+        from .resolve import in_order
+        if len(titles) < 2 or various:
+            return None
+        have = in_order(rules.positions(draft["tracks"], titles))
+        if have == len(titles):
+            return None
+        best, n = None, have
+        for get in (lambda: self.resolver.release_with(artist, titles)[0], lambda: self.resolver.albums_with(artist, titles)):
+            if n == len(titles):
+                break
+            res = get()
+            if res and res.get("draft"):
+                k = in_order(rules.positions(res["draft"]["tracks"], titles))
+                if k > n:
+                    best, n = res, k
+        return best
 
     def _suggest(self, play_id, res, titles, evidence):
         """A candidate only, never committed: the owner confirms it."""

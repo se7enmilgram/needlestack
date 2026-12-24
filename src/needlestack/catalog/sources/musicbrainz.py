@@ -62,6 +62,15 @@ class MusicBrainz:
                 return [self._hit(g) for g in ok]
         return []
 
+    def artist_albums(self, artist, most=25):
+        """The artist's own albums (no compilations, live albums, soundtracks: those reuse recordings), oldest first."""
+        a = main_artist(artist)
+        res = self._ws("release-group", query=f"artist:{lucene(a)} AND primarytype:album", limit=50) or {}
+        groups = [g for g in res.get("release-groups", []) if not g.get("secondary-types")
+                  and same(main_artist(credit(g.get("artist-credit"))), a)]
+        groups.sort(key=lambda g: year_of(g.get("first-release-date")) or "9999")
+        return [self._hit(g) for g in groups[:most]]
+
     def _hit(self, g):
         return {"source": self.name, "ref": f"rg:{g['id']}", "artist": credit(g.get("artist-credit")),
                 "title": g["title"], "year": year_of(g.get("first-release-date")), "type": g.get("primary-type"),

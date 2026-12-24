@@ -158,6 +158,34 @@ class Resolver:
         res = self.resolve({"ref": ref}, heard=titles)
         return (res if res["status"] == "found" else None), False
 
+    def albums_with(self, artist, titles, most=12):
+        """The artist's MusicBrainz album carrying the most of `titles` in order (all of them wins at once), as a
+        resolve() result; None when none carries more than one. Recordings shared with a compilation are the case:
+        the recognizer names the compilation, the run of songs names the album."""
+        from .commit import positions as pos_of
+        mb = self.sources.get("musicbrainz")
+        if mb is None or "musicbrainz" not in self.lookups:
+            return None
+        try:
+            groups = mb.artist_albums(artist, most)
+        except SourceError:
+            return None
+        best = None
+        for g in groups:
+            try:
+                d = mb.draft(g["ref"], titles)
+            except SourceError:
+                continue
+            n = in_order(pos_of(d["tracks"], titles))
+            if n > 1 and (best is None or n > best[0]):
+                best = (n, g["ref"])
+            if n == len(titles):
+                break
+        if best is None:
+            return None
+        res = self.resolve({"ref": best[1]}, heard=titles)
+        return res if res["status"] == "found" else None
+
     def _match(self, src, primary, heard):
         artist = main_artist(primary["artist"])
         for h in src.search(primary["artist"], primary["title"]):
@@ -184,6 +212,16 @@ class Resolver:
                 (self.covers_dir / f).write_bytes(body)
                 return f"covers/{f}"
         return None
+
+
+def in_order(idx):
+    """How many heard songs a record carries in its running order: the longest increasing run of their positions."""
+    best = []
+    for i in (x for x in idx if x is not None):          # patience-sorting LIS: songs are few
+        import bisect
+        k = bisect.bisect_left(best, i)
+        best[k:k + 1] = [i]
+    return len(best)
 
 
 def to_record(res, **overrides):
