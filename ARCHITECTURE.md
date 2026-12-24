@@ -1,6 +1,6 @@
 # Needlestack — architecture (draft v0)
 
-> Status: **design draft; contracts + test kit + web-api event log built, components not yet.** Decisions so far: [DECISIONS.md](DECISIONS.md).
+> Status: **draft.** Built: contracts, test kit, web-api, catalog, console, intake, archive, sessions, panel, the fingerprint store (`prints`) and the identifier's decision core; the live identifier is still being ported. Decisions so far: [DECISIONS.md](DECISIONS.md).
 
 Play a record → it is **streamed** on your network, **identified** track by track, **logged**, matched to your
 **catalog**, and shown on a **web page** (now playing, player, the collection). Everything else is an optional output.
@@ -10,31 +10,61 @@ Audience: someone with a Raspberry Pi, a USB audio interface and a turntable, wh
 ## Components
 
 ```
-            ┌──────────────────────── Pi (has the audio) ────────────────────────┐
- turntable →│ capture ──► icecast ──► identifier                                 │
-   USB in   │ (ffmpeg)    (LAN        (sides, gaps, fingerprints, plays,         │
-            │              stream)     recognizers)                              │
-            └──────────────────────────────┬─────────────────────────────────────┘
-                                           │ HTTP (configured URLs)
-        ┌────────────────────── same host or any other ──────────────────────────┐
-        │ web-api   live state · event feed · /live.mp3 relay · admin API · LAN page│
-        │ catalog   records · metadata lookup · commit rules · questions · catalog.json│
-        │ outputs   (each optional) site-publish · events (MQTT/webhooks) · hls ·    │
-        │           notify · discord · logs                                         │
-        └───────────────────────────────────────────────────────────────────────────┘
+ turntable ─► USB audio interface ─► ALSA input (dsnoop: capture, archive recorder and session tap share it)
+
+┌──────────────────────────── Pi (has the audio) ───────────────────────────┐
+│  capture ─► icecast /live.mp3 ─► identifier                               │
+│  (encoder)  (LAN stream)          plays · tracks · gaps · the matcher ·   │
+│                                   recognizers (optional)                  │
+│                                        │ HTTP                             │
+│                                        ▼                                  │
+│                                   prints   the fingerprint library: the   │
+│                                   index, lookups, a play's lifecycle,     │
+│                                   labelling, retention, daily backup      │
+│  archive recorder (FLAC, optional) ─► spool ─► mover / write-only upload  │
+│  session tap (optional)                                                   │
+│  panel host (optional) ─► touch screen by the turntable                   │
+└────────────────────────────────────┬──────────────────────────────────────┘
+                                     │ HTTP to configured URLs
+┌────────────────────── same host or any other ─────────────────────────────┐
+│  web-api   event log + feed · live state · /live.mp3 relay · LAN page     │
+│  catalog   records · lookups · commit rules · review · catalog.json       │
+│  intake    (optional) photos of records → read → filed with the catalog   │
+│  sessions  (optional) listening sessions recorded from the tap            │
+│  archive   (optional) best take per side · music-library export           │
+│  console   private web UI over the admin APIs · Components page           │
+│  outputs   (each optional) site-publish · events (MQTT/webhooks) · hls ·  │
+│            notify · discord · logs                                        │
+└───────────────────────────────────────────────────────────────────────────┘
    static site: GitHub Pages template repo (or served by web-api on the LAN), reads config.json + catalog.json
    exposure (optional): none · tailscale-funnel sidecar · any HTTPS reverse proxy / CDN
 ```
+
+Who calls whom (all HTTP, all in [docs/api.md](docs/api.md)):
+
+- **identifier → prints**: open a play, add its prints, close it; look up clips; split a play at a record change;
+  which sides of a record are stored; the identification log.
+- **identifier, prints → web-api**: events (prints only for labelling, restoring and detaching).
+- **catalog → prints**: label a play when a review item is answered. **prints → catalog**: the catalog, for
+  attributing plays whose record arrived later and detaching records that left.
+- **archive, panel, outputs, catalog ← web-api**: the event feed. **console, cli → every component**: the admin
+  APIs, plus each component's status and actions (decision 60).
 
 | Component | Runs on | Owns | Core? |
 |---|---|---|---|
 | **capture** | Pi | — (ALSA device → encoder → Icecast) | core |
 | **icecast** | Pi | the LAN stream (`/live.mp3`) | core |
-| **identifier** | Pi (needs the audio) | `fingerprints.db` (library of plays), `plays.db` (history) | core |
+| **identifier** | Pi (needs the audio) | the live side: segmentation, the matcher, announcements | core |
+| **prints** | next to the identifier (or anywhere) | `prints.sqlite3`: plays, their prints, labels ([docs/prints.md](docs/prints.md)) | core |
 | **web-api** | anywhere (near the stream for the relay) | live state, event log, requests/presence state | core |
-| **catalog** | anywhere | `catalog.db`, `catalog.json` | core |
+| **catalog** | anywhere | `catalog.db`, `catalog.json`, the review queue | core |
 | **site** | GitHub Pages or web-api (LAN mode) | static assets only | core |
-| **cli** (`needlestack`) | anywhere | nothing — a thin client of the admin APIs | core |
+| **console** | anywhere on the LAN | nothing: a client of the admin APIs | core |
+| **cli** (`needlestack`) | anywhere | nothing: a thin client of the admin APIs | core |
+| **archive** | recorder on the Pi, the rest anywhere | lossless takes, best takes, the library export ([docs/archive.md](docs/archive.md)) | optional |
+| **sessions** | anywhere (tap on the Pi) | listening sessions | optional |
+| **intake** | anywhere (needs a vision model) | its photo queue ([docs/intake.md](docs/intake.md)) | optional |
+| **panel** | Pi (USB serial to the screen) | nothing: folds the feed into a screen ([docs/panel.md](docs/panel.md)) | optional |
 | outputs/* | anywhere | their own state, if any | optional |
 | exposure/* | wherever web-api is | — | optional |
 
