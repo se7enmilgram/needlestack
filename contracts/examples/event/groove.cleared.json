@@ -1,0 +1,11 @@
+{
+ "v": 1,
+ "seq": 10,
+ "ts": "2026-12-10T19:05:02Z",
+ "type": "groove.cleared",
+ "source": "identifier",
+ "data": {
+  "play_id": 1,
+  "t": 292.0
+ }
+}

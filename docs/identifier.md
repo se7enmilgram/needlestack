@@ -4,7 +4,7 @@ The identifier listens to the turntable and says what is playing. It finds where
 names each track, works out which record and side the play is, judges how good the play was, and stores the play's
 fingerprints so the next play of that side is recognised without help.
 
-**Status.** The decision core is built (`needlestack.identifier`: titles, records, the side matcher, segmentation, judging a play) and passes every decision case; it needs no audio. The fingerprint store is its own component ([prints.md](prints.md)). Not built yet: the live loop (capture in, recognizers, events out) and its operations. The behaviour below is what the prototype identifier does today (it has run
+**Status.** The decision core is built (`needlestack.identifier`: titles, records, the side matcher, segmentation, judging a play) and passes every decision case; it needs no audio. The fingerprint store is its own component ([prints.md](prints.md)). The live loop and its operations are built ([section 8](#live), decision 68) and tested on synthetic sides and on Olaf; not yet run against a real turntable. The behaviour below is what the prototype identifier does today (it has run
 every play since late 2026), written down so the port reproduces it on purpose rather than by accident. Every rule
 that came from a real incident says so, with the date, because those are the rules most likely to be "simplified"
 away. Rules marked **(target)** are where Needlestack deliberately differs from the prototype.
@@ -17,7 +17,7 @@ this document it tests. An implementation is conformant when it passes all of th
 Contents: [vocabulary](#vocabulary) · [interfaces](#interfaces) · [modes](#modes) ·
 [1. levels and segmentation](#segmentation) · [2. naming a track](#identification) ·
 [3. which record, which side](#resolution) · [4. announcements](#announce) · [5. judging a play](#quality) ·
-[6. a play's lifecycle](#lifecycle) · [7. robustness](#robustness) · [tunables](#tunables) · [cases](#cases) ·
+[6. a play's lifecycle](#lifecycle) · [7. robustness](#robustness) · [8. the live loop](#live) · [tunables](#tunables) · [cases](#cases) ·
 [differences from the prototype](#differences)
 
 ## <a id="vocabulary"></a>Vocabulary
@@ -34,7 +34,7 @@ Contents: [vocabulary](#vocabulary) · [interfaces](#interfaces) · [modes](#mod
 
 ## <a id="interfaces"></a>Interfaces
 
-**In:** PCM from capture (16 kHz mono is enough), the catalog (`catalog.json`: which records exist, their tracks
+**In:** audio, as 16 kHz mono (the local stream or an ALSA device: [section 8](#live)), the catalog (`catalog.json`: which records exist, their tracks
 and lengths), `announce` ("I'm putting this on"), `labelPlay` / `restorePlay` (a person's decisions).
 
 **Out:** events on the feed ([events.md](events.md)): `stream.changed`, `play.started`, `track.started`,
@@ -54,7 +54,8 @@ other threads, and events wait in an outbox (`[identifier] outbox_max`) while we
 | **local only** (default) | `[identifier] recognizers = []` | Unnamed: tracks start, the play is stored `pending`, a person labels it (`labelPlay`, or answering the catalog's question), then it is attributed. | Named from its own prints, usually within ~15 s of a track starting. |
 | **with a recognizer** | `recognizers = ["shazam"]` (opt-in; unofficial API, personal use) | Named by the recognizer; the record follows from the song titles. | Local prints first; the recognizer only when the prints don't know the record. |
 
-Everything below applies to both; the recognizer-only parts say so.
+Everything below applies to both; the recognizer-only parts say so. Separately, `[identifier] mode` is `live` (the
+identifier) or `shadow` (beside another identifier on the same library, storing nothing: [section 8](#live)).
 
 ## 1. <a id="segmentation"></a>Levels and segmentation
 
@@ -312,6 +313,46 @@ building ──side over──▶ labelled        record + side known, not suspe
 - **Outputs are isolated.** A slow notifier or a dead stream-title target never delays the audio path or other
   outputs.
 
+## 8. <a id="live"></a>The live loop
+
+`needlestack.identifier.live.Live`, run by `python -m needlestack.identifier.server` (decision 68). It is the
+prototype's loop rebuilt on the decision core above; these are the parts the sections above don't cover.
+
+- **Audio.** ffmpeg turns `[identifier] audio` into 16 kHz mono: `stream` reads `urls.stream` (the local Icecast
+  mount, as the prototype does), `device` reads `[capture] device` (an ALSA tap shared with the encoder and the
+  recorder). Not capture's session tap: it serves one reader, and that is a session.
+- **One clock.** Every schedule (lookups, recognizer tries, predicted track ends) runs on the audio's own clock,
+  seconds fed, not wall time: a recording fed faster than real time behaves as it did live. Tests and replays rely
+  on it.
+- **Prints.** One engine per play (`[identifier] engine`: Olaf through cffi from `olaf_dir`, version
+  `<commit>-eps2`; the store refuses prints from another engine). Its output is identical to the prototype's, so
+  both can share one library. Prints go to the store in numbered batches from a sender thread; a batch the store
+  already has is acknowledged, not added twice, so a store restart mid-side loses nothing.
+- **Play keys.** A play is opened as `ns-<start ms>-<nonce>`, the nonce per process: two identifiers sharing a
+  clock never get each other's play. A key the store already knows is only reused by a resume.
+- **The store down when a side starts.** Prints and events wait (the store is asked every 5 s); when it answers, the
+  events go out in order with the play's id. After a minute the play is identified but not stored.
+- **Closing** runs off the audio thread, retried for 15 minutes while the store is unreachable; `play.ended` carries
+  the status and quality the store decided. Plays under `retain_min_s` are rejected at once.
+- **Workers.** Lookups and recognizer calls run one at a time on a worker; the audio never waits for them. Events
+  wait in the outbox (`<data>/outbox.sqlite3`; beyond `outbox_max` the oldest go).
+- **Guesses.** When every recognizer try failed and the record is known: `track.identified` with `method: guess`,
+  the record's next track. Outputs show it as *probably*; it is never stored as a mark.
+- **Locked groove**: `groove.locked` and `groove.cleared` events. What to do about it (a light, a notification) is an
+  output's business.
+- **Side state** (`[identifier] side_state`): the file the archive recorder follows, as the prototype writes it
+  (`take`, `state` building/closed, `status`, `record_id`, `side`, `quality`, `marks`).
+- **Restarts.** SIGTERM saves `<data>/resume.json`; a restart within `resume_max_gap` reopens the same play by its
+  key and moves its clock on by the audio missed.
+- **Recognizer plugins** declare `name`, `clip_s` (how much audio) and `offsets` (whether they say where in the song
+  the clip starts: that enables the length schedule), and implement `identify(pcm, rate)`. `shazam` needs the
+  `shazam` extra.
+- **Shadow mode** (`mode = "shadow"`) looks plays up in a library another identifier owns and stores nothing: no
+  `openPlay`, no identification log, no side state; events go to `<data>/shadow-events.jsonl`, never to web-api.
+  `python -m needlestack.identifier.compare --shadow <file> --feed <web-api or file>` pairs its plays with the real
+  feed's by time and reports where titles, record and status agree, and how soon each track was named. That is how
+  the port is soaked beside the prototype before it takes over.
+
 ## <a id="tunables"></a>Tunables
 
 | Name | Default | Meaning |
@@ -390,15 +431,15 @@ lengths are the catalog's.
 
 | Prototype | Needlestack (target) |
 |---|---|
-| Reads the live MP3 stream back from Icecast | reads PCM from capture |
+| Reads the live MP3 stream back from Icecast | the same by default; or an ALSA device (`[identifier] audio`) |
 | Recognizer always on | local only by default; recognizers opt-in |
 | Calls outputs directly (stream titles, notifications, lights) | emits events; outputs are separate subscribers |
 | On-deck record shared through a file | web-api `fillRequest` → identifier `announce` |
-| Writes a side-state file for the archive recorder | the same state as part of `getState` / the feed (to be specified with the port) |
+| Writes a side-state file for the archive recorder | the same file (`[identifier] side_state`) |
 | Catalog fetched from the published site every 10 min | reads the catalog component (`getCatalog`) |
 | Tunables in environment variables | `[identifier]` config keys, defaults as above |
 | Songs on different sides of a lettered record can fit it together | they must share a side |
 
-Open for the port: whether the segmenter's quantities (music level, noise floor) are exposed in `getState` for
-calibration (the schema has `music_db` and `floor_db`); how a recognizer plugin declares its clip length and
-offset reporting; and whether `INTERLUDE_S` should scale with the side's length.
+Settled by the port: `getState` reports the segmenter's music level and noise floor (`music_db`, `floor_db`); a
+recognizer plugin declares `clip_s` and `offsets` ([section 8](#live)). Still open: whether `INTERLUDE_S` should
+scale with the side's length.

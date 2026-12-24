@@ -49,7 +49,9 @@
         "party.changed",
         "request.added",
         "request.voted",
-        "request.closed"
+        "request.closed",
+        "groove.locked",
+        "groove.cleared"
       ]
     },
     "source": {
@@ -397,6 +399,38 @@
           }
         }
       }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "groove.locked"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "$ref": "#/$defs/groove_locked"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "groove.cleared"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "$ref": "#/$defs/groove_cleared"
+          }
+        }
+      }
     }
   ],
   "$defs": {
@@ -547,7 +581,8 @@
             "local",
             "announced",
             "manual",
-            "recognizer"
+            "recognizer",
+            "guess"
           ]
         },
         "recognizer": {
@@ -993,6 +1028,48 @@
             "party_ended",
             "from_archive"
           ]
+        }
+      }
+    },
+    "groove_locked": {
+      "type": "object",
+      "required": [
+        "play_id",
+        "t"
+      ],
+      "additionalProperties": false,
+      "description": "The same audio has repeated once per revolution for ~17 s: a locked groove.",
+      "properties": {
+        "play_id": {
+          "$ref": "#/$defs/play_id"
+        },
+        "t": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Where on the play's clock."
+        },
+        "score": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Revolution self-similarity."
+        }
+      }
+    },
+    "groove_cleared": {
+      "type": "object",
+      "required": [
+        "play_id",
+        "t"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "play_id": {
+          "$ref": "#/$defs/play_id"
+        },
+        "t": {
+          "type": "number",
+          "minimum": 0
         }
       }
     }

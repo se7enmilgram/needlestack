@@ -1,0 +1,910 @@
+"""The identifier's live loop (docs/identifier.md): 0.5 s of 16 kHz mono PCM at a time in; plays, track starts,
+names and side state out.
+
+Built from the decision core (segment.Segmenter, matcher.SideMatcher) plus what the prototype's live loop learnt,
+rule by rule: local prints first (two in a row, thin clips wait, follow the predicted end, back off), recognizers
+when enabled (tries at fixed ages, a second opinion before announcing a name that doesn't fit, the length schedule),
+record changes split the play, an announcement is a preference, a restart within RESUME_MAX_GAP continues the play.
+
+Everything outside is injected: an engine factory (prints), a prints client (the store; None = no library), the
+recognizers, a feed (events), a catalog function, ``submit`` (where lookups run: one worker live, inline in tests),
+``closer`` (where closing a play runs) and a wall clock. Scheduling runs on the **audio's own clock** (seconds fed),
+so a recording replayed faster than real time behaves as the live stream did.
+
+Modes: ``live`` stores every play and writes the side state the archive recorder follows; ``shadow`` only looks
+plays up (nothing is stored, no side state, no identification log) and its events go to a file, so it can run beside
+another identifier on the same library (decision 68).
+"""
+from __future__ import annotations
+
+import array
+import collections
+import copy
+import json
+import math
+import os
+import secrets
+import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from . import groove as groove_mod
+from .matcher import SideMatcher
+from .outbox import iso
+from .printsclient import Building, Rejected, ShadowBuilding, Unavailable
+from .quality import judge
+from .records import owns, positions, preferences, side_letter
+from .segment import DROP_DB, FLOOR_DB, SIDE_END_SECS, WIN, Segmenter
+from .titles import hit, key as title_key
+
+RATE = 16000
+CHUNK_BYTES = int(RATE * WIN) * 2
+
+DEFAULTS = {
+    "local_every": 5.0, "local_min_age": 6.0, "local_after_end": 4.0, "local_misses": 3, "local_backoff": 30.0,
+    "local_thin_retry": 2.5, "id_at": [8, 30, 60], "id_at_with_library": [20, 35, 60], "recheck_s": 150,
+    "suspect_recheck_s": 15, "len_id_after": 12, "len_retry": 10, "boundary_lead": 3.0,
+    "on_deck_s": 2700, "flip_s": 600, "resume_max_gap": 60, "retain_min_s": 30, "idle_s": 300,
+}
+LEN_K_RANGE = (0.9, 1.1)
+CLIP_S = 12
+CLOSE_RETRY_S = 10
+CLOSE_GIVE_UP_S = 900
+
+
+def level_db(pcm):
+    a = array.array("h")
+    a.frombytes(pcm[: len(pcm) - len(pcm) % 2])
+    if sys.byteorder == "big":
+        a.byteswap()
+    if not a:
+        return -120.0
+    rms = math.sqrt(sum(x * x for x in a) / len(a))
+    return 20 * math.log10(rms / 32768) if rms > 0 else -120.0
+
+
+def track_len(rec, title):
+    """(track index, published length) of title on rec, or (None, None)."""
+    if not rec or not title:
+        return None, None
+    pos = positions(rec, [title])
+    if not pos:
+        return None, None
+    return pos[0], (rec["tracks"][pos[0]].get("len") or None)
+
+
+def _probe(m):
+    """A copy of a SideMatcher to try a song on without changing the real one (no catalog copy)."""
+    p = copy.copy(m)
+    p.titles, p.pos, p.albums, p.not_this = list(m.titles), list(m.pos), collections.Counter(m.albums), set(m.not_this)
+    return p
+
+
+def archive_status(closed, duration_s):
+    """The recorder's status for a closed play (archive.md): about keeping audio, not trusting prints."""
+    st = (closed or {}).get("status")
+    if (closed or {}).get("record_id"):
+        return "labelled" if st == "labelled" else "provisional"
+    if st == "pending":
+        return "pending"
+    return "unknown" if duration_s >= 60 and st != "rejected" else "rejected"
+
+
+class Play:
+    def __init__(self, t0, started, key):
+        self.t0, self.started, self.key = t0, started, key
+        self.id = None
+        self.building = None
+        self.engine = None
+        self.marks, self.cuts = [], []
+        self.index = 0
+        self.how = None
+        self.announced = None          # record_ref this play was announced as
+        self.held = []                 # events waiting for the store to give this play an id
+
+
+class Live:
+    def __init__(self, *, catalog, engine, engine_ref, feed, prints=None, recognizers=(), cfg=None, mode="live",
+                 submit=None, closer=None, clock=time.time, side_state=None, data_dir=None, log=None, groove=True,
+                 sync_prints=False):
+        self.cfg = {**DEFAULTS, **{k: v for k, v in (cfg or {}).items() if k in DEFAULTS}}
+        self.matcher_cfg = cfg or {}
+        self.catalog_fn, self.engine_make, self.engine_ref = catalog, engine, engine_ref
+        self.feed_out, self.prints, self.recognizers = feed, prints, list(recognizers)
+        self.mode, self.clock = mode, clock
+        self.log = log or (lambda *a: print(*a, flush=True))
+        self.side_state = Path(side_state) if side_state and mode == "live" else None
+        self.data = Path(data_dir) if data_dir else None
+        self.sync_prints = sync_prints
+        if submit is None:
+            pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="lookup")
+            submit = pool.submit
+        self._submit_fn = submit
+        self.closer = closer or (lambda fn: threading.Thread(target=fn, daemon=True, name="close").start())
+        self.lock = threading.RLock()
+        self.nonce = secrets.token_hex(3)
+        self.busy = False
+        self.t = 0.0
+        self.level = -120.0
+        self.seg = Segmenter(more_on_side=self._more_on_side)
+        clip = max([CLIP_S] + [getattr(r, "clip_s", CLIP_S) for r in self.recognizers])
+        self.ring = collections.deque(maxlen=int(clip / WIN))
+        self.play = None
+        self.matcher = None
+        self.last_side = None          # {"record_id", "ended"} of the side that just ended
+        self.announced = None          # {"record": record_ref, "at": wall}
+        self.stream_live, self.last_music = False, None
+        self.fp_ready = False
+        self.idlog = []
+        self.errors = collections.deque(maxlen=20)
+        self.groove = None
+        if groove:
+            try:
+                import numpy  # noqa: F401
+                self.groove = groove_mod.GrooveWatch(self._groove_lock, self._groove_clear, self._submit_raw)
+            except ImportError:
+                self.log("identifier: numpy isn't installed: no locked-groove watch")
+        self._reset_side()
+        self._new_track(0.0)
+        self._resume()
+
+    # ---------- helpers ----------
+    def catalog(self):
+        try:
+            albums = self.catalog_fn()
+        except Exception as e:
+            self._err(f"catalog: {e}")
+            return None
+        return albums
+
+    def _record(self, rid):
+        return next((a for a in (self.catalog() or []) if str(a.get("id")) == str(rid)), None) if rid else None
+
+    def _err(self, msg):
+        self.errors.append((self.clock(), msg))
+        self.log(f"identifier: {msg}")
+
+    def _submit_raw(self, fn, *args):
+        return self._submit_fn(fn, *args)
+
+    def _submit(self, fn, *args):
+        """A lookup on the worker; one at a time (the prototype's busy lock)."""
+        self.busy = True
+
+        def job():
+            try:
+                fn(*args)
+            except Exception as e:
+                self._err(f"{fn.__name__}: {type(e).__name__}: {e}")
+            finally:
+                self.busy = False
+        self._submit_fn(job)
+
+    def play_t(self):
+        return self.t - self.play.t0 if self.play else None
+
+    def emit(self, typ, data, play=None, ts=None):
+        ts = self.clock() if ts is None else ts
+        if play is not None and play.id is None:          # the store hasn't given this play an id yet
+            play.held.append((typ, data, ts))
+            return
+        if play is not None:
+            data = {"play_id": play.id, **data}
+        self.feed_out.emit(typ, data, ts)
+
+    @property
+    def local_on(self):
+        return self.prints is not None and self.fp_ready and not self.fp_skip
+
+    # ---------- the loop ----------
+    def feed(self, pcm):
+        with self.lock:
+            self.t += WIN
+            db = self.level = level_db(pcm)
+            is_music = db >= max(FLOOR_DB, self.seg.music_db - DROP_DB)
+            evs = self.seg.feed(db)
+            self.ring.append(pcm)
+            self._stream(is_music)
+            for e in evs:
+                if e["type"] == "play.started":
+                    self._start_play(e["t"])
+            p = self.play
+            if p is not None:
+                if p.id is None and p.building is None:
+                    self._open(p)
+                raws = p.engine.feed(pcm)
+                if p.building is not None:
+                    p.building.add(raws, self.play_t())
+                else:
+                    p.pre = getattr(p, "pre", []) + raws        # until the store answers
+            for e in evs:
+                if e["type"] == "gap":
+                    if self.groove:
+                        self.groove.reset()
+                elif e["type"] == "track.started":
+                    self._track_started(e["t"])
+                elif e["type"] == "play.ended":
+                    self._end_play(e)
+            if self.play is not None:
+                if self.groove and self.seg.quiet_n == 0:
+                    rec = self.matcher.record if self.matcher else None
+                    self.groove.set_rpm((rec or {}).get("rpm"))
+                    self.groove.feed(pcm)
+                self._schedule()
+
+    def _stream(self, is_music):
+        if is_music:
+            self.last_music = self.t
+            if not self.stream_live:
+                self.stream_live = True
+                self.emit("stream.changed", {"live": True})
+        elif self.stream_live and self.last_music is not None and self.t - self.last_music >= self.cfg["idle_s"]:
+            self.stream_live = False
+            self.emit("stream.changed", {"live": False})
+
+    # ---------- plays ----------
+    def _start_play(self, t_stream):
+        now = self.clock()
+        started = now - (self.t - t_stream)
+        p = Play(t_stream, started, f"ns-{int(started * 1000)}-{self.nonce}")   # unique even with a shared clock
+        p.engine = self.engine_make(0)
+        a = self.announced
+        if a and now - a["at"] > self.cfg["on_deck_s"]:
+            self.log(f"identifier: announcement of {a['record'].get('title') or a['record']['record_id']} lapsed")
+            self.announced = a = None
+        p.announced = a["record"] if a else None
+        self.play = p
+        self._reset_side()
+        if self.mode == "shadow":
+            p.id = self._shadow_id()
+            p.building = ShadowBuilding(p.id, p.engine.step_s, log=self.log)
+        self._open(p)
+        try:
+            self.fp_ready = self.prints is not None and self.prints.labelled() > 0
+        except (Unavailable, Rejected) as e:
+            self._err(f"library check: {e}")
+        self.emit("play.started", {"announced": p.announced} if p.announced else {}, play=p, ts=started)
+        self.emit("track.started", {"index": 0, "offset_s": 0.0}, play=p, ts=started)
+        p.marks.append({"start_t": 0.0, "source": "gap"})       # the play's first sound starts its first track
+        self._new_track(t_stream)
+        self.log(f"identifier: play {p.id or '(waiting for the store)'} started"
+                 + (f", announced: {p.announced.get('title') or p.announced['record_id']}" if p.announced else ""))
+
+    def _open(self, p):
+        """Ask the store for this play's id (live). A store that's down keeps the prints until it answers (tried
+        again with every chunk for the first minute, then the play goes unstored)."""
+        if self.mode != "live" or self.prints is None:
+            if p.id is None:
+                p.id = self._shadow_id()
+                p.building = ShadowBuilding(p.id, p.engine.step_s, log=self.log)
+                self._release(p)
+            return
+        if p.building is not None:
+            return
+        last = getattr(p, "open_tried", None)
+        if last is not None and self.t - last < 5:
+            return
+        p.open_tried = self.t
+        try:
+            r = self.prints.open_play(p.key, iso(p.started), self.engine_ref)
+        except (Unavailable, Rejected) as e:
+            if self.t - p.t0 >= 60 or isinstance(e, Rejected):
+                self._err(f"play not stored ({e}); identifying it anyway")
+                p.id = self._shadow_id()
+                p.building = ShadowBuilding(p.id, p.engine.step_s, log=self.log)
+                p.unstored = True
+                self._release(p)
+            return
+        if not r["created"]:                               # a key is opened once; a resume reopens its own
+            self._err(f"the store already had play key {p.key} (play {r['play_id']}): not storing this play")
+            p.id = self._shadow_id()
+            p.building = ShadowBuilding(p.id, p.engine.step_s, log=self.log)
+            p.unstored = True
+            self._release(p)
+            return
+        p.id = r["play_id"]
+        p.building = Building(self.prints, p.id, p.engine.step_s, next_seq=r["next_seq"], sync=self.sync_prints,
+                              log=self.log)
+        if getattr(p, "pre", None):
+            p.building.add(p.pre, self.t - p.t0)
+            p.pre = []
+        if self.side_state:
+            self._write_state({"take": str(p.id), "state": "building", "started": p.started, "replay": False})
+        self._release(p)
+
+    def _release(self, p):
+        held, p.held = p.held, []
+        for typ, data, ts in held:
+            self.emit(typ, data, play=p, ts=ts)
+
+    def _shadow_id(self):
+        n = 1
+        if self.data:
+            f = self.data / "shadow-seq"
+            try:
+                n = int(f.read_text()) + 1
+            except (OSError, ValueError):
+                n = 1
+            f.write_text(str(n))
+        else:
+            self._sid = getattr(self, "_sid", 0) + 1
+            n = self._sid
+        return n
+
+    def _reset_side(self):
+        cat = self.catalog() or []
+        prev = None
+        if self.last_side:
+            prev = {"record_id": self.last_side["record_id"], "ended_s_ago": self.clock() - self.last_side["ended"]}
+        ann = self.play.announced["record_id"] if self.play and self.play.announced else None
+        self.matcher = SideMatcher.from_config(cat, self.matcher_cfg, announced=ann, previous_side=prev,
+                                               flip_secs=self.cfg["flip_s"])
+        self.fp_skip = False
+        self.current = self.suspect = None
+        self.len_k, self.len_prev = 1.0, None
+
+    def _track_started(self, t_stream):
+        p = self.play
+        pt = t_stream - p.t0
+        p.marks.append({"start_t": round(pt, 2), "source": "gap"})
+        p.index += 1
+        self.current = None
+        self.emit("track.started", {"index": p.index, "offset_s": round(max(0.0, pt), 2)}, play=p,
+                  ts=self.clock() - (self.t - t_stream))
+        self._new_track(t_stream)
+
+    def _new_track(self, t_stream):
+        self.track_start = t_stream
+        self.attempts = list(self.cfg["id_at_with_library"] if self.local_on else self.cfg["id_at"]) \
+            if self.recognizers else []
+        self.next_recheck = None
+        self.matched = False
+        self.next_local = t_stream + self.cfg["local_min_age"]
+        self.local_until = -1e9
+        self.local_prev = None
+        self.local_misses = 0
+
+    def _more_on_side(self):
+        m = self.matcher
+        if m is None:
+            return False
+        rec, pos = m.record, m.pos
+        if rec and pos:
+            tr = rec.get("tracks") or []
+            i = pos[-1]
+            if i + 1 >= len(tr):
+                return False
+            a, b = side_letter(tr[i].get("n")), side_letter(tr[i + 1].get("n"))
+            return a == b
+        return bool(self.play and self.play.announced)    # announced: the record is known from the first second
+
+    # ---------- scheduling ----------
+    def _schedule(self):
+        p, now, c = self.play, self.t, self.cfg
+        pt, age = self.play_t(), now - self.track_start
+        if (self.local_on and p.building is not None and now >= self.next_local and pt >= c["local_min_age"]
+                and not self.busy):
+            self.next_local = now + c["local_every"]
+            secs = min(CLIP_S, max(c["local_min_age"], age))
+            if self.local_until > 0 and now > self.local_until:     # past a predicted end: only the audio since it
+                secs = min(secs, max(4.0, now - self.local_until))
+            raws = p.building.recent(secs, pt)
+            if raws:
+                self._submit(self._run_local, raws, pt, now, p)
+        if not self.recognizers:
+            return
+        due = bool((self.attempts and age >= self.attempts[0]) or
+                   (self.next_recheck is not None and now >= self.next_recheck))
+        if due and self._local_tracking(now):         # the library knows this record: no recognizer needed
+            if self.attempts and age >= self.attempts[0]:
+                self.attempts.pop(0)
+            self.next_recheck = now + c["recheck_s"]
+            due = False
+        if due and len(self.ring) == self.ring.maxlen and not self.busy:
+            if self.attempts and age >= self.attempts[0]:
+                self.attempts.pop(0)
+            self.next_recheck = None
+            last_try = not self.attempts and not self.matched
+            self._submit(self._run_id, b"".join(self.ring), last_try, pt, now, p)
+
+    def _local_tracking(self, now):
+        c = self.cfg
+        return self.prints is not None and now < self.local_until + c["local_after_end"] + 2 * c["local_every"]
+
+    # ---------- local prints ----------
+    def _scope(self):
+        if self.matcher and self.matcher.record:
+            return str(self.matcher.record["id"])
+        return self.play.announced["record_id"] if self.play and self.play.announced else None
+
+    def _idlog(self, **e):
+        if self.mode == "live" and self.play is not None and not getattr(self.play, "unstored", False):
+            e = {k: v for k, v in e.items() if v is not None}
+            self.idlog.append({"at": iso(self.clock()), **e})
+
+    def _run_local(self, raws, pt, now, p):
+        c = self.cfg
+        t0 = time.monotonic()
+        try:
+            r = self.prints.query(raws, record_id=self._scope(),
+                                  exclude_play=p.id if self.mode == "live" and not getattr(p, "unstored", False)
+                                  else None)
+        except (Unavailable, Rejected) as e:
+            with self.lock:
+                self._err(f"lookup: {e}")
+                self.local_misses += 1
+                self.next_local = now + c["local_backoff"]
+            return
+        ms = round((time.monotonic() - t0) * 1000, 1)
+        with self.lock:
+            if p is not self.play:
+                return
+            if r.get("thin"):          # nothing distinctive yet (a held note, hum): retry soon; a run backs off
+                self._idlog(source="local", play_id=p.id, t=round(pt, 2), ms=ms, result="thin")
+                self.local_misses += 1
+                self.next_local = now + (c["local_backoff"] if self.local_misses >= c["local_misses"]
+                                         else c["local_thin_retry"])
+                return
+            m = r.get("match")
+            tr = (m or {}).get("track") if m and m.get("confident") else None
+            if not tr or not tr.get("title"):
+                self._idlog(source="local", play_id=p.id, t=round(pt, 2), ms=ms, result="none",
+                            score=(m or {}).get("score"), second=(m or {}).get("second"))
+                self.local_prev = None
+                self.local_misses += 1
+                if self.local_misses >= c["local_misses"]:     # not in the library (or worn audio): search slowly
+                    self.next_local = now + c["local_backoff"]
+                return
+            self.local_misses = 0
+            prev, self.local_prev = self.local_prev, (m["play_id"], m["t"], pt, tr["title"])
+            ok = (prev is not None and prev[0] == m["play_id"] and prev[3] == tr["title"]
+                  and abs((m["t"] - prev[1]) - (pt - prev[2])) < 2.0)
+            self._idlog(source="local", play_id=p.id, t=round(pt, 2), match_play=m["play_id"], match_t=m["t"],
+                        speed=m["speed"], score=m["score"], second=m["second"], ms=ms,
+                        result=(tr["title"] + ("" if ok else " (1st)"))[:300])
+            if not ok:
+                return
+            left = ((tr.get("end_t") or m["t"]) - m["t"]) / (1 + m["speed"])
+            self.local_until = now + max(0.0, left)
+            self.next_local = self.local_until + c["local_after_end"]
+            self.local_prev = None                       # the next track needs its own two in a row
+            k = tr.get("shazam_key") or f"local:{tr['record_id']}:{tr['pos']}"
+            start_here = pt - (m["t"] - tr["start_t"])   # where this track began on THIS play
+            if k != self.current:
+                self.track_start = now - (pt - start_here)
+                rec = self._record(tr["record_id"])
+                artist = tr.get("artist") or (rec or {}).get("artist") or ""
+                self._identified("local", {"title": tr["title"], "artist": artist, "key": k, "isrc": tr.get("isrc")},
+                                 record_id=tr["record_id"], mark_t=start_here,
+                                 evidence=[f"{m['score']} matching prints (next best {m['second']}) at "
+                                           f"{100 * m['speed']:+.2f}% speed", f"play {m['play_id']} at {m['t']:.0f}s"])
+
+    # ---------- naming ----------
+    def _identified(self, source, song, record_id=None, album=None, mark_t=None, evidence=(), method=None):
+        p, m = self.play, self.matcher
+        self.matched = True
+        self.attempts = []
+        self.suspect = None
+        if song["key"] == self.current:
+            return
+        self.current = song["key"]
+        before = m.state("before")
+        st = m.heard(source, song["title"], song.get("artist") or "", album=album, record_id=record_id)
+        rid = st["record_id"]
+        if before["record_id"] and rid and rid != before["record_id"]:
+            self._record_changed(before, song["title"])
+        if source != "local":
+            self._check_library(song["title"])
+        if self.announced and rid and rid == self.announced["record"]["record_id"]:
+            self.log("identifier: the announced record is playing: announcement fulfilled")
+            self.announced = None
+        if mark_t is not None:
+            mk = {"start_t": round(mark_t, 2), "source": "local" if source == "local" else "recognizer",
+                  "title": song["title"], "artist": song.get("artist") or ""}
+            if song.get("key") and source != "local":
+                mk["shazam_key"] = str(song["key"])
+            if song.get("isrc"):
+                mk["isrc"] = song["isrc"]
+            p.marks.append(mk)
+        p.how = "local" if source == "local" else "recognizer"
+        rec = m.record
+        track = {"title": song["title"]}
+        if song.get("artist"):
+            track["artist"] = song["artist"]
+        if rec:
+            track.update(album=rec.get("title") or "", record_id=str(rec["id"]))
+            if st["side"]:
+                track["side"] = st["side"]
+            if m.pos and rec["tracks"][m.pos[-1]].get("n"):
+                track["n"] = str(rec["tracks"][m.pos[-1]]["n"])
+            if rec.get("cover"):
+                track["image"] = rec["cover"]
+        elif album:
+            track["album"] = album
+        if "image" not in track and song.get("image"):
+            track["image"] = song["image"]
+        data = {"index": p.index, "track": {k: v for k, v in track.items() if v != ""},
+                "method": "local" if source == "local" else "recognizer", "evidence": list(evidence) or [source]}
+        if source != "local":
+            data["recognizer"] = source
+        self.emit("track.identified", data, play=p)
+        self.log(f"identifier: {source}: {song.get('artist')} - {song['title']}"
+                 + (f" -> {rec.get('title')} side {st['side']}" if rec else "") + f" ({st['why']})")
+
+    def _record_changed(self, before, title):
+        """Another owned record started on this play: note where to cut (the gap before the new record's first
+        track, else that track's estimated start). The play is split there when it closes."""
+        p = self.play
+        now_t = self.play_t()
+        starts = [mk["start_t"] for mk in p.marks if mk.get("title") and title_key(mk["title"]) == title_key(title)]
+        t0 = starts[-1] if starts else now_t - (self.t - self.track_start)
+        floor = p.cuts[-1]["t"] if p.cuts else 0.0
+        gaps = [mk["start_t"] for mk in p.marks if not mk.get("title") and t0 - 30 <= mk["start_t"] <= t0 + 5
+                and mk["start_t"] > floor]
+        cut = max(floor + 1.0, min(now_t, gaps[-1] if gaps else t0))
+        mine = lambda mk: bool(mk.get("title")) and title_key(mk["title"]) == title_key(title)   # noqa: E731
+        p.cuts.append({"t": round(cut, 2), "record_id": before["record_id"], "side": before["side"],
+                       "how": p.how, "marks": [mk for mk in p.marks if mk["start_t"] < cut and not mine(mk)]})
+        p.marks = [dict(mk, start_t=max(mk["start_t"], round(cut, 2))) for mk in p.marks
+                   if mk["start_t"] >= cut or mine(mk)]
+        self.fp_skip, self.local_prev = False, None
+        self.log(f"identifier: record changed on play {p.id}: split at {cut:.1f}s ({'gap' if gaps else 'track start'})")
+
+    def _check_library(self, title):
+        """A recognizer named the record: with no labelled play of this side, local lookups can't succeed: stop them
+        for the rest of the side. An unknown record keeps searching (the recognizer may be misnaming one we own)."""
+        rec = self.matcher.record
+        if self.prints is None or not rec or self.play is None:
+            return
+        try:
+            stored = self.prints.sides(str(rec["id"]))["sides"]
+        except (Unavailable, Rejected) as e:
+            self._err(f"library check: {e}")
+            return
+        letters = {s["side"] for s in stored}
+        i, _ = track_len(rec, title)
+        side = side_letter(rec["tracks"][i].get("n")) if i is not None else ""
+        if not stored:
+            skip = True
+        elif side:
+            skip = side not in letters
+        elif i is not None and all(s["side"].startswith("?") for s in stored):
+            skip = not any((s.get("first") or 1) - 1 <= i <= (s.get("last") or 1e9) - 1 for s in stored)
+        else:
+            skip = False
+        if skip != self.fp_skip:
+            self.fp_skip = skip
+            self.log(f"identifier: {rec.get('title')} side {side or '?'} "
+                     + ("isn't in the library: local lookups off for this side" if skip else "is in the library"))
+
+    # ---------- recognizers ----------
+    def _run_id(self, pcm, last_try, pt, now, p):
+        got, src = None, None
+        for rz in self.recognizers:
+            n = int(getattr(rz, "clip_s", CLIP_S) * RATE) * 2
+            t0 = time.monotonic()
+            try:
+                got = rz.identify(pcm[-n:], RATE)
+            except Exception as e:
+                self._err(f"{rz.name}: {type(e).__name__}: {e}")
+                got = None
+            with self.lock:
+                self._idlog(source=rz.name, play_id=p.id, t=round(pt, 2), ms=round((time.monotonic() - t0) * 1000, 1),
+                            result=((got or {}).get("title") or "none")[:300])
+            if got:
+                src, clip_s = rz, getattr(rz, "clip_s", CLIP_S)
+                break
+        with self.lock:
+            if p is not self.play:
+                return
+            c, m = self.cfg, self.matcher
+            if got:
+                got["key"] = str(got.get("key") or f"{src.name}:{title_key(got.get('artist'))}:{title_key(got['title'])}")
+            if got and got["key"] != self.current and got["key"] != self.suspect:
+                why = None
+                st = _probe(m).heard(src.name, got["title"], got.get("artist") or "", album=got.get("album"))
+                cat = self.catalog()
+                if m.record and m.fit >= m.settled_fit:
+                    if st["record_id"] != str(m.record["id"]):
+                        why = f"doesn't continue {m.record.get('title')}"
+                elif cat and not owns(cat, got.get("artist") or "", got["title"]):
+                    why = "not on any record you own"
+                if why:                                  # a second opinion before announcing
+                    self.suspect = got["key"]
+                    self.attempts = [self.t - self.track_start + c["suspect_recheck_s"]]
+                    self.log(f"identifier: held for a re-check ({why}): {got.get('artist')} - {got['title']}")
+                    return
+            if got:
+                mark_t = None
+                if got.get("offset") is not None and got["key"] != self.current:
+                    mark_t = pt - clip_s - float(got["offset"])
+                ev = [f"{src.name}: {got['title']}" + (f" by {got['artist']}" if got.get("artist") else "")
+                      + (f" [{got['album']}]" if got.get("album") else "")]
+                self._identified(src.name, got, album=got.get("album"), mark_t=mark_t, evidence=ev)
+            elif last_try:
+                self._guess()
+            self.next_recheck = now + c["recheck_s"]
+            if got and got.get("offset") is not None:
+                self._schedule_by_length(got, now - clip_s)
+
+    def _guess(self):
+        """No match after every try and the record is known: it's probably the record's next track."""
+        m, p = self.matcher, self.play
+        self.current = None
+        rec, pos = m.record, m.pos
+        if not (rec and pos and pos[-1] + 1 < len(rec["tracks"])):
+            self.log("identifier: no match after every try")
+            return
+        nxt = rec["tracks"][pos[-1] + 1]
+        if side_letter(nxt.get("n")) != side_letter(rec["tracks"][pos[-1]].get("n")):
+            return
+        track = {"title": nxt["title"], "artist": rec.get("artist") or "", "album": rec.get("title") or "",
+                 "record_id": str(rec["id"])}
+        if side_letter(nxt.get("n")):
+            track["side"] = side_letter(nxt.get("n"))
+        if nxt.get("n"):
+            track["n"] = str(nxt["n"])
+        self.emit("track.identified", {"index": p.index, "track": {k: v for k, v in track.items() if v},
+                                       "method": "guess",
+                                       "evidence": [f"no match after every try; next on {rec.get('title')}"]}, play=p)
+        self.log(f"identifier: no match; probably {nxt['title']} (next on {rec.get('title')})")
+
+    def _schedule_by_length(self, got, clip_start):
+        """The recognizer said where in the song this clip starts: with the published length, try again just after
+        the song should end (first plays of gapless sides announce on time). clip_start = audio-clock time."""
+        c = self.cfg
+        i, L = track_len(self.matcher.record, got["title"])
+        if not L:
+            return
+        start = clip_start - float(got["offset"]) * self.len_k
+        pv = self.len_prev
+        if pv and i == pv["i"] + 1 and LEN_K_RANGE[0] < (start - pv["start"]) / pv["len"] < LEN_K_RANGE[1]:
+            self.len_k = (start - pv["start"]) / pv["len"]
+            start = clip_start - float(got["offset"]) * self.len_k
+        if not pv or pv["i"] != i:
+            self.len_prev = {"i": i, "start": start, "len": L}
+        end = start + L * self.len_k
+        now = self.t
+        if end < now - 120:
+            return
+        self.next_recheck = max(end + c["len_id_after"], now + c["len_retry"])
+        self.next_local = max(self.next_local, end - c["boundary_lead"])
+
+    # ---------- a play ends ----------
+    def _end_play(self, e):
+        p, m = self.play, self.matcher
+        self.play = None
+        duration = round(max(0.0, e["end"] - p.t0), 1)
+        st = m.state("side over")
+        rid, side, how = st["record_id"], st["side"], p.how
+        if not rid and p.announced and not m.titles:     # nothing heard contradicts what was announced
+            rid, side, how = p.announced["record_id"], p.announced.get("side"), "announced"
+        self.last_side = {"record_id": rid, "ended": self.clock()} if rid else None
+        marks = list(p.marks)
+        self.current = None
+        if self.groove:
+            self.groove.reset()
+        ended_ts = self.clock() - (self.t - e["end"])
+        if p.id is None:                                   # the store never answered: nothing to close
+            self._err("play ended before the store gave it an id: not stored")
+            return
+        if self.mode != "live" or getattr(p, "unstored", False) or self.prints is None:
+            q = self._judge_here(rid, side, marks, duration)
+            status = "rejected" if duration < self.cfg["retain_min_s"] else ("labelled" if rid else "pending")
+            self.emit("play.ended", {"duration_s": duration, "quality": q, "status": status}, play=p, ts=ended_ts)
+            self.log(f"identifier: play {p.id} ended ({duration:.0f}s, {status}, {q})")
+            return
+        body = {"duration_s": duration, "marks": marks}
+        if rid:
+            body["record_id"] = rid
+            if side:
+                body["side"] = side
+            body["how"] = how or "local"
+        if duration < self.cfg["retain_min_s"]:
+            body = {"duration_s": duration, "marks": marks, "reason": f"too short ({duration:.0f}s)"}
+        cuts = list(p.cuts)
+        self.closer(lambda: self._close(p, body, cuts, duration, ended_ts))
+
+    def _judge_here(self, rid, side, marks, duration):
+        """Shadow / unstored plays: judge from this play's own marks (the store does it for stored plays)."""
+        rec = self._record(rid)
+        if not rec or not side:
+            return "partial"
+        tracks = rec.get("tracks") or []
+        on_side = [i for i, t in enumerate(tracks) if side_letter(t.get("n")) == side] if not side.startswith("?") \
+            else list(range(len(tracks)))
+        pos_of = {i: n for n, i in enumerate(on_side, 1)}
+        heard = []
+        for mk in sorted((x for x in marks if x.get("title")), key=lambda x: x["start_t"]):
+            i = next((j for j in on_side if hit(mk["title"], tracks[j].get("title"))), None)
+            if i is not None and all(h["pos"] != pos_of[i] for h in heard):
+                heard.append({"pos": pos_of[i], "start_t": mk["start_t"], "end_t": None, "source": mk["source"]})
+        for a, b in zip(heard, heard[1:]):
+            a["end_t"] = b["start_t"]
+        if not heard:
+            return "partial"
+        side_tracks = [{"pos": pos_of[i], "len": tracks[i].get("len")} for i in on_side]
+        return judge(side, side_tracks, heard, duration)["verdict"]
+
+    def _close(self, p, body, cuts, duration, ended_ts):
+        """Closing thread: split off earlier records, close, then say how the play ended. Retries while the store
+        is unreachable (CLOSE_GIVE_UP_S), so a store restart at the end of a side loses nothing."""
+        deadline = time.monotonic() + CLOSE_GIVE_UP_S
+
+        def call(fn, *a):
+            while True:
+                try:
+                    return fn(*a)
+                except Unavailable as e:
+                    if self.sync_prints or time.monotonic() > deadline:
+                        raise
+                    self._err(f"closing play {p.id}: {e}; retrying")
+                    time.sleep(CLOSE_RETRY_S)
+        try:
+            p.building.stop()
+            lo = 0.0
+            for cut in cuts:
+                part = call(self.prints.split_play, p.id, cut["t"])
+                pb = {"duration_s": round(cut["t"], 1), "marks": cut["marks"]}
+                if cut["record_id"]:
+                    pb.update(record_id=cut["record_id"], how=cut["how"] or "local")
+                    if cut["side"]:
+                        pb["side"] = cut["side"]
+                r = call(self.prints.close_play, part["play_id"], pb)
+                self.log(f"identifier: play {p.id} split at {cut['t']:.1f}s -> play {part['play_id']} {r['status']}")
+                lo = cut["t"]
+            r = call(self.prints.close_play, p.id, body)
+        except (Unavailable, Rejected) as e:
+            self._err(f"closing play {p.id} failed: {e}")
+            r = {"status": "pending"}
+        q = r.get("quality") or ("partial" if r.get("status") != "rejected" else "suspect")
+        with self.lock:
+            self.emit("play.ended", {"duration_s": duration, "quality": q, "status": r.get("status") or "pending"},
+                      play=p, ts=ended_ts)
+            if self.side_state:
+                doc = {"take": str(p.id), "state": "closed", "status": archive_status(r, duration),
+                       "record_id": r.get("record_id"), "side": r.get("side"), "quality": r.get("qscore"),
+                       "marks": [{"t": mk["start_t"], "title": mk["title"], "artist": mk.get("artist") or "",
+                                  "source": mk["source"]} for mk in body["marks"] if mk.get("title")],
+                       "started": p.started}
+                self._write_state(doc)
+        self.log(f"identifier: play {p.id} closed: {r.get('status')}"
+                 + (f" ({r.get('record_id')} side {r.get('side')}, {q})" if r.get("record_id") else ""))
+
+    def _write_state(self, doc):
+        tmp = self.side_state.with_name(self.side_state.name + ".tmp")
+        tmp.write_text(json.dumps(doc))
+        os.replace(tmp, self.side_state)
+
+    # ---------- locked groove ----------
+    def _groove_lock(self, score):
+        with self.lock:
+            p = self.play
+            if p is None:
+                return
+            self.emit("groove.locked", {"t": round(self.play_t(), 1), "score": round(score, 3)}, play=p)
+            self._idlog(source="groove", play_id=p.id, t=round(self.play_t(), 2), score=int(score * 100),
+                        result="locked")
+            self.log(f"identifier: LOCKED GROOVE? the same revolution repeating (similarity {score:.2f})")
+
+    def _groove_clear(self):
+        with self.lock:
+            p = self.play
+            if p is None:
+                return
+            self.emit("groove.cleared", {"t": round(self.play_t(), 1)}, play=p)
+            self._idlog(source="groove", play_id=p.id, t=round(self.play_t(), 2), result="cleared")
+
+    # ---------- announcements ----------
+    def announce(self, record_ref):
+        """record_ref = {"record_id", "artist"?, "title"?, "side"?} (already resolved). -> play id it applies to,
+        or None (the next play)."""
+        with self.lock:
+            self.announced = {"record": record_ref, "at": self.clock()}
+            p, m = self.play, self.matcher
+            if p is not None and m is not None and m.record is None:
+                p.announced = record_ref
+                prev = None
+                if self.last_side:
+                    prev = {"record_id": self.last_side["record_id"],
+                            "ended_s_ago": self.clock() - self.last_side["ended"]}
+                m.prefer = preferences(record_ref["record_id"], prev, self.cfg["flip_s"])
+                return p.id
+            return None
+
+    # ---------- restarts ----------
+    def _resume_file(self):
+        return self.data / "resume.json" if self.data else None
+
+    def suspend(self):
+        """Shutdown mid-side: save what a restart needs to carry on with the same play."""
+        f = self._resume_file()
+        if f is None or self.mode != "live":
+            return
+        with self.lock:
+            p = self.play
+            if f.exists():
+                f.unlink()
+            if p is None or p.id is None or getattr(p, "unstored", False):
+                return
+            p.building.flush(wait=True)
+            m = self.matcher
+            st = {"saved": self.clock(), "key": p.key, "play_id": p.id, "started": p.started, "t": self.play_t(),
+                  "marks": p.marks, "cuts": p.cuts, "index": p.index, "how": p.how, "announced": p.announced,
+                  "current": self.current,
+                  "matcher": {"titles": m.titles, "record_id": str(m.record["id"]) if m.record else None,
+                              "pos": m.pos, "misfits": m.misfits, "albums": dict(m.albums),
+                              "not_this": sorted(m.not_this)}}
+            f.write_text(json.dumps(st))
+            self.log(f"identifier: play {p.id} suspended at {st['t']:.0f}s "
+                     f"(resumable for {self.cfg['resume_max_gap']:.0f}s)")
+
+    def _resume(self):
+        f = self._resume_file()
+        if f is None or self.mode != "live" or self.prints is None or not f.exists():
+            return
+        try:
+            st = json.loads(f.read_text())
+            f.unlink()
+        except (OSError, ValueError):
+            return
+        gap = self.clock() - st.get("saved", 0)
+        if gap > self.cfg["resume_max_gap"]:
+            self.log(f"identifier: not resuming play {st.get('play_id')} (stopped {gap:.0f}s ago)")
+            return
+        try:
+            r = self.prints.open_play(st["key"], iso(st["started"]), self.engine_ref)
+        except (Unavailable, Rejected) as e:
+            self.log(f"identifier: not resuming play {st.get('play_id')}: {e}")
+            return
+        if r["created"] or r["play_id"] != st["play_id"]:
+            self.log(f"identifier: not resuming play {st['play_id']}: it's no longer building")
+            return
+        pt = st["t"] + gap                                  # the audio missed during the restart advances the clock
+        p = Play(self.t - pt, st["started"], st["key"])
+        p.id = r["play_id"]
+        p.engine = self.engine_make(round(pt / (128 / 16000)))
+        p.building = Building(self.prints, p.id, p.engine.step_s, next_seq=r["next_seq"], sync=self.sync_prints,
+                              log=self.log)
+        p.marks, p.cuts, p.index, p.how, p.announced = st["marks"], st["cuts"], st["index"], st["how"], st["announced"]
+        self.play = p
+        self._reset_side()
+        ms, m = st["matcher"], self.matcher
+        m.titles, m.pos, m.misfits = ms["titles"], ms["pos"], ms["misfits"]
+        m.albums, m.not_this = collections.Counter(ms["albums"]), set(ms["not_this"])
+        m.record = m.by_id.get(ms["record_id"]) if ms["record_id"] else None
+        self.current = st.get("current")
+        self.seg.playing = True
+        try:
+            self.fp_ready = self.prints.labelled() > 0
+        except (Unavailable, Rejected):
+            pass
+        self._new_track(self.t)
+        self.log(f"identifier: play {p.id} RESUMED at {pt:.0f}s ({gap:.1f}s missed)")
+
+    # ---------- background ----------
+    def flush(self):
+        """Background: deliver queued events and the identification log."""
+        sent = self.feed_out.flush()
+        if self.idlog and self.prints is not None:
+            with self.lock:
+                batch, self.idlog = self.idlog[:500], self.idlog[500:]
+            try:
+                self.prints.log(batch)
+            except (Unavailable, Rejected) as e:
+                if isinstance(e, Unavailable):
+                    with self.lock:
+                        self.idlog = (batch + self.idlog)[-5000:]
+        return sent
+
+    def state(self):
+        with self.lock:
+            p = self.play
+            out = {"playing": p is not None, "level_db": round(min(0.0, self.level), 1),
+                   "music_db": round(self.seg.music_db, 1), "floor_db": round(self.seg.floor_db, 1),
+                   "outbox": self.feed_out.depth()}
+            if p is not None and p.id is not None:
+                out.update(play_id=p.id, track_index=p.index)
+            return out

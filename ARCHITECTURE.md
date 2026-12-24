@@ -1,6 +1,6 @@
 # Needlestack — architecture (draft v0)
 
-> Status: **draft.** Built: contracts, test kit, web-api, catalog, console, intake, archive, sessions, panel, the fingerprint store (`prints`) and the identifier's decision core; the live identifier is still being ported. Decisions so far: [DECISIONS.md](DECISIONS.md).
+> Status: **draft.** Built: contracts, test kit, web-api, catalog, console, intake, archive, sessions, panel, the fingerprint store (`prints`), the identifier's decision core and its live loop (not yet run on a real turntable: next is a shadow soak beside the prototype). Decisions so far: [DECISIONS.md](DECISIONS.md).
 
 Play a record → it is **streamed** on your network, **identified** track by track, **logged**, matched to your
 **catalog**, and shown on a **web page** (now playing, player, the collection). Everything else is an optional output.

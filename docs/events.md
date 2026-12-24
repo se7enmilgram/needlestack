@@ -26,8 +26,10 @@ Contract: [`contracts/schemas/event.schema.json`](../contracts/schemas/event.sch
 | `stream.changed` | identifier | Music is / isn't reaching the stream (`live`). |
 | `play.started` | identifier | A side began. `announced` present if someone said what it is. |
 | `track.started` | identifier | A new track within the play (after a gap). Title unknown yet. |
-| `track.identified` | identifier | The current track has a name. `method` local / announced / manual / recognizer, with `evidence`. |
+| `track.identified` | identifier | The current track has a name. `method` local / announced / manual / recognizer, with `evidence`; `guess` = nothing matched after every recognizer try and this is the known record's next track (show it as *probably*; it is never stored as a mark). |
 | `play.ended` | identifier | The side ended. `quality` clean/partial/suspect; `status` how it was stored. |
+| `groove.locked` | identifier | The same audio has repeated once per revolution for ~17 s (`t` on the play's clock, `score` 0..1): the needle is stuck. The play goes on. |
+| `groove.cleared` | identifier | Playing on after a locked groove. |
 | `play.labelled` | prints | A stored play now belongs to a record side (immediately, or later by attribution). |
 | `play.rejected` | prints | A play was set aside (kept until `retained_until`, can be restored). |
 | `play.restored` | prints, cli | A rejected play is back. |

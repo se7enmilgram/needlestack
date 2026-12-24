@@ -149,6 +149,135 @@
      "minimum": 100,
      "default": 100000,
      "description": "Events queued locally while web-api is unreachable."
+    },
+    "mode": {
+     "enum": [
+      "live",
+      "shadow"
+     ],
+     "default": "live",
+     "description": "live stores every play and writes the side state; shadow runs beside another identifier on the same library: lookups only, nothing stored, events to <data>/shadow-events.jsonl (decision 68)."
+    },
+    "audio": {
+     "enum": [
+      "stream",
+      "device"
+     ],
+     "default": "stream",
+     "description": "stream reads urls.stream (the local Icecast mount); device reads [capture] device (an ALSA tap shared with the encoder). ffmpeg turns either into 16 kHz mono."
+    },
+    "listen": {
+     "type": "string",
+     "default": "0.0.0.0:8082"
+    },
+    "data": {
+     "type": "string",
+     "default": "/data/identifier",
+     "description": "Outbox, resume state, shadow events."
+    },
+    "engine": {
+     "x-open-enum": true,
+     "enum": [
+      "olaf"
+     ],
+     "default": "olaf",
+     "description": "Print engine; must match the fingerprint store's."
+    },
+    "olaf_dir": {
+     "type": "string",
+     "default": "",
+     "description": "Directory with libolaf and the olaf_cffi module (Olaf, AGPL-3.0, built outside Needlestack); its COMMIT file names the engine version."
+    },
+    "side_state": {
+     "type": "string",
+     "default": "",
+     "description": "Path of the side state file the archive recorder follows (archive.md); empty = none. Never written in shadow mode."
+    },
+    "local_every": {
+     "type": "number",
+     "minimum": 0,
+     "default": 5,
+     "description": "Seconds between local lookups while a track is unnamed."
+    },
+    "local_min_age": {
+     "type": "number",
+     "minimum": 0,
+     "default": 6,
+     "description": "Seconds into a track before the first local lookup."
+    },
+    "local_misses": {
+     "type": "integer",
+     "minimum": 1,
+     "default": 3,
+     "description": "Misses in a row before local lookups back off."
+    },
+    "local_backoff": {
+     "type": "number",
+     "minimum": 0,
+     "default": 30,
+     "description": "Seconds between local lookups after backing off."
+    },
+    "id_at": {
+     "type": "array",
+     "items": {
+      "type": "number",
+      "minimum": 0
+     },
+     "default": [
+      8,
+      30,
+      60
+     ],
+     "description": "Recognizer tries, seconds into a track."
+    },
+    "id_at_with_library": {
+     "type": "array",
+     "items": {
+      "type": "number",
+      "minimum": 0
+     },
+     "default": [
+      20,
+      35,
+      60
+     ],
+     "description": "...when the library can answer (local lookups get their chance first)."
+    },
+    "recheck_s": {
+     "type": "number",
+     "minimum": 0,
+     "default": 150,
+     "description": "Mid-track recognizer re-check (segues), unless the length schedule applies."
+    },
+    "on_deck_s": {
+     "type": "number",
+     "minimum": 0,
+     "default": 2700,
+     "description": "An announcement lapses after this long without its record playing."
+    },
+    "flip_s": {
+     "type": "number",
+     "minimum": 0,
+     "default": 600,
+     "description": "A side starting this soon after one ended is likely its flip."
+    },
+    "resume_max_gap": {
+     "type": "number",
+     "minimum": 0,
+     "default": 60,
+     "description": "A restart this short continues the same play."
+    },
+    "retain_min_s": {
+     "type": "number",
+     "minimum": 0,
+     "default": 30,
+     "description": "Plays shorter than this are rejected at once."
+    },
+    "idle_s": {
+     "type": "number",
+     "minimum": 0,
+     "default": 300,
+     "description": "No music this long: stream.changed live=false."
     }
    }
   },
@@ -546,6 +675,32 @@
        "minimum": 30,
        "default": 300,
        "description": "Disconnect after this long without music."
+      }
+     }
+    },
+    "stream_titles": {
+     "type": "object",
+     "additionalProperties": false,
+     "default": {},
+     "description": "Set the stream's title from track.identified (Icecast admin updinfo on urls.stream's mount). The admin password comes from NEEDLESTACK_ICECAST_ADMIN_PASSWORD.",
+     "properties": {
+      "enabled": {
+       "type": "boolean",
+       "default": false
+      },
+      "user": {
+       "type": "string",
+       "default": "admin"
+      },
+      "idle_text": {
+       "type": "string",
+       "default": "Between records",
+       "description": "Shown when a play ends; empty = leave the last title."
+      },
+      "guesses": {
+       "type": "boolean",
+       "default": true,
+       "description": "Show a guessed next track as 'Title (probably)'."
       }
      }
     }

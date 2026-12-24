@@ -1,0 +1,23 @@
+{
+ "v": 1,
+ "seq": 12,
+ "ts": "2026-12-10T19:06:40Z",
+ "type": "track.identified",
+ "source": "identifier",
+ "data": {
+  "play_id": 1,
+  "index": 2,
+  "method": "guess",
+  "evidence": [
+   "no match after every try; next on Unknown Pleasures"
+  ],
+  "track": {
+   "title": "Candidate",
+   "artist": "Joy Division",
+   "album": "Unknown Pleasures",
+   "record_id": "rg:0d78f9b4-0000-4000-8000-000000000001",
+   "side": "A",
+   "n": "A3"
+  }
+ }
+}
