@@ -502,7 +502,8 @@ def test_compare_pairs_a_shadow_play_with_the_real_one(tmp_path):
     shadow_evs = [json.loads(x) for x in (tmp_path / "shadow.jsonl").read_text().splitlines()]
     res = compare.compare(shadow_evs, real_evs)
     assert res["summary"] == {"shadow_plays": 2, "paired": 1, "titles_agree": 1, "record_agrees": 1,
-                              "status_agrees": 1, "shadow_only": 1, "real_only": 0}
+                              "records_compared": 1, "status_agrees": 1, "shadow_only": 1, "real_only": 0,
+                              "rejected": {"shadow": 0, "real": 0}}
     assert res["plays"][0]["shadow_latency"] == res["plays"][0]["real_latency"]
     out = __import__("io").StringIO()
     (tmp_path / "real.jsonl").write_text("".join(json.dumps(e) + "\n" for e in real_evs))
@@ -536,3 +537,63 @@ def test_olaf_engine_prints_repeatably():
 def test_compare_missing_shadow_file_is_empty(tmp_path):
     from needlestack.identifier.compare import read_events
     assert read_events(str(tmp_path / "nope.jsonl")) == []
+
+
+def test_a_quiet_passage_inside_a_song_is_not_a_new_track(tmp_path):
+    r = labelled_first_play(tmp_path)
+    b, truth = r.pcm(SEEDS[UP], 2)
+    song3 = [x for x in truth if x["kind"] == "song"][2]
+    at = int((song3["start_s"] + 25) * RATE) * 2            # 2 s of quiet 25 s into Candidate, after it's named
+    b = b[:at] + bytes(int(2 * RATE) * 2) + b[at + int(2 * RATE) * 2:]
+    r.feed_bytes(b)
+    assert [d["track"]["title"] for d in r.ev("track.identified")] == UP_T
+    assert [d["index"] for d in r.ev("track.started")] == [0, 1, 2, 3, 4]
+    assert [d["index"] for d in r.ev("track.identified")] == [0, 1, 2, 3, 4]
+    assert any("quiet passage" in x for x in r.logs)
+    starts = {d["index"]: d["offset_s"] for d in r.ev("track.started")}
+    songs = [x for x in truth if x["kind"] == "song"]
+    assert all(abs(starts[i] - (songs[i]["start_s"] - songs[0]["start_s"])) < 3 for i in range(1, 5)), starts
+
+
+def test_an_unnamed_break_is_announced_after_the_hold(tmp_path):
+    r = Rig(tmp_path)
+    r.live.cfg["hold_start_s"] = 5
+    b, truth = r.pcm(SEEDS[UP], 1)
+    second = [x for x in truth if x["kind"] == "song"][1]
+    upto = int((second["start_s"] + 8) * RATE) * 2          # 8 s into the second song: past the hold, before the next break
+    r.feed_bytes(b, upto=upto)
+    assert [d["index"] for d in r.ev("track.started")] == [0, 1]
+
+
+def test_compare_reads_the_bridge_feed_like_the_prototype_writes_it():
+    """The prototype's feed: plays mirrored by the bridge without a status or record ids, labelled later by
+    another source; a run-out blip; and a shadow that split a song on a quiet passage."""
+    from needlestack.identifier import compare
+
+    def ev(ts, typ, src, **d):
+        return {"v": 1, "ts": f"2026-12-24T07:{ts}Z", "type": typ, "source": src, "data": d}
+    R, S, rid = "legacy-bridge", "identifier", "rg:6f9f6899-0000-4000-8000-000000000001"
+    tr = lambda title, **k: {"title": title, **k}                                       # noqa: E731
+    real = [ev("11:51", "play.started", R, play_id=267),
+            ev("12:25", "track.identified", R, play_id=267, index=0, track=tr("Angel"), method="recognizer"),
+            ev("18:34", "track.started", R, play_id=267, index=1, offset_s=402.9),
+            ev("18:34", "track.identified", R, play_id=267, index=1, track=tr("Risingson"), method="recognizer"),
+            ev("28:30", "play.ended", R, play_id=267, duration_s=998.5, quality="clean"),
+            ev("28:30", "play.started", R, play_id=268),
+            ev("28:40", "play.ended", R, play_id=268, duration_s=10.1, quality="clean"),
+            ev("29:23", "play.labelled", "legacy-identifier", play_id=267, record_id=rid, side="A")]
+    shadow = [ev("11:49", "play.started", S, play_id=1),
+              ev("11:49", "track.started", S, play_id=1, index=0, offset_s=0.0),
+              ev("13:17", "track.identified", S, play_id=1, index=0, track=tr("Angel", record_id=rid), method="local"),
+              ev("18:18", "track.started", S, play_id=1, index=1, offset_s=389.5),
+              ev("18:37", "track.identified", S, play_id=1, index=1, track=tr("Risingson", record_id=rid),
+                 method="local"),
+              ev("20:30", "track.started", S, play_id=1, index=2, offset_s=521.5),
+              ev("20:41", "track.identified", S, play_id=1, index=2, track=tr("Risingson", record_id=rid),
+                 method="local"),
+              ev("28:14", "play.ended", S, play_id=1, duration_s=984.5, quality="clean", status="labelled"),
+              ev("28:27", "play.started", S, play_id=2),
+              ev("28:28", "play.ended", S, play_id=2, duration_s=0.5, quality="partial", status="rejected")]
+    s = compare.compare(shadow, real)["summary"]
+    assert s == {"shadow_plays": 1, "paired": 1, "titles_agree": 1, "record_agrees": 1, "records_compared": 1,
+                 "status_agrees": 1, "shadow_only": 0, "real_only": 0, "rejected": {"shadow": 1, "real": 1}}

@@ -74,6 +74,11 @@ because both vary by record, cartridge, mixer and room.
 Then:
 
 - **Gap = track boundary**: `GAP_SECS` (1.5 s) of continuous quiet. The next sound starts a new track.
+  A gap can also be a quiet passage inside a song, so the live loop holds the new track's `track.started` until the
+  track is named. If the name is the song from before the gap, the gap folds back in: no event, no boundary mark.
+  Any other name announces the start with the gap's time. A start still unnamed after `hold_start_s` (90 s), at the
+  next gap, or at the play's end is announced anyway. (Found in the first shadow soak play: Risingson's two quiet
+  breaks split it into three tracks.)
 - **Side over**: continuous quiet of `SIDE_END_SECS` (10 s), or `SIDE_MORE_SECS` (20 s) when the record is known and
   has another track after the current one **on the same side**. The play closes at the moment the wait is reached,
   and its measured length excludes that trailing silence.
@@ -363,6 +368,7 @@ prototype's loop rebuilt on the decision core above; these are the parts the sec
 | `NOISE_MARGIN_DB` | 10 dB | sound = this far above the measured idle floor |
 | `SIDE_START_DROP_DB` | 24 dB | between sides, sound = within this of the music level |
 | `GAP_SECS` | 1.5 s | quiet this long = a track boundary |
+| `hold_start_s` | 90 s | longest a gap's `track.started` waits for the track's name |
 | `SIDE_END_SECS` | 10 s | quiet this long = side over |
 | `SIDE_MORE_SECS` | 20 s | … when the known record has more on this side |
 | `FLIP_SECS` | 600 s | a side starting this soon after one ended is likely its flip |

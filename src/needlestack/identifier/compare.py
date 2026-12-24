@@ -4,8 +4,14 @@
     python -m needlestack.identifier.compare --shadow shadow.jsonl --feed real-events.jsonl --json
 
 Plays are paired when their times overlap by at least half of the shorter one. For each pair: do the named tracks
-agree (in order), the record, the status; and how long after its track started each name came (the shadow's latency
-against the real one's). Unpaired plays are listed: a play only one identifier heard is a segmentation difference.
+agree (in order, a name repeated back to back counted once), the record (only where both name one), the status; and
+how long after its track started each name came (the shadow's latency against the real one's). Unpaired plays are
+listed: a play only one identifier heard is a segmentation difference. Rejected plays (too short to keep: needle
+drops, run-out blips) are left out on both sides.
+
+A play.labelled from any source names the play with that id (the prototype's bridge mirrors plays and its
+identifier labels them). A play.ended without a status (the bridge's) gets one: labelled once a label arrives,
+rejected under RETAIN_MIN_S, else pending.
 """
 from __future__ import annotations
 
@@ -19,6 +25,7 @@ from datetime import datetime
 from .titles import key as title_key
 
 PLAY_TYPES = ("play.started", "track.started", "track.identified", "play.ended", "play.labelled")
+RETAIN_MIN_S = 30          # the identifier's retain_min_s: shorter plays are rejected
 
 
 def _t(ts):
@@ -27,7 +34,7 @@ def _t(ts):
 
 def plays(events, since=None):
     """events -> {(source, play_id): play} with start/end times, tracks {index: {...}}, record, status."""
-    out = {}
+    out, by_id = {}, {}
     for e in events:
         if e.get("type") not in PLAY_TYPES or "play_id" not in (e.get("data") or {}):
             continue
@@ -36,10 +43,14 @@ def plays(events, since=None):
             continue
         d = e["data"]
         k = (e.get("source"), d["play_id"])
+        if e["type"] == "play.labelled":
+            k = by_id.get(d["play_id"], k)
         if e["type"] != "play.started" and k not in out:
             continue
         p = out.setdefault(k, {"source": k[0], "play_id": k[1], "start": t, "end": None, "tracks": {},
-                               "record_id": None, "status": None, "quality": None})
+                               "record_id": None, "status": None, "quality": None, "duration": None,
+                               "labelled": False})
+        by_id[d["play_id"]] = k
         if e["type"] == "track.started":
             p["tracks"].setdefault(d["index"], {})["started"] = t
         elif e["type"] == "track.identified" and d.get("method") != "guess":
@@ -51,16 +62,26 @@ def plays(events, since=None):
                 p["record_id"] = d["track"]["record_id"]
         elif e["type"] == "play.ended":
             p["end"], p["status"], p["quality"] = t, d.get("status"), d.get("quality")
+            p["duration"] = d.get("duration_s")
         elif e["type"] == "play.labelled" and d.get("record_id"):
-            p["record_id"] = d["record_id"]
+            p["record_id"], p["labelled"] = d["record_id"], True
     for p in out.values():
+        if p["labelled"] and p["status"] in (None, "pending"):
+            p["status"] = "labelled"
+        elif p["status"] is None and p["duration"] is not None:
+            p["status"] = "rejected" if p["duration"] < RETAIN_MIN_S else "pending"
         if p["end"] is None:
             p["end"] = max([p["start"]] + [x.get("named", x.get("started", p["start"])) for x in p["tracks"].values()])
     return out
 
 
 def titles(p):
-    return [title_key(x["title"]) for _, x in sorted(p["tracks"].items()) if x.get("title")]
+    out = []
+    for _, x in sorted(p["tracks"].items()):
+        k = title_key(x["title"]) if x.get("title") else None
+        if k and (not out or out[-1] != k):
+            out.append(k)
+    return out
 
 
 def latency(p):
@@ -89,6 +110,10 @@ def pair(shadow, real):
 def compare(shadow_events, real_events, since=None):
     sh = plays(shadow_events, since)
     re_ = plays(real_events, since)
+    rejected = {"shadow": sum(p["status"] == "rejected" for p in sh.values()),
+                "real": sum(p["status"] == "rejected" for p in re_.values())}
+    sh = {k: p for k, p in sh.items() if p["status"] != "rejected"}
+    re_ = {k: p for k, p in re_.items() if p["status"] != "rejected"}
     if sh:
         lo = min(p["start"] for p in sh.values()) - 600
         re_ = {k: p for k, p in re_.items() if p["end"] >= lo}
@@ -101,14 +126,16 @@ def compare(shadow_events, real_events, since=None):
         if r is not None:
             row.update(real_play=r["play_id"], real_titles=titles(r), real_record=r["record_id"], real_status=r["status"],
                        real_latency=latency(r), titles_agree=titles(s) == titles(r),
-                       record_agrees=s["record_id"] == r["record_id"], status_agrees=s["status"] == r["status"])
+                       record_agrees=(s["record_id"] == r["record_id"] if s["record_id"] and r["record_id"] else None),
+                       status_agrees=s["status"] == r["status"])
         rows.append(row)
     paired = [x for x in rows if "real_play" in x]
     summary = {"shadow_plays": len(sh), "paired": len(paired),
                "titles_agree": sum(x["titles_agree"] for x in paired),
-               "record_agrees": sum(x["record_agrees"] for x in paired),
+               "record_agrees": sum(x["record_agrees"] is True for x in paired),
+               "records_compared": sum(x["record_agrees"] is not None for x in paired),
                "status_agrees": sum(x["status_agrees"] for x in paired),
-               "shadow_only": len(rows) - len(paired), "real_only": len(lone_real)}
+               "shadow_only": len(rows) - len(paired), "real_only": len(lone_real), "rejected": rejected}
     return {"summary": summary, "plays": rows,
             "real_only": [{"real_play": r["play_id"], "start": datetime.fromtimestamp(r["start"]).isoformat(timespec="seconds"),
                            "titles": titles(r)} for r in lone_real]}
@@ -149,10 +176,11 @@ def main(argv=None, out=sys.stdout):
         return 0
     s = res["summary"]
     out.write(f"{s['shadow_plays']} shadow plays, {s['paired']} paired: titles agree {s['titles_agree']}, "
-              f"record {s['record_agrees']}, status {s['status_agrees']}; shadow only {s['shadow_only']}, "
-              f"real only {s['real_only']}\n")
+              f"record {s['record_agrees']}/{s['records_compared']}, status {s['status_agrees']}; "
+              f"shadow only {s['shadow_only']}, real only {s['real_only']} "
+              f"(rejected left out: shadow {s['rejected']['shadow']}, real {s['rejected']['real']})\n")
     for x in res["plays"]:
-        mark = "  " if x.get("titles_agree") and x.get("record_agrees") else "!!"
+        mark = "  " if x.get("titles_agree") and x.get("record_agrees") is not False else "!!"
         out.write(f"{mark} {x['start']} shadow {x['shadow_play']} {x['shadow_status'] or '?'} "
                   f"[{', '.join(x['shadow_titles'])}] lat {x['shadow_latency']}\n")
         if "real_play" in x:

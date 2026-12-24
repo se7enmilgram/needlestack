@@ -47,6 +47,7 @@ DEFAULTS = {
     "local_thin_retry": 2.5, "id_at": [8, 30, 60], "id_at_with_library": [20, 35, 60], "recheck_s": 150,
     "suspect_recheck_s": 15, "len_id_after": 12, "len_retry": 10, "boundary_lead": 3.0,
     "on_deck_s": 2700, "flip_s": 600, "resume_max_gap": 60, "retain_min_s": 30, "idle_s": 300,
+    "hold_start_s": 90,
 }
 LEN_K_RANGE = (0.9, 1.1)
 CLIP_S = 12
@@ -342,18 +343,54 @@ class Live:
         self.matcher = SideMatcher.from_config(cat, self.matcher_cfg, announced=ann, previous_side=prev,
                                                flip_secs=self.cfg["flip_s"])
         self.fp_skip = False
+        self.after_gap = None          # a quiet break whose track.started waits for a name
+        self.current_title = None
         self.current = self.suspect = None
         self.len_k, self.len_prev = 1.0, None
 
     def _track_started(self, t_stream):
+        """A quiet break: a new track, or a quiet passage in this one. Its track.started waits until the track is
+        named: the same song again folds the break back in (no event, no boundary mark); anything else announces it
+        with the break's time. Unnamed for hold_start_s (or at the next break / the play's end), it's announced
+        anyway."""
         p = self.play
+        self._flush_start()
         pt = t_stream - p.t0
-        p.marks.append({"start_t": round(pt, 2), "source": "gap"})
+        mk = {"start_t": round(pt, 2), "source": "gap"}
+        p.marks.append(mk)
         p.index += 1
+        self.after_gap = {"prev": self.current, "prev_title": self.current_title if self.current else None,
+                          "start_t": mk["start_t"], "t": t_stream, "emitted": False,
+                          "data": {"index": p.index, "offset_s": round(max(0.0, pt), 2)},
+                          "ts": self.clock() - (self.t - t_stream)}
         self.current = None
-        self.emit("track.started", {"index": p.index, "offset_s": round(max(0.0, pt), 2)}, play=p,
-                  ts=self.clock() - (self.t - t_stream))
         self._new_track(t_stream)
+
+    def _flush_start(self):
+        g = self.after_gap
+        if g and not g["emitted"] and self.play is not None:
+            self.emit("track.started", g["data"], play=self.play, ts=g["ts"])
+            g["emitted"] = True
+
+    def _same_as_before_gap(self, song):
+        g = self.after_gap
+        if not g or g["prev"] is None:
+            return False
+        return song["key"] == g["prev"] or bool(g["prev_title"]) and title_key(song["title"]) == title_key(g["prev_title"])
+
+    def _fold(self, song):
+        """The song after a quiet break is the one before it: it was a quiet passage, not a new track."""
+        g, p = self.after_gap, self.play
+        self.after_gap = None
+        p.marks = [mk for mk in p.marks if not (mk.get("source") == "gap" and not mk.get("title")
+                                                 and mk["start_t"] == g["start_t"])]
+        self.current, self.current_title = song["key"], song["title"]
+        if g["emitted"]:
+            self.log(f"identifier: the break at {g['start_t']:.0f}s was inside {song['title']} "
+                     f"(already announced as track {g['data']['index']})")
+        else:
+            p.index -= 1
+            self.log(f"identifier: quiet passage at {g['start_t']:.0f}s inside {song['title']}: not a new track")
 
     def _new_track(self, t_stream):
         self.track_start = t_stream
@@ -383,6 +420,9 @@ class Live:
     # ---------- scheduling ----------
     def _schedule(self):
         p, now, c = self.play, self.t, self.cfg
+        g = self.after_gap
+        if g and not g["emitted"] and now - g["t"] >= c["hold_start_s"]:
+            self._flush_start()
         pt, age = self.play_t(), now - self.track_start
         if (self.local_on and p.building is not None and now >= self.next_local and pt >= c["local_min_age"]
                 and not self.busy):
@@ -489,7 +529,12 @@ class Live:
         self.suspect = None
         if song["key"] == self.current:
             return
-        self.current = song["key"]
+        if self._same_as_before_gap(song):
+            self._fold(song)
+            return
+        self._flush_start()
+        self.after_gap = None
+        self.current, self.current_title = song["key"], song["title"]
         before = m.state("before")
         st = m.heard(source, song["title"], song.get("artist") or "", album=album, record_id=record_id)
         rid = st["record_id"]
@@ -646,6 +691,8 @@ class Live:
             track["side"] = side_letter(nxt.get("n"))
         if nxt.get("n"):
             track["n"] = str(nxt["n"])
+        self._flush_start()
+        self.after_gap = None
         self.emit("track.identified", {"index": p.index, "track": {k: v for k, v in track.items() if v},
                                        "method": "guess",
                                        "evidence": [f"no match after every try; next on {rec.get('title')}"]}, play=p)
@@ -674,6 +721,8 @@ class Live:
 
     # ---------- a play ends ----------
     def _end_play(self, e):
+        self._flush_start()
+        self.after_gap = None
         p, m = self.play, self.matcher
         self.play = None
         duration = round(max(0.0, e["end"] - p.t0), 1)
@@ -829,6 +878,7 @@ class Live:
                 f.unlink()
             if p is None or p.id is None or getattr(p, "unstored", False):
                 return
+            self._flush_start()
             p.building.flush(wait=True)
             m = self.matcher
             st = {"saved": self.clock(), "key": p.key, "play_id": p.id, "started": p.started, "t": self.play_t(),
