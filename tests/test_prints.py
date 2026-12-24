@@ -297,3 +297,16 @@ def test_labelling_by_name_adds_the_record_through_the_catalog(tmp_path):
     pid, out = stored_play(svc.store, "first", record=None)
     code, lab = svc.labelPlay(pid, {"artist": "Violent Femmes", "title": "Add It Up (1981–1993)"})
     assert code == 200 and lab["record_id"] == RID and added == [{"artist": "Violent Femmes", "title": "Add It Up (1981–1993)"}]
+
+
+def test_lookups_seek_the_clips_hashes_never_scan_the_library(store):
+    """The planner, left alone, scanned every print for each lookup (no statistics for the clip's temp tables)."""
+    from needlestack.prints.store import match_sql
+    pid = store.open_play("k-plan", 1.0, ENG)["play_id"]
+    store.add_prints(pid, 0, side_a())
+    store.query(side_a()[:300])                                   # creates the temp tables and their index
+    for rare_only in (True, False):
+        for n in (0, 2):
+            plan = " | ".join(r[3] for r in store.c.execute("EXPLAIN QUERY PLAN " + match_sql(rare_only, n),
+                                                            [None] + [1] * n))
+            assert "SEARCH f USING PRIMARY KEY (hash=?)" in plan and "SCAN f" not in plan, plan

@@ -704,6 +704,7 @@ class PrintStore:
         rmax = self.rare_max()
         rows, tone, base = index.speed_rows(raws)
         c.execute("CREATE TEMP TABLE IF NOT EXISTS q (hash INTEGER, s INTEGER, tq INTEGER)")
+        c.execute("CREATE INDEX IF NOT EXISTS temp.q_hash ON q (hash)")
         c.execute("DELETE FROM q")
         c.executemany("INSERT INTO q VALUES (?, ?, ?)", rows)
         c.execute("CREATE TEMP TABLE IF NOT EXISTS qr (hash INTEGER PRIMARY KEY)")
@@ -718,15 +719,8 @@ class PrintStore:
             return {"thin": True, "match": None}
 
         def run(rare_only, scope):
-            sql = ("SELECT q.s, f.take_id, f.t - q.tq, k.side_id FROM q " +
-                   ("JOIN qr ON qr.hash = q.hash " if rare_only else "") +
-                   "JOIN fingerprints f ON f.hash = q.hash "
-                   "JOIN takes k ON k.id = f.take_id AND k.status = 'labelled' WHERE f.take_id IS NOT ?")
-            args = [exclude_play]
-            if scope:
-                sql += f" AND k.side_id IN ({','.join('?' * len(scope))})"
-                args += list(scope)
-            return index.vote(c.execute(sql, args).fetchall(), raws, base)
+            args = [exclude_play] + list(scope or [])
+            return index.vote(c.execute(match_sql(rare_only, len(scope or [])), args).fetchall(), raws, base)
 
         sides = self.side_ids(record_id) if record_id else None
         passes = ([(True, sides)] if sides else []) + [(True, None)]
@@ -759,6 +753,19 @@ class PrintStore:
                     tr[k] = v
             out["track"] = tr
         return out
+
+
+def match_sql(rare_only, n_sides=0):
+    """The lookup join, driven from the clip's hashes: each one is a seek on fingerprints' (hash, ...) key.
+    CROSS JOIN fixes SQLite's join order. Left to itself the planner has no statistics for the clip's temp tables and
+    scans all of fingerprints instead (2.7 s instead of 0.16 s on a 6M-print library, 2026-12-23)."""
+    sql = ("SELECT q.s, f.take_id, f.t - q.tq, k.side_id FROM " +
+           ("qr CROSS JOIN q ON q.hash = qr.hash " if rare_only else "q ") +
+           "CROSS JOIN fingerprints f ON f.hash = q.hash "
+           "CROSS JOIN takes k ON k.id = f.take_id AND k.status = 'labelled' WHERE f.take_id IS NOT ?")
+    if n_sides:
+        sql += f" AND k.side_id IN ({','.join('?' * n_sides)})"
+    return sql
 
 
 def len_factor(starts, tracks):
