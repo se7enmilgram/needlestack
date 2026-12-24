@@ -85,3 +85,9 @@ def test_backups_are_consistent_and_kept(tmp_path):
     assert comp.status()["active"]["state"] == "green"
     t[0] += 3 * 86400
     assert comp.status()["active"]["state"] == "yellow"
+
+
+def test_a_shadow_copy_says_nothing_on_the_feed(tmp_path):
+    svc = PrintsService(cfg(tmp_path, events=False), catalog_fetch=lambda: {"albums": [REC]})
+    stored_play(svc.store, "first")
+    assert events(svc.store) == []

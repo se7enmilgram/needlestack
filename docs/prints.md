@@ -108,6 +108,7 @@ in place; nothing is dropped.
 | `retain_days` | 180 | rejected plays keep their prints this long (restorable) |
 | `pending_days` | 365 | unlabelled plays are kept this long |
 | `backup_dir` / `backup_keep` | `<data>/backup` / 3 | daily backups |
+| `events` | true | announce plays on the feed; false for a copy beside another library (a shadow run) |
 | `MIN_SCORE` / `MIN_RATIO` | 15 / 4 | a confident match |
 | `RARE_TOP` | 2 % | most common share of distinct hashes left out of the rare passes |
 | `MIN_RARE` | 40 | rare prints a clip needs before it is worth a lookup |

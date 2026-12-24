@@ -34,7 +34,8 @@ class PrintsService:
         if store is None:
             Path(p["data"]).mkdir(parents=True, exist_ok=True)
             store = PrintStore(Path(p["data"]) / "prints.sqlite3", engine=p["engine"], keep=p["keep_per_side"],
-                               retain_days=p["retain_days"], pending_days=p["pending_days"], clock=clock)
+                               retain_days=p["retain_days"], pending_days=p["pending_days"], clock=clock,
+                               events=p["events"])
         self.store = store
         self.catalog_fetch = catalog_fetch or http_catalog(cfg["urls"]["catalog"])
         self.add_record = add_record          # body -> (status, record_ref): the catalog's addRecord

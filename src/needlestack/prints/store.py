@@ -79,8 +79,9 @@ def _iso(ts):
 
 
 class PrintStore:
-    def __init__(self, path, *, engine="olaf", keep=3, retain_days=180, pending_days=365, clock=time.time):
-        self.engine, self.keep, self.clock = engine, keep, clock
+    def __init__(self, path, *, engine="olaf", keep=3, retain_days=180, pending_days=365, clock=time.time,
+                 events=True):
+        self.engine, self.keep, self.clock, self.events = engine, keep, clock, events
         self.retain_days, self.pending_days = retain_days, pending_days
         self.lock = threading.RLock()
         self.c = sqlite3.connect(str(path), timeout=30, check_same_thread=False)
@@ -105,6 +106,8 @@ class PrintStore:
         self.c.execute("INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v", (k, v))
 
     def emit(self, typ, data):
+        if not self.events:
+            return
         self.c.execute("INSERT INTO ns_outbox (body) VALUES (?)",
                        (json.dumps({"v": 1, "type": typ, "source": "prints", "data": data}),))
 
