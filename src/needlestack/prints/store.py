@@ -697,18 +697,19 @@ class PrintStore:
             "SELECT DISTINCT s.id FROM sides s JOIN takes k ON k.side_id = s.id AND k.status = 'labelled' "
             "WHERE s.record_id = ?", (str(record_id),))]
 
-    def query(self, raws, record_id=None, exclude_play=None):
-        """-> prints_match."""
+    def query(self, raws, record_id=None, exclude_play=None, learn=True):
+        """-> prints_match. learn=False: answer without learning from it (a shadow identifier's lookups must not
+        count twice in the speed window or the hit statistics)."""
         with self.lock:
             if self.c.in_transaction:
                 self.c.commit()
             try:
-                return self._query(raws, record_id, exclude_play)
+                return self._query(raws, record_id, exclude_play, learn)
             finally:
                 if self.c.in_transaction:
                     self.c.commit()
 
-    def _query(self, raws, record_id, exclude_play):
+    def _query(self, raws, record_id, exclude_play, learn=True):
         """The learned speeds first (the speed prior); the whole grid only when they give no confident match."""
         prior = self.prior_speeds()
         out = None
@@ -716,7 +717,7 @@ class PrintStore:
             out = self._query_at(raws, record_id, exclude_play, speeds)
             if out["thin"] or (out["match"] and out["match"]["confident"]):
                 break                     # thin is decided at speed 0: more speeds don't change it
-        if out["match"] and out["match"]["confident"]:
+        if learn and out["match"] and out["match"]["confident"]:
             self._learned(out["match"])
         return out
 

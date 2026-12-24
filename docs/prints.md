@@ -92,6 +92,8 @@ of each play in `segment_stats`. A stretch that keeps getting chances and never 
 of the side always answers first); a stretch with no chances is simply not asked about (lookups stop once a track is
 known), not unused. Nothing is held or deleted on these counts yet.
 
+A lookup with `learn: false` is answered the same way but teaches the store nothing (neither the speed window nor the hit statistics): a shadow identifier ([identifier.md](identifier.md#live)) sends it, so running one beside the real identifier doesn't count every lookup twice.
+
 **What the library knows** (`listSides`): the sides of a record with labelled plays, and for a letterless record which catalog tracks each `?N` side covers. The identifier uses it to skip lookups that can't succeed (a first play of a side) and to tell a new physical side from a stored one.
 
 **The identification log** (`logIdentifications`): every attempt, local or recognizer, with its timing and score, kept in the store for tuning (how often the prints answered before the recognizer was needed).

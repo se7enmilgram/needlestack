@@ -2366,6 +2366,11 @@
     "exclude_play": {
      "$ref": "event.schema.json#/$defs/play_id",
      "description": "The play being built (never match yourself)."
+    },
+    "learn": {
+     "type": "boolean",
+     "default": true,
+     "description": "false = answer without learning from it (the speed prior, hit statistics): a shadow identifier's lookups."
     }
    }
   },

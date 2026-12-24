@@ -134,6 +134,7 @@ def test_shadow_mode_looks_plays_up_and_stores_nothing(tmp_path):
     assert named == UP_T
     assert first.svc.store.one("SELECT count(*) FROM takes")[0] == plays_before      # nothing stored
     assert sh.live.idlog == []                              # no identification log either
+    assert first.svc.store.flush_stats() == 0 and first.svc.store._speeds == []   # and the store learnt nothing
     assert not state.exists()                               # the recorder follows the real identifier only
     ended = [e["data"] for e in evs if e["type"] == "play.ended"]
     assert ended[0]["status"] == "labelled" and ended[0]["quality"] == "clean"

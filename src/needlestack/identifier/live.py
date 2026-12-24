@@ -430,7 +430,7 @@ class Live:
         try:
             r = self.prints.query(raws, record_id=self._scope(),
                                   exclude_play=p.id if self.mode == "live" and not getattr(p, "unstored", False)
-                                  else None)
+                                  else None, learn=self.mode == "live")
         except (Unavailable, Rejected) as e:
             with self.lock:
                 self._err(f"lookup: {e}")

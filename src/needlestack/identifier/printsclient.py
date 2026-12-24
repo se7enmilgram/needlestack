@@ -68,12 +68,14 @@ class HttpPrints:
     def split_play(self, play_id, at_s):
         return self._call("POST", f"/plays/{play_id}/split", {"at_s": at_s}, timeout=120)
 
-    def query(self, prints, record_id=None, exclude_play=None):
+    def query(self, prints, record_id=None, exclude_play=None, learn=True):
         body = {"prints": prints[-5000:]}
         if record_id:
             body["record_id"] = record_id
         if exclude_play:
             body["exclude_play"] = exclude_play
+        if not learn:
+            body["learn"] = False
         return self._call("POST", "/query", body, timeout=30)
 
     def sides(self, record_id):
@@ -113,12 +115,14 @@ class LocalPrints:
     def split_play(self, play_id, at_s):
         return self._out(self.svc.splitPlay(play_id, {"at_s": at_s}))
 
-    def query(self, prints, record_id=None, exclude_play=None):
+    def query(self, prints, record_id=None, exclude_play=None, learn=True):
         body = {"prints": prints[-5000:]}
         if record_id:
             body["record_id"] = record_id
         if exclude_play:
             body["exclude_play"] = exclude_play
+        if not learn:
+            body["learn"] = False
         return self._out(self.svc.queryPrints(body))
 
     def sides(self, record_id):

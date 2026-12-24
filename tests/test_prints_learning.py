@@ -84,3 +84,14 @@ def test_status_shows_the_prior_and_the_counts(tmp_path):
     det = {d["label"]: d["value"] for d in server.component(svc).status()["details"]}
     assert det["speeds tried first"].startswith("whole grid (learning: 0 of 20")
     assert det["hit statistics"] == "0 segments: 0 chances, 0 wins"
+
+
+def test_a_lookup_that_mustnt_learn_answers_the_same_and_counts_nothing(tmp_path):
+    """A shadow identifier's lookups (learn=false) must not count twice in the speed window or the hit statistics."""
+    st = make(tmp_path)
+    a, _ = stored_play(st, "a")
+    m = st.query(clip(side_a(), 200.0, 12), learn=False)["match"]
+    assert m["confident"] and m["play_id"] == a
+    assert st.flush_stats() == 0 and st.hit_stats()["segments"] == 0 and st._speeds == []
+    assert st.query(clip(side_a(), 200.0, 12))["match"] == m          # the same answer when it does learn
+    assert st.flush_stats() == 1

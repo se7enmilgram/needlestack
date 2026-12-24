@@ -348,7 +348,7 @@ prototype's loop rebuilt on the decision core above; these are the parts the sec
   the clip starts: that enables the length schedule), and implement `identify(pcm, rate)`. `shazam` needs the
   `shazam` extra.
 - **Shadow mode** (`mode = "shadow"`) looks plays up in a library another identifier owns and stores nothing: no
-  `openPlay`, no identification log, no side state; events go to `<data>/shadow-events.jsonl`, never to web-api.
+  `openPlay`, no identification log, no side state, and its lookups don't teach the store (`learn: false`); events go to `<data>/shadow-events.jsonl`, never to web-api.
   `python -m needlestack.identifier.compare --shadow <file> --feed <web-api or file>` pairs its plays with the real
   feed's by time and reports where titles, record and status agree, and how soon each track was named. That is how
   the port is soaked beside the prototype before it takes over.
