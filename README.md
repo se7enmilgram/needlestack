@@ -45,7 +45,7 @@ by default.
 | [`src/needlestack/`](src/needlestack/) | `contracts` (validation), `webapi`, `catalog`, `testkit` (synthetic sides, fingerprint contract) |
 | [`tests/`](tests/) | contract, provider and consumer tests; fakes; per-engine fingerprint goldens |
 | [`tools/`](tools/) | `ci.sh`, `conformance.py` (check a running install), fixture and golden generators |
-| [`docs/`](docs/) | [events](docs/events.md) · [APIs](docs/api.md) · [identifier](docs/identifier.md) · [panel](docs/panel.md) · [config](docs/config.md) · [catalog sources](docs/catalog-sources.md) · [testing](docs/testing.md) |
+| [`docs/`](docs/) | [events](docs/events.md) · [APIs](docs/api.md) · [identifier](docs/identifier.md) · [outputs](docs/outputs.md) · [panel](docs/panel.md) · [config](docs/config.md) · [catalog sources](docs/catalog-sources.md) · [testing](docs/testing.md) |
 | [`needlestack.example.toml`](needlestack.example.toml) | a two-host install with a few options turned on |
 
 ## Install on a Raspberry Pi

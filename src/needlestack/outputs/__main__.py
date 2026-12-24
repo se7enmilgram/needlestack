@@ -1,0 +1,82 @@
+"""The outputs runner: follow web-api's feed and drive the outputs the config enables.
+
+    python -m needlestack.outputs --config needlestack.toml [--listen 0.0.0.0:8088] [--data /data/outputs]
+
+Enabled by config: ``[outputs] stream_titles`` and ``[outputs] events`` (MQTT, webhooks). With neither, it says so
+and exits. ``--listen`` serves the component status (empty = none).
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+import threading
+import time
+
+import needlestack.contracts as vc
+
+from .events import Mqtt, Webhook
+from .follow import Follower, http_fetch
+from .titles import StreamTitles
+
+
+def sinks_from(cfg, log=print):
+    o, out = cfg["outputs"], []
+    st = o["stream_titles"]
+    if st["enabled"]:
+        out.append(StreamTitles(cfg["urls"]["stream"], user=st["user"],
+                                password=os.environ.get("NEEDLESTACK_ICECAST_ADMIN_PASSWORD", ""),
+                                idle_text=st["idle_text"], guesses=st["guesses"], log=log))
+    ev = o["events"]
+    if ev["enabled"]:
+        if ev["mqtt"]:
+            out.append(Mqtt(ev["mqtt"], types=ev["types"], log=log))
+        for url in ev["webhooks"]:
+            out.append(Webhook(url, types=ev["types"], log=log))
+    return out
+
+
+def component(follower, clock=time.time):
+    """green: following, N sinks. yellow: a sink is failing. red: the feed can't be read."""
+    from needlestack.component import Component
+
+    def active():
+        det = [("feed position", follower.since if follower.since is not None else "not started")]
+        bad = []
+        for s in follower.sinks:
+            st = s.status()
+            det.append((s.name, f"{st['sent']} sent, {st['failed']} given up" + (f"; {st['error']}" if st["error"] else ""),
+                        "yellow" if st["error"] else "green"))
+            if st["error"]:
+                bad.append(s.name)
+        if follower.error:
+            return "red", f"the feed can't be read ({follower.error})", det
+        if bad:
+            return "yellow", f"failing: {', '.join(bad)}", det
+        return "green", f"following the feed: {len(follower.sinks)} output(s)", det
+    return Component("outputs", active)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="Needlestack outputs")
+    ap.add_argument("--config", default=os.environ.get("NEEDLESTACK_CONFIG"))
+    ap.add_argument("--listen", default=os.environ.get("NEEDLESTACK_LISTEN", "0.0.0.0:8088"))
+    ap.add_argument("--data", default=os.environ.get("NEEDLESTACK_OUTPUTS_DATA", "/data/outputs"))
+    a = ap.parse_args(argv)
+    cfg = vc.load_config(a.config)
+    log = lambda *x: print(*x, flush=True)   # noqa: E731
+    sinks = sinks_from(cfg, log)
+    if not sinks:
+        print("outputs: nothing enabled ([outputs] stream_titles / events)", file=sys.stderr)
+        return 0
+    f = Follower(http_fetch(cfg["urls"]["web_api"]), sinks, data_dir=a.data, log=log)
+    if a.listen:
+        from needlestack.component import serve
+        srv = serve(component(f), a.listen, os.environ.get("NEEDLESTACK_ADMIN_TOKEN") or None)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+    log(f"outputs: {', '.join(s.name for s in sinks)}; feed {cfg['urls']['web_api']}")
+    f.run()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
