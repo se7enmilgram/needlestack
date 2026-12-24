@@ -89,3 +89,11 @@ def test_the_search_you_choose_from_finds_titles_with_a_subtitle_and_discogs_var
     assert code == 200 and titles[0] == "Heavy Metal: Music From the Motion Picture" and "Heavy Metal 2000" in titles        # the original first
     rig.svc.resolver.sources["discogs"].search("Various Artists", "Heavy Metal")
     assert any("database/search" in u and "artist=Various&" in u for u, _ in rig.net.calls)   # Discogs credits "Various"
+
+
+def test_your_compilations_are_listed_only_when_the_title_matches(rig):
+    rig.net.overrides = [(re.compile(r"musicbrainz\.org/ws/2/release-group\?query="), (200, {}, VA_SEARCH))]
+    for rid, title in (("local:91", "FM: The Original Movie Soundtrack"), ("local:92", "Heavy Metal: Music From the Motion Picture")):
+        rig.svc.store.add({"id": rid, "artist": "Various Artists", "title": title, "tracks": [{"n": "A1", "title": "x"}]})
+    _, _, out = rig.call("GET", "/sources/search?artist=Various+Artists&title=Heavy+Metal", op="searchSources")
+    assert [o["record_id"] for o in out["options"] if o["source"] == "catalog"] == ["local:92"]

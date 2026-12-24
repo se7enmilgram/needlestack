@@ -529,7 +529,8 @@ class CatalogService:
         a = main_artist(artist)
         mine = [{"ref": r["id"], "source": "catalog", "artist": r["artist"], "title": r["title"], "year": r.get("year"),
                  "type": r.get("kind"), "url": None, "thumb": r.get("cover"), "record_id": r["id"]}
-                for r in self.store.list() if same(main_artist(r["artist"]), a)]
+                for r in self.store.list() if same(main_artist(r["artist"]), a)
+                and (norm(a) not in ("various artists", "various") or set(norm(title).split()) <= set(norm(r["title"], keep_paren=True).split()))]
         out, notes = [], []
         for n in self.resolver.lookups:
             try:
