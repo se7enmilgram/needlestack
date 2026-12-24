@@ -53,6 +53,9 @@ CREATE TABLE IF NOT EXISTS id_log (
   id INTEGER PRIMARY KEY, ts REAL NOT NULL, source TEXT NOT NULL, take_id INTEGER, t REAL, match_take INTEGER,
   match_t REAL, speed REAL, score INTEGER, second INTEGER, ms REAL, result TEXT);
 CREATE INDEX IF NOT EXISTS id_log_ts ON id_log(ts);
+CREATE TABLE IF NOT EXISTS segment_stats (
+  play_id INTEGER NOT NULL, seg INTEGER NOT NULL, chances INTEGER NOT NULL DEFAULT 0, wins INTEGER NOT NULL DEFAULT 0,
+  last_win REAL, last_chance REAL, PRIMARY KEY (play_id, seg)) WITHOUT ROWID;
 """
 ADDED_COLUMNS = (("take_tracks", "quality", "TEXT"), ("takes", "quality", "TEXT"), ("takes", "qscore", "REAL"),
                  ("takes", "rejected_at", "REAL"), ("takes", "marks", "TEXT"))
@@ -80,8 +83,10 @@ def _iso(ts):
 
 class PrintStore:
     def __init__(self, path, *, engine="olaf", keep=3, retain_days=180, pending_days=365, clock=time.time,
-                 events=True):
+                 events=True, speed_prior=True, speed_prior_min=20, speed_prior_share=0.95, segment_s=10):
         self.engine, self.keep, self.clock, self.events = engine, keep, clock, events
+        self.speed_prior, self.speed_prior_min, self.speed_prior_share = speed_prior, speed_prior_min, speed_prior_share
+        self.segment_s = segment_s
         self.retain_days, self.pending_days = retain_days, pending_days
         self.lock = threading.RLock()
         self.c = sqlite3.connect(str(path), timeout=30, check_same_thread=False)
@@ -94,6 +99,9 @@ class PrintStore:
         self.c.commit()
         self._rare = {"at": 0.0, "max": None}
         self._gone = []
+        self._speeds = json.loads(self._meta("speed_window") or "[]")   # speeds of recent confident matches
+        self._speeds_dirty = False
+        self._segs = {}                                                  # (play, seg) -> [chances, wins, last win, last chance]
 
     # ---------- helpers ----------
     def one(self, sql, args=()):
@@ -528,6 +536,7 @@ class PrintStore:
                 for table in ("fingerprints", "held_fingerprints", "take_tracks"):
                     self.c.execute(f"DELETE FROM {table} WHERE take_id = ?", (tid,))
                 self.c.execute("DELETE FROM ns_plays WHERE play_id = ?", (tid,))
+                self.c.execute("DELETE FROM segment_stats WHERE play_id = ?", (tid,))
                 self.c.execute("DELETE FROM takes WHERE id = ?", (tid,))
             self.c.commit()
             return len(old)
@@ -700,9 +709,21 @@ class PrintStore:
                     self.c.commit()
 
     def _query(self, raws, record_id, exclude_play):
+        """The learned speeds first (the speed prior); the whole grid only when they give no confident match."""
+        prior = self.prior_speeds()
+        out = None
+        for speeds in ([prior] if prior else []) + [list(index.SPEEDS)]:
+            out = self._query_at(raws, record_id, exclude_play, speeds)
+            if out["thin"] or (out["match"] and out["match"]["confident"]):
+                break                     # thin is decided at speed 0: more speeds don't change it
+        if out["match"] and out["match"]["confident"]:
+            self._learned(out["match"])
+        return out
+
+    def _query_at(self, raws, record_id, exclude_play, speeds):
         c = self.c
         rmax = self.rare_max()
-        rows, tone, base = index.speed_rows(raws)
+        rows, tone, base = index.speed_rows(raws, speeds)
         c.execute("CREATE TEMP TABLE IF NOT EXISTS q (hash INTEGER, s INTEGER, tq INTEGER)")
         c.execute("CREATE INDEX IF NOT EXISTS temp.q_hash ON q (hash)")
         c.execute("DELETE FROM q")
@@ -713,14 +734,15 @@ class PrintStore:
                   "WHERE coalesce(h.n, 0) <= ?", (rmax,))
         if tone:
             c.executemany("DELETE FROM qr WHERE hash = ?", [(h,) for h in tone])
-        zero = index.SPEEDS.index(0.0)
+        zero = speeds.index(0.0)
         rare = c.execute("SELECT count(*) FROM q JOIN qr ON qr.hash = q.hash WHERE q.s = ?", (zero,)).fetchone()[0]
         if rare < index.MIN_RARE:
             return {"thin": True, "match": None}
 
         def run(rare_only, scope):
             args = [exclude_play] + list(scope or [])
-            return index.vote(c.execute(match_sql(rare_only, len(scope or [])), args).fetchall(), raws, base)
+            return index.vote(c.execute(match_sql(rare_only, len(scope or [])), args).fetchall(), raws, base,
+                              speeds=speeds)
 
         sides = self.side_ids(record_id) if record_id else None
         passes = ([(True, sides)] if sides else []) + [(True, None)]
@@ -736,6 +758,76 @@ class PrintStore:
             if r:
                 return {"thin": False, "match": self._with_track(r)}
         return {"thin": False, "match": self._with_track(best) if best else None}
+
+    # ---------- what lookups teach the store (decision 67) ----------
+    SPEED_WINDOW = 200
+
+    def prior_speeds(self):
+        """The fewest grid speeds that cover speed_prior_share of the recent confident matches (always 0), or None
+        while there are fewer than speed_prior_min of them or they need the whole grid anyway."""
+        if not self.speed_prior or len(self._speeds) < self.speed_prior_min:
+            return None
+        cnt = collections.Counter(round(s, 4) for s in self._speeds)
+        pick, cum = {0.0}, 0
+        for s, n in cnt.most_common():
+            pick.add(s)
+            cum += n
+            if cum >= self.speed_prior_share * len(self._speeds):
+                break
+        grid = [s for s in index.SPEEDS if s in pick]
+        return grid if len(grid) < len(index.SPEEDS) else None
+
+    def _learned(self, m):
+        self._speeds = (self._speeds + [round(m["speed"], 4)])[-self.SPEED_WINDOW:]
+        self._speeds_dirty = True
+        if self.segment_s:
+            self._count_segments(m)
+
+    def _count_segments(self, m):
+        """A confident match is a chance for every labelled play of that side at the same place in the same track, and
+        a win for the play that matched. Plays that keep getting chances and never win are redundant copies; plays
+        with no chances are simply not asked about yet (lookups stop once a track is known)."""
+        now, pid, t = self.clock(), m["play_id"], m["t"]
+        hits = [(pid, int(t // self.segment_s), True)]
+        tr = m.get("track")
+        side = self.one("SELECT side_id FROM takes WHERE id = ?", (pid,))
+        if tr and tr.get("pos") and side and side[0] is not None:
+            off = t - tr["start_t"]
+            for r in self.c.execute(
+                    "SELECT tt.take_id, tt.start_t, tt.end_t FROM take_tracks tt JOIN takes k ON k.id = tt.take_id "
+                    "AND k.status = 'labelled' AND k.side_id = ? WHERE tt.pos = ? AND tt.take_id != ?",
+                    (side[0], tr["pos"], pid)).fetchall():
+                t2 = r[1] + off
+                if t2 >= 0 and (r[2] is None or t2 < r[2]):
+                    hits.append((r[0], int(t2 // self.segment_s), False))
+        for p, seg, win in hits:
+            e = self._segs.setdefault((p, seg), [0, 0, None, None])
+            e[0] += 1
+            e[3] = now
+            if win:
+                e[1] += 1
+                e[2] = now
+
+    def flush_stats(self):
+        """Write the counted chances / wins and the speed window (the background loop, every few seconds)."""
+        with self.lock:
+            if not (self._segs or self._speeds_dirty):
+                return 0
+            rows = [(p, s, c, w, lw, lc) for (p, s), (c, w, lw, lc) in self._segs.items()]
+            self.c.executemany(
+                "INSERT INTO segment_stats (play_id, seg, chances, wins, last_win, last_chance) VALUES (?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT (play_id, seg) DO UPDATE SET chances = chances + excluded.chances, "
+                "wins = wins + excluded.wins, last_win = coalesce(excluded.last_win, last_win), "
+                "last_chance = excluded.last_chance", rows)
+            if self._speeds_dirty:
+                self._meta("speed_window", json.dumps(self._speeds))
+            self.c.commit()
+            self._segs, self._speeds_dirty = {}, False
+            return len(rows)
+
+    def hit_stats(self):
+        r = self.one("SELECT count(*), coalesce(sum(chances), 0), coalesce(sum(wins), 0) FROM segment_stats")
+        return {"segments": r[0], "chances": r[1], "wins": r[2]}
 
     def _with_track(self, m):
         r = self.one(

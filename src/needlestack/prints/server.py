@@ -139,6 +139,12 @@ def component(svc, clock=time.time):
                ("building", st.get("building", 0)),
                ("engine", f"{svc.store.engine} {engine}" if engine else svc.store.engine),
                ("events waiting for web-api", waiting, "yellow" if waiting >= BACKLOG else "green")]
+        pri, n = svc.store.prior_speeds(), len(svc.store._speeds)
+        det.append(("speeds tried first", ", ".join(f"{100 * s:+.2f} %" for s in pri) + f" (from {n} matches)" if pri
+                    else f"whole grid (learning: {n} of {svc.store.speed_prior_min} matches)"
+                    if svc.store.speed_prior else "whole grid"))
+        h = svc.store.hit_stats()
+        det.append(("hit statistics", f"{h['segments']} segments: {h['chances']} chances, {h['wins']} wins"))
         last, berr = svc.store.last_backup()
         det.append(("last backup", time.strftime("%Y-%m-%d %H:%M", time.localtime(last)) if last else "never",
                     "green" if last and clock() - last < BACKUP_STALE_S and not berr else "yellow"))

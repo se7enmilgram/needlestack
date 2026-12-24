@@ -207,6 +207,30 @@
      "type": "boolean",
      "default": true,
      "description": "Announce plays on the feed (play.labelled, play.rejected, ...). false = a copy beside another identifier's library (a shadow run): it answers lookups and keeps its own copy tidy, but says nothing that would contradict the real library."
+    },
+    "speed_prior": {
+     "type": "boolean",
+     "default": true,
+     "description": "Try the speeds recent confident matches had first, the whole speed grid only when they give no confident match (decision 67)."
+    },
+    "speed_prior_min": {
+     "type": "integer",
+     "minimum": 1,
+     "default": 20,
+     "description": "Confident matches needed before the speed prior is used."
+    },
+    "speed_prior_share": {
+     "type": "number",
+     "minimum": 0.5,
+     "maximum": 1,
+     "default": 0.95,
+     "description": "The speeds tried first cover this share of the recent confident matches."
+    },
+    "segment_s": {
+     "type": "integer",
+     "minimum": 0,
+     "default": 10,
+     "description": "Count lookup chances and wins per this many seconds of each play (the data for cooling redundant prints later); 0 = off."
     }
    }
   },

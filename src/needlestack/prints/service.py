@@ -35,7 +35,8 @@ class PrintsService:
             Path(p["data"]).mkdir(parents=True, exist_ok=True)
             store = PrintStore(Path(p["data"]) / "prints.sqlite3", engine=p["engine"], keep=p["keep_per_side"],
                                retain_days=p["retain_days"], pending_days=p["pending_days"], clock=clock,
-                               events=p["events"])
+                               events=p["events"], speed_prior=p["speed_prior"], speed_prior_min=p["speed_prior_min"],
+                               speed_prior_share=p["speed_prior_share"], segment_s=p["segment_s"])
         self.store = store
         self.catalog_fetch = catalog_fetch or http_catalog(cfg["urls"]["catalog"])
         self.add_record = add_record          # body -> (status, record_ref): the catalog's addRecord
@@ -140,6 +141,7 @@ class PrintsService:
         return 200, self.store.log_ids(body["entries"])
 
     def backup(self):
+        self.store.flush_stats()
         p = self.cfg["prints"]
         return self.store.backup(p["backup_dir"] or str(Path(p["data"]) / "backup"), p["backup_keep"])
 
@@ -201,7 +203,8 @@ class PrintsService:
         return gone
 
     def flush(self):
-        """Deliver queued events in order; stop at the first failure."""
+        """Write what lookups taught (speeds, chances / wins); deliver queued events in order, stop at the first failure."""
+        self.store.flush_stats()
         if self.outbox_send is None:
             return 0
         n = 0

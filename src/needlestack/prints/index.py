@@ -32,12 +32,14 @@ def single_tone(f1, f2, f3):
     return abs(f2 - f1) < 4 and abs(f3 - f2) < 4
 
 
-def speed_rows(raws):
-    """{(hash, speed index, t)} for the clip at every speed, and the hashes that are single tones. Times are scaled
-    relative to the clip's first print (scaling absolute time would move the offset between speed variants)."""
+def speed_rows(raws, speeds=None):
+    """{(hash, speed index, t)} for the clip at every speed in `speeds` (default: the whole grid), and the hashes
+    that are single tones. Times are scaled relative to the clip's first print (scaling absolute time would move the
+    offset between speed variants)."""
+    speeds = SPEEDS if speeds is None else speeds
     base = min(r[0] for r in raws)
     rows, tone = set(), set()
-    for si, s in enumerate(SPEEDS):          # the clip runs k x fast vs the reference: freqs / k, times * k
+    for si, s in enumerate(speeds):          # the clip runs k x fast vs the reference: freqs / k, times * k
         k = 1 + s
         for t1, f1, t2, f2, t3, f3 in raws:
             g1, g2, g3 = round(f1 / k), round(f2 / k), round(f3 / k)
@@ -50,8 +52,10 @@ def speed_rows(raws):
     return rows, tone, base
 
 
-def vote(hits, raws, base, step=STEP_S):
-    """hits = [(speed index, play id, offset in steps, side id)] -> the best (play, offset, speed) and its rival."""
+def vote(hits, raws, base, step=STEP_S, speeds=None):
+    """hits = [(speed index into `speeds`, play id, offset in steps, side id)] -> the best (play, offset, speed) and its
+    rival."""
+    speeds = SPEEDS if speeds is None else speeds
     if not hits:
         return None
     binw = BIN / step
@@ -65,7 +69,7 @@ def vote(hits, raws, base, step=STEP_S):
         rival = abs(b2 - b) > 10 if tk2 == tk else side_of.get(tk2) != side_of.get(tk)
         if rival:
             second = max(second, sum(votes.get((s2, tk2, b2 + d), 0) for d in (-1, 0, 1)))
-    k = 1 + SPEEDS[s]
+    k = 1 + speeds[s]
     last = max(r[0] for r in raws)
-    return {"play_id": tk, "t": (b * binw + base + (last - base) * k) * step, "speed": SPEEDS[s], "score": score,
+    return {"play_id": tk, "t": (b * binw + base + (last - base) * k) * step, "speed": speeds[s], "score": score,
             "second": second, "confident": score >= MIN_SCORE and score >= MIN_RATIO * second}

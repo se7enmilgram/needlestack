@@ -80,6 +80,18 @@ A clip with too few rare prints is `thin`: nothing distinctive yet, ask again wi
 play (record, side, position, title, where it starts and ends), so the identifier can name the song and predict
 its end. The identifier still asks for two consistent answers in a row before it names a song.
 
+**The speed prior** (decision 67). A turntable's speed against the play it matches hardly moves: on real clips every
+correct match was within ±0.5 %, most at 0, and the outer speeds only produced noise candidates. So the store keeps the
+speeds of the last 200 confident matches and, once it has `speed_prior_min` (20), tries the fewest grid speeds that
+cover `speed_prior_share` (95 %) of them first, always including 0. Only when that gives no confident match is the
+clip looked up again over the whole grid, so a turntable that drifts is still found and the prior follows it.
+
+**Hit statistics** (decision 67, collected only). Every confident match is a *chance* for each labelled play of that
+side, at the same place in the same track, and a *win* for the play that matched; counted per `segment_s` (10) seconds
+of each play in `segment_stats`. A stretch that keeps getting chances and never wins is a redundant copy (another play
+of the side always answers first); a stretch with no chances is simply not asked about (lookups stop once a track is
+known), not unused. Nothing is held or deleted on these counts yet.
+
 **What the library knows** (`listSides`): the sides of a record with labelled plays, and for a letterless record which catalog tracks each `?N` side covers. The identifier uses it to skip lookups that can't succeed (a first play of a side) and to tell a new physical side from a stored one.
 
 **The identification log** (`logIdentifications`): every attempt, local or recognizer, with its timing and score, kept in the store for tuning (how often the prints answered before the recognizer was needed).
@@ -114,3 +126,5 @@ in place; nothing is dropped.
 | `RARE_TOP` | 2 % | most common share of distinct hashes left out of the rare passes |
 | `MIN_RARE` | 40 | rare prints a clip needs before it is worth a lookup |
 | speed grid | −1.5 % … +1.5 %, 13 steps | turntable speed tolerance |
+| `speed_prior` / `speed_prior_min` / `speed_prior_share` | true / 20 / 0.95 | speeds tried first, learned from confident matches |
+| `segment_s` | 10 | seconds per hit-statistics segment (0 = off) |
