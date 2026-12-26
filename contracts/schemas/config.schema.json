@@ -215,7 +215,7 @@
      "type": "number",
      "minimum": 0,
      "default": 30,
-     "description": "Longest wait between local lookups after misses or a long thin run."
+     "description": "Longest wait between local lookups after misses (or a capped thin run)."
     },
     "local_thin_retry": {
      "type": "number",
@@ -225,9 +225,9 @@
     },
     "local_thin_max": {
      "type": "integer",
-     "minimum": 1,
-     "default": 12,
-     "description": "Thin lookups in a row before backing off (thin answers never count as misses)."
+     "minimum": 0,
+     "default": 0,
+     "description": "Thin lookups in a row before backing off; 0 = never (thin answers are cheap and never count as misses)."
     },
     "local_close_score": {
      "type": "integer",

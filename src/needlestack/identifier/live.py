@@ -49,7 +49,7 @@ DEFAULTS = {
     "on_deck_s": 2700, "flip_s": 600, "resume_max_gap": 60, "retain_min_s": 30, "idle_s": 300,
     "hold_start_s": 90, "join_break_s": 30,
     # local lookups (decision 70): a thin answer (too little audio yet) retries after local_thin_retry without
-    # counting as a miss, up to local_thin_max in a row; a close answer (score >= local_close_score, not confident;
+    # counting as a miss, however long the run (local_thin_max > 0 caps it, then backs off); a close answer (score >= local_close_score, not confident;
     # 0 = off) retries at local_every without counting; a miss waits local_every + local_miss_k x its own cost x the
     # misses in a row (cheap misses retry fast, slow ones back off), at most local_backoff; two answers naming the same
     # track of the same record in a row are enough even when their positions disagree (local_pair_by_title).
@@ -57,7 +57,7 @@ DEFAULTS = {
     # after every try, with local only missing, stops it for the track: local_stop_on_recognizer). Local only:
     # local_give_up_s of a track with nothing but misses stops local until the next break ("track") or the side's
     # end ("side"); 0 = never.
-    "local_thin_max": 12, "local_close_score": 15, "local_miss_k": 4.0, "local_pair_by_title": True,
+    "local_thin_max": 0, "local_close_score": 15, "local_miss_k": 4.0, "local_pair_by_title": True,
     "local_stop_on_recognizer": True, "local_give_up_s": 120, "local_give_up": "track",
 }
 LEN_K_RANGE = (0.9, 1.1)
@@ -537,10 +537,10 @@ class Live:
         with self.lock:
             if p is not self.play:
                 return
-            if r.get("thin"):          # nothing distinctive yet (a held note, hum): retry soon; a run backs off
+            if r.get("thin"):          # nothing distinctive yet (a held note, hum): cheap, so keep retrying
                 self._idlog(source="local", play_id=p.id, t=round(pt, 2), ms=ms, result="thin")
                 self.local_thin += 1
-                self.next_local = now + (c["local_backoff"] if self.local_thin >= c["local_thin_max"]
+                self.next_local = now + (c["local_backoff"] if 0 < c["local_thin_max"] <= self.local_thin
                                          else c["local_thin_retry"])
                 return
             self.local_thin = 0

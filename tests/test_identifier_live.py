@@ -659,6 +659,16 @@ def test_thin_answers_at_a_quiet_start_do_not_back_off(tmp_path):
     assert t_named < 6 + 5 * 2.5 + 2 * 5 + 1, t_named         # thin retries at 2.5 s, no 30 s backoff
 
 
+def test_a_long_thin_intro_keeps_retrying(tmp_path):
+    first = labelled_first_play(tmp_path)
+    r = Rig(tmp_path, svc=first.svc, prints=CannedPrints(first.svc, ["thin"] * 14))
+    r.play(UP, 2)
+    named = r.ev("track.identified")
+    assert named and named[0]["track"]["title"] == UP_T[0]
+    thin_t = [x["t"] for x in r.live.idlog if x["result"] == "thin"]
+    assert len(thin_t) == 14 and max(b - a for a, b in zip(thin_t, thin_t[1:])) < 5   # no 30 s wait after 12
+
+
 def test_a_miss_backs_off_by_its_own_cost(tmp_path, monkeypatch):
     import time as _time
     import needlestack.identifier.live as lm

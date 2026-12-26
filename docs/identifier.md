@@ -364,7 +364,8 @@ Lookups are cheap when they answer (a thin clip is turned away before the librar
 first speed that matches) and costly when they miss (every speed, then the common hashes). So the loop retries
 cheap answers fast and lets misses pay for themselves:
 
-- **Thin** (too little distinctive audio, typically a quiet intro): retry after `local_thin_retry`, never a miss.
+- **Thin** (too little distinctive audio, typically a quiet intro): retry after `local_thin_retry`, never a miss, for as long as
+  the intro lasts: a thin answer is turned away before the library is touched (about 10 ms on a Pi).
 - **Close** (scores `local_close_score` but isn't confident): retry at `local_every`, not a miss.
 - **Miss**: wait `local_every + local_miss_k x (that lookup's seconds) x (misses in a row)`, at most
   `local_backoff`. The cost is measured on every lookup, so a small library (fast misses) keeps looking often on
@@ -399,7 +400,7 @@ nothing to the store).
 | `KEEP_ALBUM_VOTES` | 2 | a recognizer naming another album this often drops it sooner (`keep_album_votes`) |
 | `ON_DECK_SECS` | 2700 s | an announcement lapses after this |
 | `LOCAL_EVERY` / `LOCAL_MIN_AGE` | 3 s / 4 s | local lookups while a track is unnamed |
-| `local_thin_retry` / `local_thin_max` | 1.5 s / 12 | a thin lookup retries soon and never counts as a miss; a run this long backs off |
+| `local_thin_retry` / `local_thin_max` | 1.5 s / 0 | a thin lookup retries soon and never counts as a miss; `local_thin_max` > 0 backs off after that many in a row (0 = never) |
 | `local_close_score` | 15 | a close miss (this score, not confident) retries at `local_every`, uncounted |
 | `local_miss_k` | 4 | after a miss wait `local_every` + k × the miss's own seconds × misses in a row, at most `local_backoff`: observed latency, not a hardware or library constant |
 | `local_pair_by_title` | on | two lookups naming the same track of the same record name it, positions aside |
