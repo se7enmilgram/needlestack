@@ -705,7 +705,7 @@ def test_a_miss_backs_off_by_its_own_cost(tmp_path, monkeypatch):
             return getattr(_time, k)
     monkeypatch.setattr(lm, "time", Clock())
     first = labelled_first_play(tmp_path)
-    for cost, expect in ((0.0, [3, 3]), (2.0, [11, 19])):        # 3 + 4 x 2 s x misses; within track 1 (40 s)
+    for cost, expect in ((0.0, [3, 3]), (2.0, [3, 19])):   # first miss free, then 3 + 4 x 2 s x misses (track 1: 40 s)
         pr = CannedPrints(first.svc, ["none"] * 3, cost_s=cost)
         r = Rig(tmp_path, svc=first.svc, prints=pr)
         r.live.cfg["local_give_up_s"] = 0
@@ -713,6 +713,12 @@ def test_a_miss_backs_off_by_its_own_cost(tmp_path, monkeypatch):
         r.play(UP, 2)
         waits = [round(b - a) for a, b in zip(pr.calls, pr.calls[1:])][:2]
         assert waits == expect, (cost, waits)
+    pr = CannedPrints(first.svc, ["none"] * 3, cost_s=2.0)
+    r = Rig(tmp_path, svc=first.svc, prints=pr)
+    r.live.cfg.update(local_give_up_s=0, local_free_misses=0)                # the old rule: back off from the first
+    pr.clock = lambda r=r: r.live.t
+    r.play(UP, 2)
+    assert [round(b - a) for a, b in zip(pr.calls, pr.calls[1:])][:2] == [11, 19]
 
 
 def test_local_only_gives_up_on_a_track_after_misses_then_tries_the_next(tmp_path):

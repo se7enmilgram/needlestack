@@ -64,6 +64,8 @@ DEFAULTS = {
     # rest of the track, and a clip let in only by the narrowed cutoff counts only when it names something
     # (otherwise it's thin again, not a miss). local_rare_step 0 = never narrow.
     "local_rare_start": 40, "local_rare_step": 5, "local_rare_floor": 15,
+    # the first local_free_misses misses of a track retry at local_every; the cost-based backoff starts after them
+    "local_free_misses": 1,
 }
 LEN_K_RANGE = (0.9, 1.1)
 CLIP_S = 12
@@ -569,6 +571,8 @@ class Live:
                     return                                     # close, just not sure yet: next lookup as scheduled
                 self.local_misses += 1
                 wait = c["local_every"] + c["local_miss_k"] * (ms / 1000.0) * self.local_misses
+                if self.local_misses <= c["local_free_misses"]:
+                    wait = c["local_every"]      # one miss says little (a clip half lead-in, half the first note)
                 self.next_local = now + min(c["local_backoff"], wait)
                 if (not self.recognizers and c["local_give_up_s"] and not self.matched
                         and now - self.track_start >= c["local_give_up_s"]):
