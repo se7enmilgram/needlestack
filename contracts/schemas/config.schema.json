@@ -362,6 +362,16 @@
      "minimum": 0,
      "default": 1,
      "description": "Misses in a track that retry at local_every before the cost-based backoff starts (0 = back off from the first)."
+    },
+    "traces": {
+     "type": "boolean",
+     "default": false,
+     "description": "Keep a print trace of every play for training and tuning: each 0.5 s window's level and the engine's raw prints, no audio (decision 72). Off by default."
+    },
+    "traces_dir": {
+     "type": "string",
+     "default": "",
+     "description": "Where print traces go (\"\" = <data>/traces)."
     }
    }
   },

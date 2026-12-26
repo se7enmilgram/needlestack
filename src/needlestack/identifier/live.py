@@ -38,6 +38,7 @@ from .quality import judge
 from .records import owns, positions, preferences, side_letter
 from .segment import DROP_DB, FLOOR_DB, SIDE_END_SECS, WIN, Segmenter
 from .titles import hit, key as title_key
+from .trace import TraceWriter, trace_name
 
 RATE = 16000
 CHUNK_BYTES = int(RATE * WIN) * 2
@@ -66,6 +67,9 @@ DEFAULTS = {
     "local_rare_start": 40, "local_rare_step": 5, "local_rare_floor": 15,
     # the first local_free_misses misses of a track retry at local_every; the cost-based backoff starts after them
     "local_free_misses": 1,
+    # print traces for training (decision 72, off by default): each play's levels and raw prints, no audio, to
+    # traces_dir ("" = <data>/traces)
+    "traces": False, "traces_dir": "",
 }
 LEN_K_RANGE = (0.9, 1.1)
 CLIP_S = 12
@@ -147,6 +151,7 @@ class Live:
         self.busy = False
         self.t = 0.0
         self.level = -120.0
+        self.levels = collections.deque(maxlen=int(120 / WIN))   # the last two minutes: a print trace's lead-in
         self.seg = Segmenter(more_on_side=self._more_on_side)
         clip = max([CLIP_S] + [getattr(r, "clip_s", CLIP_S) for r in self.recognizers])
         self.ring = collections.deque(maxlen=int(clip / WIN))
@@ -222,6 +227,7 @@ class Live:
         with self.lock:
             self.t += WIN
             db = self.level = level_db(pcm)
+            self.levels.append(round(db, 1))
             is_music = db >= max(FLOOR_DB, self.seg.music_db - DROP_DB)
             evs = self.seg.feed(db)
             self.ring.append(pcm)
@@ -234,6 +240,8 @@ class Live:
                 if p.id is None and p.building is None:
                     self._open(p)
                 raws = p.engine.feed(pcm)
+                if self.cfg["traces"]:
+                    self._trace_window(p, db, raws)
                 if p.building is not None:
                     p.building.add(raws, self.play_t())
                 else:
@@ -252,6 +260,36 @@ class Live:
                     self.groove.set_rpm((rec or {}).get("rpm"))
                     self.groove.feed(pcm)
                 self._schedule()
+
+    # ---------- print traces (decision 72) ----------
+    def _trace_window(self, p, db, raws):
+        tr = getattr(p, "trace", None)
+        if tr is None:
+            tr = p.trace = self._open_trace(p)
+        if tr:
+            tr.window(self.t - p.t0, db, raws)
+
+    def _open_trace(self, p):
+        d = Path(self.cfg["traces_dir"]) if self.cfg["traces_dir"] else (self.data / "traces" if self.data else None)
+        if d is None:
+            self._err("print traces are on but there is no traces_dir or data dir: not tracing")
+            self.cfg["traces"] = False
+            return False
+        pre = list(self.levels)[:-1]
+        try:
+            return TraceWriter(d / trace_name(p.started, p.key), {
+                "engine": self.engine_ref, "rate": RATE, "win": WIN, "step_s": p.engine.step_s,
+                "started": iso(p.started), "mode": self.mode, "key": p.key, "pre_db": pre}, log=self.log)
+        except OSError as e:
+            self._err(f"print trace: {e}")
+            return False
+
+    def _close_trace(self, p, end_t, rid, side):
+        tr = getattr(p, "trace", None)
+        if tr:
+            tr.close({"t": round(end_t - p.t0, 2), "closed": round(self.t - p.t0, 2), "record_id": rid,
+                      "side": side, "play_id": p.id})
+        p.trace = False
 
     def _stream(self, is_music):
         if is_music:
@@ -513,6 +551,9 @@ class Live:
 
     def _idlog(self, **e):
         e = {k: v for k, v in e.items() if v is not None}
+        tr = getattr(self.play, "trace", None) if self.play is not None else None
+        if tr and e.get("source") != "local":          # a recognizer's answer: a replay can't ask it again
+            tr.note(self.t - self.play.t0, "id", e)
         if self.mode == "live":
             e.pop("min_rare", None)                   # the store's lookup log has no column for it
         if self.mode == "live" and self.play is not None and not getattr(self.play, "unstored", False):
@@ -815,6 +856,7 @@ class Live:
         duration = round(max(0.0, e["end"] - p.t0), 1)
         st = m.state("side over")
         rid, side, how = st["record_id"], st["side"], p.how
+        self._close_trace(p, e["end"], rid, side)
         if not rid and p.announced and not m.titles:     # nothing heard contradicts what was announced
             rid, side, how = p.announced["record_id"], p.announced.get("side"), "announced"
         self.last_side = {"record_id": rid, "ended": self.clock()} if rid else None

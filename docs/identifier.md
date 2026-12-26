@@ -386,6 +386,19 @@ learn): with lookups every 3 s from 4 s into a track, named within 15 s 60 -> 75
 p90 44.7 -> ~27 s, no wrong names. A shadow identifier logs its lookups to `<data>/lookups.jsonl` (it writes
 nothing to the store).
 
+### Print traces for training (decision 72)
+
+`[identifier] traces = true` (off by default) keeps a **print trace** of every play in `traces_dir` (default
+`<data>/traces`): each 0.5 s window's level and the engine's raw prints, a recognizer's answers, and the two minutes
+of levels before the play; no audio. One gzipped JSON-lines file a play, a few hundred KB a side (format:
+`needlestack.identifier.trace`).
+
+Levels and raw prints are everything segmentation and local lookups use, so a trace can replay the lookup
+schedule, the cutoff, naming, track starts and side ends against a library, the way the local-lookup rules
+(decisions 70 and 71) were tuned from archived sides. It can't replay changes to the engine itself (other
+Olaf settings, another engine: those need audio) or locked-groove detection. Traces are for training: the identifier
+never reads them back, and nothing prunes them.
+
 ## <a id="tunables"></a>Tunables
 
 | Name | Default | Meaning |

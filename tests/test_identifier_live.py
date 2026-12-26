@@ -729,3 +729,39 @@ def test_local_only_gives_up_on_a_track_after_misses_then_tries_the_next(tmp_pat
     assert any("local lookups stopped for the track" in x for x in r.logs), r.logs
     titles = [d["track"]["title"] for d in r.ev("track.identified")]
     assert UP_T[0] not in titles and titles == UP_T[1:]      # gave up on track 1; named the rest
+
+
+def test_print_traces_are_off_by_default(tmp_path):
+    (tmp_path / "id").mkdir()
+    r = Rig(tmp_path, mode="shadow", data=tmp_path / "id")
+    r.play(UP, 1)
+    assert not (tmp_path / "id" / "traces").exists()
+
+
+def test_a_print_trace_keeps_levels_and_raw_prints_and_no_audio(tmp_path):
+    from needlestack.identifier.trace import read
+    (tmp_path / "id").mkdir()
+    r = Rig(tmp_path, mode="shadow", data=tmp_path / "id")
+    r.live.cfg["traces"] = True
+    r.play(UP, 1)
+    files = sorted((tmp_path / "id" / "traces").glob("*.jsonl.gz"))
+    assert len(files) == 1
+    header, rows, end = read(files[0])
+    assert header["engine"] == ENGINE and header["win"] == 0.5 and header["key"].startswith("ns-")
+    wins = [x for x in rows if "db" in x]
+    started = r.ev("play.started")[0]
+    ended = r.ev("play.ended")[0]
+    assert abs(len(wins) * 0.5 - end["closed"]) <= 1.0          # one line a window, through the side-end wait
+    assert end["closed"] - end["t"] >= 9 and abs(end["t"] - ended["duration_s"]) < 1
+    prints = [p for x in wins for p in x.get("p", [])]
+    assert prints and all(len(p) == 6 and all(isinstance(v, int) for v in p) for p in prints)
+    assert [x["t"] for x in wins] == sorted(x["t"] for x in wins)
+    assert files[0].stat().st_size < 2_000_000 and started
+
+
+def test_a_print_trace_goes_where_traces_dir_says(tmp_path):
+    (tmp_path / "id").mkdir()
+    r = Rig(tmp_path, mode="shadow", data=tmp_path / "id")
+    r.live.cfg.update(traces=True, traces_dir=str(tmp_path / "elsewhere"))
+    r.play(UP, 1)
+    assert len(list((tmp_path / "elsewhere").glob("*.jsonl.gz"))) == 1
