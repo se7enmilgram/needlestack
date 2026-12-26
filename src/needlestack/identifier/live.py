@@ -278,7 +278,7 @@ class Live:
         pre = list(self.levels)[:-1]
         try:
             return TraceWriter(d / trace_name(p.started, p.key), {
-                "engine": self.engine_ref, "rate": RATE, "win": WIN, "step_s": p.engine.step_s,
+                "scope": "play", "engine": self.engine_ref, "rate": RATE, "win": WIN, "step_s": p.engine.step_s,
                 "started": iso(p.started), "mode": self.mode, "key": p.key, "pre_db": pre}, log=self.log)
         except OSError as e:
             self._err(f"print trace: {e}")

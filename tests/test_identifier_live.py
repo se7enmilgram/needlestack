@@ -748,6 +748,7 @@ def test_a_print_trace_keeps_levels_and_raw_prints_and_no_audio(tmp_path):
     assert len(files) == 1
     header, rows, end = read(files[0])
     assert header["engine"] == ENGINE and header["win"] == 0.5 and header["key"].startswith("ns-")
+    assert header["scope"] == "play"
     wins = [x for x in rows if "db" in x]
     started = r.ev("play.started")[0]
     ended = r.ev("play.ended")[0]

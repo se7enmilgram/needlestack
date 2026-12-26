@@ -3,9 +3,11 @@ training and tuning instead of its audio.
 
 One gzipped JSON-lines file per play, ``<traces_dir>/<UTC start>-<play key>.jsonl.gz``:
 
-- a header: ``{"kind": "needlestack.print-trace", "v": 1, "engine": {...}, "rate", "win", "step_s", "started",
-  "mode", "key", "pre_db": [...]}``, where ``pre_db`` is the level of each window in the two minutes before the play
-  (the segmenter's noise floor and music level come from them);
+- a header: ``{"kind": "needlestack.print-trace", "v": 1, "scope": "play", "engine": {...}, "rate", "win",
+  "step_s", "started", "mode", "key", "pre_db": [...]}``, where ``pre_db`` is the level of each window in the two
+  minutes before the play (the segmenter's noise floor and music level come from them). A trace built from a whole
+  recording rather than a live play says ``"scope": "file"``: it starts at the recording's first sample and isn't
+  split into plays;
 - one line a window of the play, in order: ``{"t": <s since the play started>, "db": <level>, "p": [raw prints]}``
   (``p`` left out when the window gave none). Raw prints are the engine's own ``[t1, f1, t2, f2, t3, f3]`` on the
   play's clock, unhashed, so a lookup can still re-hash them over the speed grid;
