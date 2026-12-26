@@ -47,7 +47,7 @@ DEFAULTS = {
     "local_thin_retry": 2.5, "id_at": [8, 30, 60], "id_at_with_library": [20, 35, 60], "recheck_s": 150,
     "suspect_recheck_s": 15, "len_id_after": 12, "len_retry": 10, "boundary_lead": 3.0,
     "on_deck_s": 2700, "flip_s": 600, "resume_max_gap": 60, "retain_min_s": 30, "idle_s": 300,
-    "hold_start_s": 90,
+    "hold_start_s": 90, "join_break_s": 30,
 }
 LEN_K_RANGE = (0.9, 1.1)
 CLIP_S = 12
@@ -351,26 +351,48 @@ class Live:
     def _track_started(self, t_stream):
         """A quiet break: a new track, or a quiet passage in this one. Its track.started waits until the track is
         named: the same song again folds the break back in (no event, no boundary mark); anything else announces it
-        with the break's time. Unnamed for hold_start_s (or at the next break / the play's end), it's announced
-        anyway."""
+        with the break's time. More breaks before the name join the same wait (they're after the same song): the
+        same song folds them all, another song starts at the break nearest where the match says it began and the
+        rest are dropped. A break more than join_break_s after the last one announces the waiting one and waits
+        anew, still remembering the last named song. Unnamed for hold_start_s after the first break, or at the
+        play's end, the first break is announced anyway."""
         p = self.play
-        self._flush_start()
         pt = t_stream - p.t0
         mk = {"start_t": round(pt, 2), "source": "gap"}
         p.marks.append(mk)
-        p.index += 1
-        self.after_gap = {"prev": self.current, "prev_title": self.current_title if self.current else None,
-                          "start_t": mk["start_t"], "t": t_stream, "emitted": False,
-                          "data": {"index": p.index, "offset_s": round(max(0.0, pt), 2)},
-                          "ts": self.clock() - (self.t - t_stream)}
+        start = {"start_t": mk["start_t"], "offset_s": round(max(0.0, pt), 2), "ts": self.clock() - (self.t - t_stream),
+                 "t": t_stream}
+        g = self.after_gap
+        if g and not g["emitted"] and t_stream - g["starts"][-1]["t"] <= self.cfg["join_break_s"]:
+            g["starts"].append(start)                  # still waiting for a name since a break moments ago
+        else:
+            prev, prev_title = self.current, self.current_title if self.current else None
+            if g and self.current is None:             # nothing named since that break: remember the song before it
+                prev, prev_title = g["prev"], g["prev_title"]
+            self._flush_start()
+            p.index += 1
+            self.after_gap = {"prev": prev, "prev_title": prev_title,
+                              "t": t_stream, "emitted": False, "index": p.index, "starts": [start]}
         self.current = None
         self._new_track(t_stream)
 
-    def _flush_start(self):
+    def _drop_gap_marks(self, starts):
+        drop = {x["start_t"] for x in starts}
+        p = self.play
+        p.marks = [mk for mk in p.marks if not (mk.get("source") == "gap" and not mk.get("title")
+                                                 and mk["start_t"] in drop)]
+
+    def _flush_start(self, near=None):
+        """Announce a waiting break: the one nearest `near` (where the named track began), else the first."""
         g = self.after_gap
-        if g and not g["emitted"] and self.play is not None:
-            self.emit("track.started", g["data"], play=self.play, ts=g["ts"])
-            g["emitted"] = True
+        if not g or g["emitted"] or self.play is None:
+            return
+        starts = g["starts"]
+        pick = min(starts, key=lambda x: abs(x["start_t"] - near)) if near is not None else starts[0]
+        self._drop_gap_marks([x for x in starts if x is not pick])
+        g["starts"] = [pick]
+        self.emit("track.started", {"index": g["index"], "offset_s": pick["offset_s"]}, play=self.play, ts=pick["ts"])
+        g["emitted"] = True
 
     def _same_as_before_gap(self, song):
         g = self.after_gap
@@ -382,15 +404,15 @@ class Live:
         """The song after a quiet break is the one before it: it was a quiet passage, not a new track."""
         g, p = self.after_gap, self.play
         self.after_gap = None
-        p.marks = [mk for mk in p.marks if not (mk.get("source") == "gap" and not mk.get("title")
-                                                 and mk["start_t"] == g["start_t"])]
+        self._drop_gap_marks(g["starts"])
         self.current, self.current_title = song["key"], song["title"]
+        where = ", ".join(f"{x['start_t']:.0f}s" for x in g["starts"])
         if g["emitted"]:
-            self.log(f"identifier: the break at {g['start_t']:.0f}s was inside {song['title']} "
-                     f"(already announced as track {g['data']['index']})")
+            self.log(f"identifier: the break at {where} was inside {song['title']} "
+                     f"(already announced as track {g['index']})")
         else:
             p.index -= 1
-            self.log(f"identifier: quiet passage at {g['start_t']:.0f}s inside {song['title']}: not a new track")
+            self.log(f"identifier: quiet passage at {where} inside {song['title']}: not a new track")
 
     def _new_track(self, t_stream):
         self.track_start = t_stream
@@ -532,7 +554,7 @@ class Live:
         if self._same_as_before_gap(song):
             self._fold(song)
             return
-        self._flush_start()
+        self._flush_start(near=mark_t)
         self.after_gap = None
         self.current, self.current_title = song["key"], song["title"]
         before = m.state("before")

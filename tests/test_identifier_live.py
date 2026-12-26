@@ -597,3 +597,31 @@ def test_compare_reads_the_bridge_feed_like_the_prototype_writes_it():
     s = compare.compare(shadow, real)["summary"]
     assert s == {"shadow_plays": 1, "paired": 1, "titles_agree": 1, "record_agrees": 1, "records_compared": 1,
                  "status_agrees": 1, "shadow_only": 0, "real_only": 0, "rejected": {"shadow": 1, "real": 1}}
+
+
+def _quiet(b, at_s, secs=2.0):
+    i, n = int(at_s * RATE) * 2, int(secs * RATE) * 2
+    return b[:i] + bytes(n) + b[i + n:]
+
+
+def test_two_quiet_passages_before_the_name_still_fold(tmp_path):
+    r = labelled_first_play(tmp_path)
+    b, truth = r.pcm(SEEDS[UP], 2)
+    s3 = [x for x in truth if x["kind"] == "song"][2]["start_s"]
+    b = _quiet(_quiet(b, s3 + 16), s3 + 21)                 # the second break comes before the first is named
+    r.feed_bytes(b)
+    assert [d["track"]["title"] for d in r.ev("track.identified")] == UP_T
+    assert [d["index"] for d in r.ev("track.started")] == [0, 1, 2, 3, 4]
+    assert any("quiet passage at" in x and "," in x for x in r.logs), r.logs
+
+
+def test_a_new_track_after_two_breaks_starts_at_the_nearer_one(tmp_path):
+    r = labelled_first_play(tmp_path)
+    b, truth = r.pcm(SEEDS[UP], 2)
+    songs = [x for x in truth if x["kind"] == "song"]
+    b = _quiet(b, songs[1]["start_s"] + 34)                 # a quiet passage late in track 2, then the real gap
+    r.feed_bytes(b)
+    assert [d["track"]["title"] for d in r.ev("track.identified")] == UP_T
+    starts = {d["index"]: d["offset_s"] for d in r.ev("track.started")}
+    assert sorted(starts) == [0, 1, 2, 3, 4]
+    assert abs(starts[2] - (songs[2]["start_s"] - songs[0]["start_s"])) < 3, starts
