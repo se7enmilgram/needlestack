@@ -2371,6 +2371,11 @@
      "type": "boolean",
      "default": true,
      "description": "false = answer without learning from it (the speed prior, hit statistics): a shadow identifier's lookups."
+    },
+    "min_rare": {
+     "type": "integer",
+     "minimum": 1,
+     "description": "Distinctive prints the clip needs before it's looked up (default: the store's own, 40). The identifier lowers it through a long quiet intro (decision 71)."
     }
    }
   },
@@ -2482,6 +2487,11 @@
        }
       }
      ]
+    },
+    "rare": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "How many distinctive prints the clip had."
     }
    }
   },

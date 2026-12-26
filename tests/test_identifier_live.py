@@ -636,8 +636,9 @@ class CannedPrints(LocalPrints):
         self.script, self.cost_s, self.calls = list(script), cost_s, []
         self.clock = clock
 
-    def query(self, prints, record_id=None, exclude_play=None, learn=True):
+    def query(self, prints, record_id=None, exclude_play=None, learn=True, min_rare=None):
         self.calls.append(self.clock() if self.clock else None)
+        self.cuts = getattr(self, "cuts", []) + [min_rare]
         if self.script:
             kind = self.script.pop(0)
             if self.cost_s:
@@ -645,6 +646,10 @@ class CannedPrints(LocalPrints):
                 lm.time.off += self.cost_s
             if kind == "thin":
                 return {"thin": True, "match": None}
+            if kind == "sparse":                         # thin at 40, let in by a narrowed cutoff, names nothing
+                if not min_rare:
+                    return {"thin": True, "match": None, "rare": 20}
+                return {"thin": False, "match": None, "rare": 20}
             return {"thin": False, "match": {"score": 3, "second": 3, "confident": False, "track": None}}
         return super().query(prints, record_id=record_id, exclude_play=exclude_play, learn=learn)
 
@@ -667,6 +672,25 @@ def test_a_long_thin_intro_keeps_retrying(tmp_path):
     assert named and named[0]["track"]["title"] == UP_T[0]
     thin_t = [x["t"] for x in r.live.idlog if x["result"] == "thin"]
     assert len(thin_t) == 14 and max(b - a for a, b in zip(thin_t, thin_t[1:])) < 5   # no 30 s wait after 12
+
+
+def test_a_quiet_intro_narrows_the_cutoff_and_keeps_it_for_the_track(tmp_path):
+    first = labelled_first_play(tmp_path)
+    pr = CannedPrints(first.svc, ["thin"] * 3 + ["sparse"] * 4)
+    r = Rig(tmp_path, svc=first.svc, prints=pr)
+    r.play(UP, 2)
+    assert r.ev("track.identified")[0]["track"]["title"] == UP_T[0]
+    assert pr.cuts[:8] == [None, 35, 30, 25, 20, 15, 15, 15]     # narrowed by 5 a thin answer, floor 15, never reset
+    assert [x["result"] for x in r.live.idlog[:7]] == ["thin"] * 7      # let in by the cutoff, named nothing: thin
+
+
+def test_narrowing_off_keeps_the_stores_cutoff(tmp_path):
+    first = labelled_first_play(tmp_path)
+    pr = CannedPrints(first.svc, ["thin"] * 4)
+    r = Rig(tmp_path, svc=first.svc, prints=pr)
+    r.live.cfg["local_rare_step"] = 0
+    r.play(UP, 2)
+    assert set(pr.cuts) == {None}
 
 
 def test_a_miss_backs_off_by_its_own_cost(tmp_path, monkeypatch):

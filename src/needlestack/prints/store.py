@@ -697,31 +697,32 @@ class PrintStore:
             "SELECT DISTINCT s.id FROM sides s JOIN takes k ON k.side_id = s.id AND k.status = 'labelled' "
             "WHERE s.record_id = ?", (str(record_id),))]
 
-    def query(self, raws, record_id=None, exclude_play=None, learn=True):
+    def query(self, raws, record_id=None, exclude_play=None, learn=True, min_rare=None):
         """-> prints_match. learn=False: answer without learning from it (a shadow identifier's lookups must not
-        count twice in the speed window or the hit statistics)."""
+        count twice in the speed window or the hit statistics). min_rare: the distinctive prints a clip needs before
+        it's looked up (default index.MIN_RARE); the answer says how many it had (rare)."""
         with self.lock:
             if self.c.in_transaction:
                 self.c.commit()
             try:
-                return self._query(raws, record_id, exclude_play, learn)
+                return self._query(raws, record_id, exclude_play, learn, min_rare)
             finally:
                 if self.c.in_transaction:
                     self.c.commit()
 
-    def _query(self, raws, record_id, exclude_play, learn=True):
+    def _query(self, raws, record_id, exclude_play, learn=True, min_rare=None):
         """The learned speeds first (the speed prior); the whole grid only when they give no confident match."""
         prior = self.prior_speeds()
         out = None
         for speeds in ([prior] if prior else []) + [list(index.SPEEDS)]:
-            out = self._query_at(raws, record_id, exclude_play, speeds)
+            out = self._query_at(raws, record_id, exclude_play, speeds, min_rare)
             if out["thin"] or (out["match"] and out["match"]["confident"]):
                 break                     # thin is decided at speed 0: more speeds don't change it
         if learn and out["match"] and out["match"]["confident"]:
             self._learned(out["match"])
         return out
 
-    def _query_at(self, raws, record_id, exclude_play, speeds):
+    def _query_at(self, raws, record_id, exclude_play, speeds, min_rare=None):
         c = self.c
         rmax = self.rare_max()
         rows, tone, base = index.speed_rows(raws, speeds)
@@ -737,8 +738,8 @@ class PrintStore:
             c.executemany("DELETE FROM qr WHERE hash = ?", [(h,) for h in tone])
         zero = speeds.index(0.0)
         rare = c.execute("SELECT count(*) FROM q JOIN qr ON qr.hash = q.hash WHERE q.s = ?", (zero,)).fetchone()[0]
-        if rare < index.MIN_RARE:
-            return {"thin": True, "match": None}
+        if rare < (index.MIN_RARE if min_rare is None else max(1, int(min_rare))):
+            return {"thin": True, "match": None, "rare": rare}
 
         def run(rare_only, scope):
             args = [exclude_play] + list(scope or [])
@@ -753,12 +754,12 @@ class PrintStore:
             if r and (best is None or r["score"] > best["score"]):
                 best = r
             if r and r["confident"]:
-                return {"thin": False, "match": self._with_track(r)}
+                return {"thin": False, "match": self._with_track(r), "rare": rare}
         if best and best["score"] >= index.MIN_SCORE / 2:          # close: let the common hashes vote too
             r = run(False, None)
             if r:
-                return {"thin": False, "match": self._with_track(r)}
-        return {"thin": False, "match": self._with_track(best) if best else None}
+                return {"thin": False, "match": self._with_track(r), "rare": rare}
+        return {"thin": False, "match": self._with_track(best) if best else None, "rare": rare}
 
     # ---------- what lookups teach the store (decision 67) ----------
     SPEED_WINDOW = 200

@@ -59,6 +59,11 @@ DEFAULTS = {
     # end ("side"); 0 = never.
     "local_thin_max": 0, "local_close_score": 15, "local_miss_k": 4.0, "local_pair_by_title": True,
     "local_stop_on_recognizer": True, "local_give_up_s": 120, "local_give_up": "track",
+    # a long thin intro narrows the store's cutoff (decision 71): after k thin answers in a track a lookup needs
+    # local_rare_start - k x local_rare_step distinctive prints (at least local_rare_floor); it stays narrowed for the
+    # rest of the track, and a clip let in only by the narrowed cutoff counts only when it names something
+    # (otherwise it's thin again, not a miss). local_rare_step 0 = never narrow.
+    "local_rare_start": 40, "local_rare_step": 5, "local_rare_floor": 15,
 }
 LEN_K_RANGE = (0.9, 1.1)
 CLIP_S = 12
@@ -354,7 +359,7 @@ class Live:
         self.matcher = SideMatcher.from_config(cat, self.matcher_cfg, announced=ann, previous_side=prev,
                                                flip_secs=self.cfg["flip_s"])
         self.fp_skip = False
-        self.local_stopped, self.local_thin = False, 0
+        self.local_stopped, self.local_thin, self.local_narrow = False, 0, 0
         self.after_gap = None          # a quiet break whose track.started waits for a name
         self.current_title = None
         self.current = self.suspect = None
@@ -436,7 +441,7 @@ class Live:
         self.local_until = -1e9
         self.local_prev = None
         self.local_misses = 0
-        self.local_thin = 0
+        self.local_thin = self.local_narrow = 0
         self.local_stopped = False
 
     def _local_stop(self, scope, why):
@@ -506,6 +511,8 @@ class Live:
 
     def _idlog(self, **e):
         e = {k: v for k, v in e.items() if v is not None}
+        if self.mode == "live":
+            e.pop("min_rare", None)                   # the store's lookup log has no column for it
         if self.mode == "live" and self.play is not None and not getattr(self.play, "unstored", False):
             self.idlog.append({"at": iso(self.clock()), **e})
         elif self.mode == "shadow" and self.data is not None:
@@ -523,10 +530,14 @@ class Live:
     def _run_local(self, raws, pt, now, p):
         c = self.cfg
         t0 = time.monotonic()
+        cut = None
+        if c["local_rare_step"] and self.local_narrow:
+            cut = max(c["local_rare_floor"], c["local_rare_start"] - c["local_rare_step"] * self.local_narrow)
+            cut = cut if cut < c["local_rare_start"] else None
         try:
             r = self.prints.query(raws, record_id=self._scope(),
                                   exclude_play=p.id if self.mode == "live" and not getattr(p, "unstored", False)
-                                  else None, learn=self.mode == "live")
+                                  else None, learn=self.mode == "live", **({"min_rare": cut} if cut else {}))
         except (Unavailable, Rejected) as e:
             with self.lock:
                 self._err(f"lookup: {e}")
@@ -537,9 +548,13 @@ class Live:
         with self.lock:
             if p is not self.play:
                 return
-            if r.get("thin"):          # nothing distinctive yet (a held note, hum): cheap, so keep retrying
-                self._idlog(source="local", play_id=p.id, t=round(pt, 2), ms=ms, result="thin")
+            m0 = r.get("match") or {}
+            relaxed = (cut is not None and not r.get("thin") and (r.get("rare") or 0) < c["local_rare_start"]
+                       and not (m0.get("confident") and (m0.get("track") or {}).get("title")))
+            if r.get("thin") or relaxed:   # nothing distinctive yet (a held note, hum): cheap, so keep retrying
+                self._idlog(source="local", play_id=p.id, t=round(pt, 2), ms=ms, result="thin", min_rare=cut)
                 self.local_thin += 1
+                self.local_narrow += 1
                 self.next_local = now + (c["local_backoff"] if 0 < c["local_thin_max"] <= self.local_thin
                                          else c["local_thin_retry"])
                 return
@@ -548,7 +563,7 @@ class Live:
             tr = (m or {}).get("track") if m and m.get("confident") else None
             if not tr or not tr.get("title"):
                 self._idlog(source="local", play_id=p.id, t=round(pt, 2), ms=ms, result="none",
-                            score=(m or {}).get("score"), second=(m or {}).get("second"))
+                            score=(m or {}).get("score"), second=(m or {}).get("second"), min_rare=cut)
                 self.local_prev = None
                 if c["local_close_score"] and m and (m.get("score") or 0) >= c["local_close_score"]:
                     return                                     # close, just not sure yet: next lookup as scheduled
@@ -567,7 +582,7 @@ class Live:
                     and prev[4] == tr["record_id"]:
                 ok = True
             self._idlog(source="local", play_id=p.id, t=round(pt, 2), match_play=m["play_id"], match_t=m["t"],
-                        speed=m["speed"], score=m["score"], second=m["second"], ms=ms,
+                        speed=m["speed"], score=m["score"], second=m["second"], ms=ms, min_rare=cut,
                         result=(tr["title"] + ("" if ok else " (1st)"))[:300])
             if not ok:
                 return

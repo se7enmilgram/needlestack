@@ -125,6 +125,17 @@ def test_a_labelled_play_names_the_next_one(store):
     assert store.query(clip(second, 200.0, 1))["thin"]                                 # too little to look up
 
 
+def test_a_lookup_can_lower_the_cutoff_and_says_how_rare_the_clip_was(store):
+    pid, _ = stored_play(store, "first")
+    second = side_a()
+    short = clip(second, 200.0, 1)
+    strict = store.query(short)
+    assert strict["thin"] and 0 < strict["rare"] < 40
+    loose = store.query(short, min_rare=strict["rare"])
+    assert not loose["thin"] and loose["rare"] == strict["rare"]
+    assert store.query(clip(second, 200.0, 12))["rare"] >= 40
+
+
 def test_a_turntable_off_speed_still_matches(store):
     pid, _ = stored_play(store, "first")
     m = store.query(clip(side_a(speed=0.005), 300.0, 12))["match"]

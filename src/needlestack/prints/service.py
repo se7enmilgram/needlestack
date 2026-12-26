@@ -115,7 +115,7 @@ class PrintsService:
 
     def queryPrints(self, body):
         return self._do(self.store.query, body["prints"], body.get("record_id"), body.get("exclude_play"),
-                        body.get("learn", True))
+                        body.get("learn", True), body.get("min_rare"))
 
     def listPlays(self, status=None):
         return 200, self.store.list_plays(status)

@@ -338,6 +338,24 @@
      "minimum": 0,
      "default": 300,
      "description": "No music this long: stream.changed live=false."
+    },
+    "local_rare_start": {
+     "type": "integer",
+     "minimum": 1,
+     "default": 40,
+     "description": "Distinctive prints a clip needs before a lookup (the store's default); the narrowing starts here."
+    },
+    "local_rare_step": {
+     "type": "integer",
+     "minimum": 0,
+     "default": 5,
+     "description": "Each thin answer in a track lowers the cutoff by this much, for the rest of the track; 0 = never narrow."
+    },
+    "local_rare_floor": {
+     "type": "integer",
+     "minimum": 1,
+     "default": 15,
+     "description": "The narrowed cutoff never goes below this (a clip can't be named confidently with fewer)."
     }
    }
   },
