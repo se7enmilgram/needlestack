@@ -196,26 +196,86 @@
     "local_every": {
      "type": "number",
      "minimum": 0,
-     "default": 5,
+     "default": 3,
      "description": "Seconds between local lookups while a track is unnamed."
     },
     "local_min_age": {
      "type": "number",
      "minimum": 0,
-     "default": 6,
+     "default": 4,
      "description": "Seconds into a track before the first local lookup."
     },
     "local_misses": {
      "type": "integer",
      "minimum": 1,
      "default": 3,
-     "description": "Misses in a row before local lookups back off."
+     "description": "Unused since decision 70 (misses back off by their own cost, local_miss_k); kept so older configs still load."
     },
     "local_backoff": {
      "type": "number",
      "minimum": 0,
      "default": 30,
-     "description": "Seconds between local lookups after backing off."
+     "description": "Longest wait between local lookups after misses or a long thin run."
+    },
+    "local_thin_retry": {
+     "type": "number",
+     "minimum": 0,
+     "default": 1.5,
+     "description": "Seconds before retrying a thin lookup (too little distinctive audio yet)."
+    },
+    "local_thin_max": {
+     "type": "integer",
+     "minimum": 1,
+     "default": 12,
+     "description": "Thin lookups in a row before backing off (thin answers never count as misses)."
+    },
+    "local_close_score": {
+     "type": "integer",
+     "minimum": 0,
+     "default": 15,
+     "description": "A miss scoring at least this (not confident) retries at local_every without counting as a miss; 0 = off."
+    },
+    "local_miss_k": {
+     "type": "number",
+     "minimum": 0,
+     "default": 4.0,
+     "description": "After a miss wait local_every + local_miss_k x that lookup's own seconds x misses in a row (at most local_backoff): cheap misses retry fast, slow ones back off."
+    },
+    "local_pair_by_title": {
+     "type": "boolean",
+     "default": true,
+     "description": "Two lookups in a row naming the same track of the same record name it even when their positions disagree (repetitive music)."
+    },
+    "local_stop_on_recognizer": {
+     "type": "boolean",
+     "default": true,
+     "description": "With a recognizer: no match after its last try, while local lookups only missed, stops local lookups for the track."
+    },
+    "local_give_up_s": {
+     "type": "number",
+     "minimum": 0,
+     "default": 120,
+     "description": "Local only (no recognizer): this long into a track with nothing but misses stops local lookups (local_give_up); 0 = never."
+    },
+    "local_give_up": {
+     "enum": [
+      "track",
+      "side"
+     ],
+     "default": "track",
+     "description": "What a local-only give-up stops: until the next break, or the rest of the side."
+    },
+    "hold_start_s": {
+     "type": "number",
+     "minimum": 0,
+     "default": 90,
+     "description": "Longest a break's track.started waits for the track's name (a quiet passage named as the same song folds back in)."
+    },
+    "join_break_s": {
+     "type": "number",
+     "minimum": 0,
+     "default": 30,
+     "description": "Breaks this close to the last one share its wait for a name."
     },
     "id_at": {
      "type": "array",

@@ -43,17 +43,22 @@ RATE = 16000
 CHUNK_BYTES = int(RATE * WIN) * 2
 
 DEFAULTS = {
-    "local_every": 5.0, "local_min_age": 6.0, "local_after_end": 4.0, "local_misses": 3, "local_backoff": 30.0,
-    "local_thin_retry": 2.5, "id_at": [8, 30, 60], "id_at_with_library": [20, 35, 60], "recheck_s": 150,
+    "local_every": 3.0, "local_min_age": 4.0, "local_after_end": 4.0, "local_misses": 3, "local_backoff": 30.0,
+    "local_thin_retry": 1.5, "id_at": [8, 30, 60], "id_at_with_library": [20, 35, 60], "recheck_s": 150,
     "suspect_recheck_s": 15, "len_id_after": 12, "len_retry": 10, "boundary_lead": 3.0,
     "on_deck_s": 2700, "flip_s": 600, "resume_max_gap": 60, "retain_min_s": 30, "idle_s": 300,
     "hold_start_s": 90, "join_break_s": 30,
-    # local lookups at a track start (replays 2026-12-25): a thin answer (too little audio yet) retries without
-    # counting as a miss, up to local_thin_max in a row; a close answer (score >= local_close_score, not confident)
-    # retries at local_every without counting; two answers naming the same track of the same record in a row are
-    # enough even when their positions disagree (repetitive music puts the best position on a repeat).
-    "local_thin_free": True, "local_thin_max": 12, "local_close_free": True, "local_close_score": 15,
-    "local_pair_by_title": True,
+    # local lookups (decision 70): a thin answer (too little audio yet) retries after local_thin_retry without
+    # counting as a miss, up to local_thin_max in a row; a close answer (score >= local_close_score, not confident;
+    # 0 = off) retries at local_every without counting; a miss waits local_every + local_miss_k x its own cost x the
+    # misses in a row (cheap misses retry fast, slow ones back off), at most local_backoff; two answers naming the same
+    # track of the same record in a row are enough even when their positions disagree (local_pair_by_title).
+    # Stopping: with a recognizer, its decision does it (a side the library lacks stops local for the side; no match
+    # after every try, with local only missing, stops it for the track: local_stop_on_recognizer). Local only:
+    # local_give_up_s of a track with nothing but misses stops local until the next break ("track") or the side's
+    # end ("side"); 0 = never.
+    "local_thin_max": 12, "local_close_score": 15, "local_miss_k": 4.0, "local_pair_by_title": True,
+    "local_stop_on_recognizer": True, "local_give_up_s": 120, "local_give_up": "track",
 }
 LEN_K_RANGE = (0.9, 1.1)
 CLIP_S = 12
@@ -349,6 +354,7 @@ class Live:
         self.matcher = SideMatcher.from_config(cat, self.matcher_cfg, announced=ann, previous_side=prev,
                                                flip_secs=self.cfg["flip_s"])
         self.fp_skip = False
+        self.local_stopped, self.local_thin = False, 0
         self.after_gap = None          # a quiet break whose track.started waits for a name
         self.current_title = None
         self.current = self.suspect = None
@@ -431,6 +437,16 @@ class Live:
         self.local_prev = None
         self.local_misses = 0
         self.local_thin = 0
+        self.local_stopped = False
+
+    def _local_stop(self, scope, why):
+        """No more local lookups: for this track (until the next break) or the rest of the side."""
+        if scope == "side":
+            self.fp_skip = True
+        else:
+            self.local_stopped = True
+        self.log(f"identifier: local lookups stopped for the {'side' if scope == 'side' else 'track'} ({why})")
+        self._idlog(source="local", play_id=self.play.id if self.play else None, result=f"stopped ({scope}): {why}")
 
     def _more_on_side(self):
         m = self.matcher
@@ -453,8 +469,8 @@ class Live:
         if g and not g["emitted"] and now - g["t"] >= c["hold_start_s"]:
             self._flush_start()
         pt, age = self.play_t(), now - self.track_start
-        if (self.local_on and p.building is not None and now >= self.next_local and pt >= c["local_min_age"]
-                and not self.busy):
+        if (self.local_on and not self.local_stopped and p.building is not None and now >= self.next_local
+                and pt >= c["local_min_age"] and not self.busy):
             self.next_local = now + c["local_every"]
             secs = min(CLIP_S, max(c["local_min_age"], age))
             if self.local_until > 0 and now > self.local_until:     # past a predicted end: only the audio since it
@@ -489,9 +505,20 @@ class Live:
         return self.play.announced["record_id"] if self.play and self.play.announced else None
 
     def _idlog(self, **e):
+        e = {k: v for k, v in e.items() if v is not None}
         if self.mode == "live" and self.play is not None and not getattr(self.play, "unstored", False):
-            e = {k: v for k, v in e.items() if v is not None}
             self.idlog.append({"at": iso(self.clock()), **e})
+        elif self.mode == "shadow" and self.data is not None:
+            # the shadow writes nothing to the store: its lookups go to <data>/lookups.jsonl, with the track's age
+            row = {"at": iso(self.clock()), **e}
+            if self.play is not None:
+                row["track_age"] = round(self.t - self.track_start, 1)
+                row["track_index"] = self.play.index
+            try:
+                with open(self.data / "lookups.jsonl", "a") as f:
+                    f.write(json.dumps(row) + "\n")
+            except OSError:
+                pass
 
     def _run_local(self, raws, pt, now, p):
         c = self.cfg
@@ -512,13 +539,8 @@ class Live:
                 return
             if r.get("thin"):          # nothing distinctive yet (a held note, hum): retry soon; a run backs off
                 self._idlog(source="local", play_id=p.id, t=round(pt, 2), ms=ms, result="thin")
-                if c["local_thin_free"]:
-                    self.local_thin = getattr(self, "local_thin", 0) + 1
-                    self.next_local = now + (c["local_backoff"] if self.local_thin >= c["local_thin_max"]
-                                             else c["local_thin_retry"])
-                    return
-                self.local_misses += 1
-                self.next_local = now + (c["local_backoff"] if self.local_misses >= c["local_misses"]
+                self.local_thin += 1
+                self.next_local = now + (c["local_backoff"] if self.local_thin >= c["local_thin_max"]
                                          else c["local_thin_retry"])
                 return
             self.local_thin = 0
@@ -528,11 +550,14 @@ class Live:
                 self._idlog(source="local", play_id=p.id, t=round(pt, 2), ms=ms, result="none",
                             score=(m or {}).get("score"), second=(m or {}).get("second"))
                 self.local_prev = None
-                if c["local_close_free"] and m and (m.get("score") or 0) >= c["local_close_score"]:
+                if c["local_close_score"] and m and (m.get("score") or 0) >= c["local_close_score"]:
                     return                                     # close, just not sure yet: next lookup as scheduled
                 self.local_misses += 1
-                if self.local_misses >= c["local_misses"]:     # not in the library (or worn audio): search slowly
-                    self.next_local = now + c["local_backoff"]
+                wait = c["local_every"] + c["local_miss_k"] * (ms / 1000.0) * self.local_misses
+                self.next_local = now + min(c["local_backoff"], wait)
+                if (not self.recognizers and c["local_give_up_s"] and not self.matched
+                        and now - self.track_start >= c["local_give_up_s"]):
+                    self._local_stop(c["local_give_up"], f"nothing matched in {now - self.track_start:.0f}s")
                 return
             self.local_misses = 0
             prev, self.local_prev = self.local_prev, (m["play_id"], m["t"], pt, tr["title"], tr["record_id"])
@@ -709,6 +734,9 @@ class Live:
                       + (f" [{got['album']}]" if got.get("album") else "")]
                 self._identified(src.name, got, album=got.get("album"), mark_t=mark_t, evidence=ev)
             elif last_try:
+                if (c["local_stop_on_recognizer"] and self.local_on and not self.local_stopped
+                        and self.local_misses and self.current is None):
+                    self._local_stop("track", "the recognizer found nothing either")
                 self._guess()
             self.next_recheck = now + c["recheck_s"]
             if got and got.get("offset") is not None:

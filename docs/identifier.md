@@ -358,6 +358,28 @@ prototype's loop rebuilt on the decision core above; these are the parts the sec
   feed's by time and reports where titles, record and status agree, and how soon each track was named. That is how
   the port is soaked beside the prototype before it takes over.
 
+### Local lookups: retry fast, stop on a decision (decision 70)
+
+Lookups are cheap when they answer (a thin clip is turned away before the library is touched; a name stops at the
+first speed that matches) and costly when they miss (every speed, then the common hashes). So the loop retries
+cheap answers fast and lets misses pay for themselves:
+
+- **Thin** (too little distinctive audio, typically a quiet intro): retry after `local_thin_retry`, never a miss.
+- **Close** (scores `local_close_score` but isn't confident): retry at `local_every`, not a miss.
+- **Miss**: wait `local_every + local_miss_k x (that lookup's seconds) x (misses in a row)`, at most
+  `local_backoff`. The cost is measured on every lookup, so a small library (fast misses) keeps looking often on
+  any hardware and a large one backs off on its own.
+- **Stopping**: with a recognizer its decision stops local lookups (the side isn't in the library: for the side;
+  no match after every try: for the track). Local only, `local_give_up_s` of misses stops them for the track (or
+  side).
+- **Naming** still needs two lookups in a row, but the same track of the same record twice is enough
+  (`local_pair_by_title`): in repetitive music the best position lands on a repeat.
+
+Replays of 30 archived sides (100 tracks the library can name, private copy of the library, lookups that don't
+learn): with lookups every 3 s from 4 s into a track, named within 15 s 60 -> 75 of 100, median 12.0 -> 10 s,
+p90 44.7 -> ~27 s, no wrong names. A shadow identifier logs its lookups to `<data>/lookups.jsonl` (it writes
+nothing to the store).
+
 ## <a id="tunables"></a>Tunables
 
 | Name | Default | Meaning |
@@ -376,7 +398,14 @@ prototype's loop rebuilt on the decision core above; these are the parts the sec
 | `KEEP_MISFITS` | 2 | songs on none of your records that drop a settled record (`keep_misfits`) |
 | `KEEP_ALBUM_VOTES` | 2 | a recognizer naming another album this often drops it sooner (`keep_album_votes`) |
 | `ON_DECK_SECS` | 2700 s | an announcement lapses after this |
-| `LOCAL_EVERY` / `LOCAL_MIN_AGE` | 5 s / 6 s | local lookups while a track is unnamed |
+| `LOCAL_EVERY` / `LOCAL_MIN_AGE` | 3 s / 4 s | local lookups while a track is unnamed |
+| `local_thin_retry` / `local_thin_max` | 1.5 s / 12 | a thin lookup retries soon and never counts as a miss; a run this long backs off |
+| `local_close_score` | 15 | a close miss (this score, not confident) retries at `local_every`, uncounted |
+| `local_miss_k` | 4 | after a miss wait `local_every` + k × the miss's own seconds × misses in a row, at most `local_backoff`: observed latency, not a hardware or library constant |
+| `local_pair_by_title` | on | two lookups naming the same track of the same record name it, positions aside |
+| `local_stop_on_recognizer` | on | a recognizer's no-match after every try stops local for the track |
+| `local_give_up_s` / `local_give_up` | 120 s / track | local only: that long with nothing but misses stops local for the track (or side) |
+| `join_break_s` | 30 s | breaks this close share one wait for the name |
 | `LOCAL_MISSES` / `LOCAL_BACKOFF` | 3 / 30 s | back off when the library doesn't know the record |
 | `ID_AT` | 8, 30, 60 s (20, 35, 60 with prints) | recognizer tries into a track |
 | `RECHECK_SECS` | 150 s | mid-track recognizer re-check |

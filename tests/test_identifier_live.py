@@ -134,6 +134,8 @@ def test_shadow_mode_looks_plays_up_and_stores_nothing(tmp_path):
     assert named == UP_T
     assert first.svc.store.one("SELECT count(*) FROM takes")[0] == plays_before      # nothing stored
     assert sh.live.idlog == []                              # no identification log either
+    looks = [json.loads(x) for x in (tmp_path / "lookups.jsonl").read_text().splitlines()]   # ...but its own file
+    assert looks and all({"at", "result", "track_age"} <= set(x) for x in looks)
     assert first.svc.store.flush_stats() == 0 and first.svc.store._speeds == []   # and the store learnt nothing
     assert not state.exists()                               # the recorder follows the real identifier only
     ended = [e["data"] for e in evs if e["type"] == "play.ended"]
@@ -625,3 +627,65 @@ def test_a_new_track_after_two_breaks_starts_at_the_nearer_one(tmp_path):
     starts = {d["index"]: d["offset_s"] for d in r.ev("track.started")}
     assert sorted(starts) == [0, 1, 2, 3, 4]
     assert abs(starts[2] - (songs[2]["start_s"] - songs[0]["start_s"])) < 3, starts
+
+
+class CannedPrints(LocalPrints):
+    """Real store for plays; lookups answer from a script first (thin / none), then the real library."""
+    def __init__(self, svc, script, cost_s=0.0, clock=None):
+        super().__init__(svc)
+        self.script, self.cost_s, self.calls = list(script), cost_s, []
+        self.clock = clock
+
+    def query(self, prints, record_id=None, exclude_play=None, learn=True):
+        self.calls.append(self.clock() if self.clock else None)
+        if self.script:
+            kind = self.script.pop(0)
+            if self.cost_s:
+                import needlestack.identifier.live as lm
+                lm.time.off += self.cost_s
+            if kind == "thin":
+                return {"thin": True, "match": None}
+            return {"thin": False, "match": {"score": 3, "second": 3, "confident": False, "track": None}}
+        return super().query(prints, record_id=record_id, exclude_play=exclude_play, learn=learn)
+
+
+def test_thin_answers_at_a_quiet_start_do_not_back_off(tmp_path):
+    first = labelled_first_play(tmp_path)
+    r = Rig(tmp_path, svc=first.svc, prints=CannedPrints(first.svc, ["thin"] * 5))
+    r.play(UP, 2)
+    named = r.ev("track.identified")
+    assert named[0]["track"]["title"] == UP_T[0]
+    t_named = [x["t"] for x in r.live.idlog if x["result"] == UP_T[0]][0]
+    assert t_named < 6 + 5 * 2.5 + 2 * 5 + 1, t_named         # thin retries at 2.5 s, no 30 s backoff
+
+
+def test_a_miss_backs_off_by_its_own_cost(tmp_path, monkeypatch):
+    import time as _time
+    import needlestack.identifier.live as lm
+
+    class Clock:
+        off = 0.0
+        def monotonic(self):
+            return _time.monotonic() + self.off
+        def __getattr__(self, k):
+            return getattr(_time, k)
+    monkeypatch.setattr(lm, "time", Clock())
+    first = labelled_first_play(tmp_path)
+    for cost, expect in ((0.0, [3, 3]), (2.0, [11, 19])):        # 3 + 4 x 2 s x misses; within track 1 (40 s)
+        pr = CannedPrints(first.svc, ["none"] * 3, cost_s=cost)
+        r = Rig(tmp_path, svc=first.svc, prints=pr)
+        r.live.cfg["local_give_up_s"] = 0
+        pr.clock = lambda r=r: r.live.t
+        r.play(UP, 2)
+        waits = [round(b - a) for a, b in zip(pr.calls, pr.calls[1:])][:2]
+        assert waits == expect, (cost, waits)
+
+
+def test_local_only_gives_up_on_a_track_after_misses_then_tries_the_next(tmp_path):
+    first = labelled_first_play(tmp_path)
+    r = Rig(tmp_path, svc=first.svc, prints=CannedPrints(first.svc, ["none"] * 7))
+    r.live.cfg["local_give_up_s"] = 20
+    r.play(UP, 2)
+    assert any("local lookups stopped for the track" in x for x in r.logs), r.logs
+    titles = [d["track"]["title"] for d in r.ev("track.identified")]
+    assert UP_T[0] not in titles and titles == UP_T[1:]      # gave up on track 1; named the rest
