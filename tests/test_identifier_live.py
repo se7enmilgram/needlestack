@@ -744,6 +744,7 @@ def test_a_print_trace_keeps_levels_and_raw_prints_and_no_audio(tmp_path):
     r = Rig(tmp_path, mode="shadow", data=tmp_path / "id")
     r.live.cfg["traces"] = True
     r.play(UP, 1)
+    assert all(w.wait(5) for w in r.live.trace_writers)
     files = sorted((tmp_path / "id" / "traces").glob("*.jsonl.gz"))
     assert len(files) == 1
     header, rows, end = read(files[0])
@@ -765,4 +766,5 @@ def test_a_print_trace_goes_where_traces_dir_says(tmp_path):
     r = Rig(tmp_path, mode="shadow", data=tmp_path / "id")
     r.live.cfg.update(traces=True, traces_dir=str(tmp_path / "elsewhere"))
     r.play(UP, 1)
+    assert all(w.wait(5) for w in r.live.trace_writers)
     assert len(list((tmp_path / "elsewhere").glob("*.jsonl.gz"))) == 1

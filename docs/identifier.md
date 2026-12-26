@@ -399,6 +399,16 @@ schedule, the cutoff, naming, track starts and side ends against a library, the 
 Olaf settings, another engine: those need audio) or locked-groove detection. Traces are for training: the identifier
 never reads them back, and nothing prunes them.
 
+`traces_dir` can be a network share. **Writing never blocks the audio**: a thread of its own writes each trace and the
+loop only queues lines; if the share stalls (a hard NFS mount waits for its server) and ten minutes of a play queue
+up, the rest of that play is left out and its trace is closed as truncated once the share answers. While a trace is
+open it is `<name>.jsonl.gz.part`, flushed every 30 s, and renamed when the play ends, so a trace a crash or restart
+cut short is a `.part` nobody is writing. **A scan** finds those, keeps what is readable (up to the last flush) and
+closes them with `"truncated": true` in the footer; one with nothing readable is set aside as `.unreadable`. It runs
+at start-up, in the background, and from the identifier's **Scan print traces** action (its console card shows the
+last scan). A `.part` touched in the last ten minutes, or open in this process, is left alone, so two identifiers
+can share a directory.
+
 ## <a id="tunables"></a>Tunables
 
 | Name | Default | Meaning |

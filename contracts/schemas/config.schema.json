@@ -371,7 +371,7 @@
     "traces_dir": {
      "type": "string",
      "default": "",
-     "description": "Where print traces go (\"\" = <data>/traces)."
+     "description": "Where print traces go (\"\" = <data>/traces); a network share is fine: writing never blocks the audio, and traces cut short are closed by a scan at start-up or the component's Scan action."
     }
    }
   },

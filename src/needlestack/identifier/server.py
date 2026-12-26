@@ -148,6 +148,19 @@ def component(live, audio=None, catalog=None, clock=time.monotonic):
                ("library", "has labelled plays" if live.fp_ready else "empty: first plays wait to be labelled")]
         waiting = st["outbox"]
         det.append(("events waiting for web-api", waiting, "yellow" if waiting >= BACKLOG else "green"))
+        if live.cfg["traces"]:
+            sc = live.trace_scan or {}
+            det.append(("print traces", f"on: {live.traces_dir()}"))
+            if sc.get("running"):
+                det.append(("last trace scan", f"running since {sc['at']}"))
+            elif sc.get("error"):
+                det.append(("last trace scan", f"{sc['at']}: {sc['error'][:120]}", "yellow"))
+            elif sc:
+                det.append(("last trace scan", f"{sc['at']}: {sc['repaired']} cut short and closed, "
+                            f"{sc['unreadable']} unreadable, {sc['skipped']} being written",
+                            "yellow" if sc["unreadable"] else "green"))
+        else:
+            det.append(("print traces", "off"))
         recent = [m for t, m in live.errors if time.time() - t < 600]
         if recent:
             det.append(("last error", recent[-1][:160], "yellow"))
@@ -162,7 +175,20 @@ def component(live, audio=None, catalog=None, clock=time.monotonic):
         what = f"play {st['play_id']}, track {st['track_index'] + 1}" if st.get("play_id") else \
             ("a play is starting" if st["playing"] else "between records")
         return "green", f"{what} ({'shadow' if live.mode == 'shadow' else 'listening'})", det
-    return Component("identifier", active)
+    def scan_traces():
+        from needlestack.component import Refused
+        if not live.cfg["traces"]:
+            raise Refused("print traces are off ([identifier] traces)")
+        sc = live.scan_traces(wait=20) or {}
+        if sc.get("running"):
+            return "Scanning print traces: still running (a slow share); the card shows the result when it's done."
+        if sc.get("error"):
+            return f"The scan couldn't read {sc['dir']}: {sc['error']}"
+        return (f"Scanned {sc['dir']}: {sc['repaired']} cut-short trace(s) closed ({sc['windows']} windows kept), "
+                f"{sc['unreadable']} unreadable, {sc['skipped']} still being written.")
+    from needlestack.component import Action
+    acts = [Action("scan-traces", "Scan print traces", scan_traces)] if live.cfg["traces"] else []
+    return Component("identifier", active, actions=acts)
 
 
 def make_handler(live, token=None, comp=None, catalog=None):
@@ -281,6 +307,7 @@ def main(argv=None):
                 live.log(f"identifier: background: {type(e).__name__}: {e}")
             time.sleep(2)
     threading.Thread(target=background, daemon=True, name="flush").start()
+    live.scan_traces()             # traces a crash or restart cut short (background: the share may be slow)
 
     def stop(signum, frame):
         raise SystemExit(0)

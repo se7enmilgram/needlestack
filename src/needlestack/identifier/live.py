@@ -38,6 +38,7 @@ from .quality import judge
 from .records import owns, positions, preferences, side_letter
 from .segment import DROP_DB, FLOOR_DB, SIDE_END_SECS, WIN, Segmenter
 from .titles import hit, key as title_key
+from . import trace as trace_mod
 from .trace import TraceWriter, trace_name
 
 RATE = 16000
@@ -152,6 +153,8 @@ class Live:
         self.t = 0.0
         self.level = -120.0
         self.levels = collections.deque(maxlen=int(120 / WIN))   # the last two minutes: a print trace's lead-in
+        self.trace_writers = []        # this process's open print traces (tests wait on them)
+        self.trace_scan = None         # the last scan for cut-short traces: {"at", "running"} or its result
         self.seg = Segmenter(more_on_side=self._more_on_side)
         clip = max([CLIP_S] + [getattr(r, "clip_s", CLIP_S) for r in self.recognizers])
         self.ring = collections.deque(maxlen=int(clip / WIN))
@@ -269,17 +272,54 @@ class Live:
         if tr:
             tr.window(self.t - p.t0, db, raws)
 
+    def traces_dir(self):
+        if self.cfg["traces_dir"]:
+            return Path(self.cfg["traces_dir"])
+        return self.data / "traces" if self.data else None
+
+    def scan_traces(self, wait=None, stale_s=trace_mod.STALE_S):
+        """Close traces a crash or restart cut short (trace.scan), on a thread of its own: a share that stalls
+        doesn't hold up whoever asked. wait = seconds to wait for the result. -> self.trace_scan"""
+        d = self.traces_dir()
+        if not self.cfg["traces"] or d is None:
+            return None
+        if self.trace_scan and self.trace_scan.get("running"):
+            return self.trace_scan
+        started = {"at": iso(self.clock()), "running": True, "dir": str(d)}
+        self.trace_scan = started
+        done = threading.Event()
+
+        def run():
+            try:
+                r = trace_mod.scan(d, stale_s=stale_s)
+                self.trace_scan = {"at": started["at"], "dir": str(d), **r}
+                if r["repaired"] or r["unreadable"]:
+                    self.log(f"identifier: print traces: {r['repaired']} cut-short trace(s) closed "
+                             f"({r['windows']} windows kept), {r['unreadable']} unreadable")
+            except OSError as e:
+                self.trace_scan = {"at": started["at"], "dir": str(d), "error": str(e)}
+                self.log(f"identifier: print trace scan: {e}")
+            finally:
+                done.set()
+        threading.Thread(target=run, daemon=True, name="trace scan").start()
+        if wait:
+            done.wait(wait)
+        return self.trace_scan
+
     def _open_trace(self, p):
-        d = Path(self.cfg["traces_dir"]) if self.cfg["traces_dir"] else (self.data / "traces" if self.data else None)
+        d = self.traces_dir()
         if d is None:
             self._err("print traces are on but there is no traces_dir or data dir: not tracing")
             self.cfg["traces"] = False
             return False
         pre = list(self.levels)[:-1]
+        self.trace_writers = [w for w in self.trace_writers if not w.done.is_set()]
         try:
-            return TraceWriter(d / trace_name(p.started, p.key), {
+            w = TraceWriter(d / trace_name(p.started, p.key), {
                 "scope": "play", "engine": self.engine_ref, "rate": RATE, "win": WIN, "step_s": p.engine.step_s,
                 "started": iso(p.started), "mode": self.mode, "key": p.key, "pre_db": pre}, log=self.log)
+            self.trace_writers.append(w)
+            return w
         except OSError as e:
             self._err(f"print trace: {e}")
             return False
