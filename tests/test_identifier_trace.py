@@ -104,4 +104,4 @@ def test_the_identifier_card_offers_a_trace_scan(tmp_path):
     code, body = comp.act("scan-traces")
     assert code == 200 and "1 cut-short trace(s) closed (3 windows kept)" in body["message"], body
     det = {d["label"]: d["value"] for d in comp.status()["details"]}
-    assert det["print traces"].startswith("on: ") and "1 cut short and closed" in det["last trace scan"]
+    assert det["print traces"].startswith("on: ") and "UTC: 1 closed, 0 unreadable" in det["last trace scan"]

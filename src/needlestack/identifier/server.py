@@ -151,14 +151,14 @@ def component(live, audio=None, catalog=None, clock=time.monotonic):
         if live.cfg["traces"]:
             sc = live.trace_scan or {}
             det.append(("print traces", f"on: {live.traces_dir()}"))
+            at = f"{sc['at'][11:19]} UTC" if sc.get("at") else ""
             if sc.get("running"):
-                det.append(("last trace scan", f"running since {sc['at']}"))
+                det.append(("last trace scan", f"running since {at}"))
             elif sc.get("error"):
-                det.append(("last trace scan", f"{sc['at']}: {sc['error'][:120]}", "yellow"))
+                det.append(("last trace scan", f"{at}: {sc['error'][:120]}", "yellow"))
             elif sc:
-                det.append(("last trace scan", f"{sc['at']}: {sc['repaired']} cut short and closed, "
-                            f"{sc['unreadable']} unreadable, {sc['skipped']} being written",
-                            "yellow" if sc["unreadable"] else "green"))
+                det.append(("last trace scan", f"{at}: {sc['repaired']} closed, {sc['unreadable']} unreadable, "
+                            f"{sc['skipped']} open", "yellow" if sc["unreadable"] else "green"))
         else:
             det.append(("print traces", "off"))
         recent = [m for t, m in live.errors if time.time() - t < 600]

@@ -9,8 +9,9 @@ from .pages import _act, e
 
 COLOR = {"green": "#4c4", "yellow": "#db3", "red": "#e55", None: "#666"}
 CSS = """<style>.comp .dot{display:inline-block;width:.75em;height:.75em;border-radius:50%;margin-right:.35em;vertical-align:-.05em}
-.comp h3{margin:0 0 .3em;font-size:1.05em}.comp dl{display:grid;grid-template-columns:max-content 1fr;gap:.1em .8em;margin:.4em 0;font-size:.9em}
-.comp dt{color:#999}.comp dd{margin:0}.comp .line{margin:.15em 0}.comp form{display:inline}</style>"""
+.comp h3{margin:0 0 .3em;font-size:1.05em}.comp dl{display:grid;grid-template-columns:fit-content(42%) minmax(0,1fr);gap:.1em .8em;margin:.4em 0;font-size:.9em}
+.comp dt{color:#999;overflow-wrap:break-word}.comp dd{margin:0;min-width:0;overflow-wrap:anywhere}.comp .line{margin:.15em 0}.comp form{display:inline}
+.cgrid.comps{grid-template-columns:repeat(auto-fill,minmax(min(100%,21em),1fr));align-items:start}</style>"""
 
 
 def _uptime(s):
@@ -59,7 +60,7 @@ def live(targets, probes, csrf):
     bad = sum(1 for p in probes.values() if _rank(p) < 2)
     head = (f'<p class="muted">{len(probes)} components · '
             + (f"{bad} need a look" if bad else "all responding, none red") + "</p>")
-    return head + '<div class="cgrid">' + "".join(card(n, targets.get(n, ""), probes[n], csrf) for n in order) + "</div>"
+    return head + '<div class="cgrid comps">' + "".join(card(n, targets.get(n, ""), probes[n], csrf) for n in order) + "</div>"
 
 
 def _rank(p):

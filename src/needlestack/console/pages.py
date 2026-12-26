@@ -8,12 +8,12 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 CSS = """[hidden]{display:none!important}body{font:15px/1.45 system-ui,sans-serif;margin:0;background:#111;color:#eee}
-header{display:flex;gap:1em;align-items:center;padding:.6em 1em;background:#1c1c1c;border-bottom:1px solid #333}
+header{display:flex;flex-wrap:wrap;gap:.4em 1em;align-items:center;padding:.6em 1em;background:#1c1c1c;border-bottom:1px solid #333}
 header b{margin-right:auto}a{color:#9cf}nav a{margin-right:.8em}main{padding:1em;max-width:52em}
 .card{background:#1c1c1c;border:1px solid #333;border-radius:8px;padding:.7em .9em;margin:.6em 0}
 .muted{color:#999;font-size:.9em}.msg{background:#243;border:1px solid #475;padding:.5em .8em;border-radius:6px}
 .err{background:#422;border-color:#744}button{font:inherit;padding:.35em .8em;border-radius:6px;border:1px solid #555;
-background:#2a2a2a;color:#eee;cursor:pointer}button.go{background:#264;border-color:#386}form{display:inline}
+background:#2a2a2a;color:#eee;cursor:pointer}button.go{background:#264;border-color:#386}form{display:inline}form.card{display:block}
 input{font:inherit;padding:.3em .5em;background:#222;color:#eee;border:1px solid #555;border-radius:6px}
 .row{display:flex;gap:.5em;flex-wrap:wrap;align-items:center;margin-top:.4em}main.wide{max-width:84em}
 .cols{display:grid;grid-template-columns:1fr 1fr;gap:1em;align-items:start}@media(max-width:820px){.cols{grid-template-columns:1fr}}
