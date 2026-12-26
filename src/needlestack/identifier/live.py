@@ -48,6 +48,12 @@ DEFAULTS = {
     "suspect_recheck_s": 15, "len_id_after": 12, "len_retry": 10, "boundary_lead": 3.0,
     "on_deck_s": 2700, "flip_s": 600, "resume_max_gap": 60, "retain_min_s": 30, "idle_s": 300,
     "hold_start_s": 90, "join_break_s": 30,
+    # local lookups at a track start (replays 2026-12-25): a thin answer (too little audio yet) retries without
+    # counting as a miss, up to local_thin_max in a row; a close answer (score >= local_close_score, not confident)
+    # retries at local_every without counting; two answers naming the same track of the same record in a row are
+    # enough even when their positions disagree (repetitive music puts the best position on a repeat).
+    "local_thin_free": True, "local_thin_max": 12, "local_close_free": True, "local_close_score": 15,
+    "local_pair_by_title": True,
 }
 LEN_K_RANGE = (0.9, 1.1)
 CLIP_S = 12
@@ -424,6 +430,7 @@ class Live:
         self.local_until = -1e9
         self.local_prev = None
         self.local_misses = 0
+        self.local_thin = 0
 
     def _more_on_side(self):
         m = self.matcher
@@ -505,24 +512,35 @@ class Live:
                 return
             if r.get("thin"):          # nothing distinctive yet (a held note, hum): retry soon; a run backs off
                 self._idlog(source="local", play_id=p.id, t=round(pt, 2), ms=ms, result="thin")
+                if c["local_thin_free"]:
+                    self.local_thin = getattr(self, "local_thin", 0) + 1
+                    self.next_local = now + (c["local_backoff"] if self.local_thin >= c["local_thin_max"]
+                                             else c["local_thin_retry"])
+                    return
                 self.local_misses += 1
                 self.next_local = now + (c["local_backoff"] if self.local_misses >= c["local_misses"]
                                          else c["local_thin_retry"])
                 return
+            self.local_thin = 0
             m = r.get("match")
             tr = (m or {}).get("track") if m and m.get("confident") else None
             if not tr or not tr.get("title"):
                 self._idlog(source="local", play_id=p.id, t=round(pt, 2), ms=ms, result="none",
                             score=(m or {}).get("score"), second=(m or {}).get("second"))
                 self.local_prev = None
+                if c["local_close_free"] and m and (m.get("score") or 0) >= c["local_close_score"]:
+                    return                                     # close, just not sure yet: next lookup as scheduled
                 self.local_misses += 1
                 if self.local_misses >= c["local_misses"]:     # not in the library (or worn audio): search slowly
                     self.next_local = now + c["local_backoff"]
                 return
             self.local_misses = 0
-            prev, self.local_prev = self.local_prev, (m["play_id"], m["t"], pt, tr["title"])
+            prev, self.local_prev = self.local_prev, (m["play_id"], m["t"], pt, tr["title"], tr["record_id"])
             ok = (prev is not None and prev[0] == m["play_id"] and prev[3] == tr["title"]
                   and abs((m["t"] - prev[1]) - (pt - prev[2])) < 2.0)
+            if not ok and c["local_pair_by_title"] and prev is not None and prev[3] == tr["title"] \
+                    and prev[4] == tr["record_id"]:
+                ok = True
             self._idlog(source="local", play_id=p.id, t=round(pt, 2), match_play=m["play_id"], match_t=m["t"],
                         speed=m["speed"], score=m["score"], second=m["second"], ms=ms,
                         result=(tr["title"] + ("" if ok else " (1st)"))[:300])
