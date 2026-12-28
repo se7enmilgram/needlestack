@@ -11,7 +11,11 @@ they were recorded; best takes and unattributed takes never are. Records are nev
 A best take can start late on the side (the needle went down on song 2). A spare that starts earlier holds songs the
 best take lacks: it is kept as "fill" (never pruned while that is so) and the library export takes those songs from
 it. `first(record_id, side, manifest)` -> index of the take's first song on the side, or None when unknown (a spare
-whose start is unknown may hold the missing songs: keeping one costs disk, pruning it could lose music)."""
+whose start is unknown may hold the missing songs: keeping one costs disk, pruning it could lose music).
+
+A side's master can be chosen by hand (decision 74): `masters/<record>/<side>/pin.json` = {"take", "at"}, written by
+the archive component. The pinned take ranks first, so it is the side's best take for as long as the pin stays.
+A run holds `.keeper.lock` in the archive root; the archive component's changes take it too, so they never cross."""
 from __future__ import annotations
 
 import json
@@ -19,6 +23,7 @@ import os
 import re
 import subprocess
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 KEEPABLE = {"labelled", "provisional"}
@@ -38,6 +43,34 @@ def ffmpeg_join(chunks, out):
 
 def safe(s):
     return re.sub(r"[^A-Za-z0-9._-]+", "_", s)
+
+
+class Busy(Exception):
+    """The keeper lock is held (a run is under way)."""
+
+
+@contextmanager
+def lock(root, wait=True):
+    """The keeper's lock on the archive root (flock on .keeper.lock). wait=False raises Busy when it is held."""
+    import fcntl
+    f = open(Path(root) / ".keeper.lock", "a")
+    try:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+        except BlockingIOError:
+            raise Busy() from None
+        yield
+    finally:
+        f.close()
+
+
+def read_pin(side_dir):
+    """The take chosen by hand as this side's master, or None."""
+    try:
+        t = json.loads((Path(side_dir) / "pin.json").read_text()).get("take")
+        return t if isinstance(t, str) else None
+    except (OSError, ValueError, AttributeError):
+        return None
 
 
 def score(m, expected_s=None, longest_s=None):
@@ -150,6 +183,8 @@ class Keeper:
             longest = max((x[1].get("trim") or {"end_s": x[1]["audio"]["seconds"], "start_s": 0})["end_s"]
                           - (x[1].get("trim") or {"start_s": 0})["start_s"] for x in takes)
             ranked = sorted(takes, key=lambda x: score(x[1], exp, longest), reverse=True)
+            pin = read_pin(ranked[0][0].parent)
+            ranked.sort(key=lambda x: x[1]["take"] != pin)           # stable: a pinned take first, the rest as scored
             ov = overlap(rid) if overlap else None
             need = None                                  # first song the kept takes so far hold
             for i, (path, m) in enumerate(ranked):
@@ -201,14 +236,16 @@ def side_lengths(catalog):
 
 def signature(root, index=None):
     """What a keeper run depends on that changes when a take arrives or the identifier learns something: incoming/
-    (names + sizes) and the index file (size + mtime). Cheap: one directory listing, no audio read."""
+    (names + sizes), the index file (size + mtime) and the masters chosen by hand (pin files + mtime). Cheap:
+    directory listings, no audio read."""
     inc = Path(root) / "incoming"
     entries = sorted([e.name, e.stat().st_size] for e in inc.iterdir() if not e.name.startswith(".")) if inc.is_dir() else []
     idx = None
     if index and not str(index).startswith(("http://", "https://")) and Path(index).exists():
         st = Path(index).stat()
         idx = [st.st_size, round(st.st_mtime, 3)]
-    return {"incoming": entries, "index": idx}
+    pins = sorted([str(q.relative_to(root)), round(q.stat().st_mtime, 3)] for q in Path(root).glob("masters/*/*/pin.json"))
+    return {"incoming": entries, "index": idx, "pins": pins}
 
 
 def gate(root, index, state, every=3600, now=None):
@@ -266,8 +303,9 @@ def main(argv=None):
             print(f"archive keeper: no index at {a.index} yet")
     catalog = _load(a.catalog) if a.catalog else {}
     lengths = side_lengths(catalog)
-    Keeper(a.root, validate=lambda m: vc.validate("archive", m)).run(
-        index=index, expected=lambda r, s: lengths.get((r, s)), grace_days=a.grace_days, first=first_song(catalog))
+    with lock(a.root):
+        Keeper(a.root, validate=lambda m: vc.validate("archive", m)).run(
+            index=index, expected=lambda r, s: lengths.get((r, s)), grace_days=a.grace_days, first=first_song(catalog))
 
 
 def first_song(catalog):

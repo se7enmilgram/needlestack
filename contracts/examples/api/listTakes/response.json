@@ -1,0 +1,61 @@
+{
+ "record_id": "rg:0d78f9b4-0000-4000-8000-000000000001",
+ "grace_days": 30,
+ "waiting": 1,
+ "sides": [
+  {
+   "side": "A",
+   "pinned": "1765393210",
+   "takes": [
+    {
+     "take": "1765393210",
+     "kept": "best",
+     "recorded": "2026-12-10T19:00:10Z",
+     "seconds": 1218.4,
+     "music_s": 1189.0,
+     "clipped": 0,
+     "peak_db": -3.1,
+     "floor_db": -58.2,
+     "quality": 0.82,
+     "bytes": 214000000,
+     "pinned": true,
+     "songs": [
+      "Disorder",
+      "Day of the Lords",
+      "Candidate"
+     ]
+    },
+    {
+     "take": "1765824000",
+     "kept": "spare",
+     "recorded": "2026-12-15T18:40:00Z",
+     "seconds": 1201.0,
+     "music_s": 1150.2,
+     "clipped": 12,
+     "peak_db": -0.1,
+     "floor_db": -55.0,
+     "quality": 0.61,
+     "bytes": 211000000,
+     "pinned": false,
+     "prune_after": "2027-01-14T19:00:01Z",
+     "songs": [
+      "Disorder"
+     ]
+    }
+   ]
+  },
+  {
+   "side": "B",
+   "takes": [
+    {
+     "take": "1765394600",
+     "kept": "best",
+     "recorded": "2026-12-10T19:23:20Z",
+     "seconds": 1306.0,
+     "pinned": false,
+     "songs": []
+    }
+   ]
+  }
+ ]
+}

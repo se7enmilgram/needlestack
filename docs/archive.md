@@ -167,3 +167,27 @@ share, and run
 `ExecCondition=` on a frequent timer (every 5 min), so takes are filed minutes after the side ends but an idle archive
 costs a directory listing. `export --on-change CMD` runs CMD after a run that wrote or removed files: for a music
 server whose file watcher misses network-share writes, a rescan request.
+
+## Recordings on the Library page (decision 74)
+
+The **archive component** (`python -m needlestack.archive.server`, `[archive] root`, port 8089) reads the keeper's
+files and answers `listTakes` for one record; the console's Library record page shows it beside what the
+fingerprint store keeps (`listPlays?record_id=`), side by side:
+
+- **Recordings:** each take with its role (master, fill, spare), when it was recorded, how much music it holds against
+  the side's published length, clipping, peak level, the keeper's score, the songs heard, and (spares) when the keeper
+  will prune it.
+- **Plays:** each stored play with its prints and verdict; one set aside for a reason other than being superseded, whose
+  prints are still kept, can be brought back (`restorePlay`; a superseded one would only be superseded again).
+
+Choosing by hand:
+
+- **Make master** (`pinTake`) writes `masters/<record>/<side>/pin.json`. The keeper ranks a pinned take first for as long
+  as the pin stays, so it is the side's best take: never pruned, and the one the library export uses. The keeper's gate
+  includes the pins, so the change lands on its next tick (5 minutes on this site), the export right after it.
+- **Let the keeper choose** (`unpinTake`) removes the pin.
+- **Delete** (`deleteTake`) removes a spare now. The master, a fill and a pinned take are refused (409).
+
+The keeper holds `.keeper.lock` (flock) in the archive root for a whole run; the component's changes take it without
+waiting and answer 409 while a run is under way, so a delete never races a re-rank. A pin naming a take that is gone
+(rejected later, or moved back to `incoming/`) is ignored.

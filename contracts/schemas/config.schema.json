@@ -75,6 +75,12 @@
     "prints": {
      "type": "string",
      "default": "http://prints:8087"
+    },
+    "archive": {
+     "type": "string",
+     "format": "uri",
+     "default": "http://archive:8089",
+     "description": "The archive component (python -m needlestack.archive.server): a record's takes, choosing a side's master."
     }
    }
   },
@@ -920,6 +926,25 @@
      "maximum": 48,
      "default": 12,
      "description": "A session left running stops itself after this long."
+    }
+   }
+  },
+  "archive": {
+   "type": "object",
+   "additionalProperties": false,
+   "default": {},
+   "description": "The archive component (decision 74): what the archive holds for each record, and choosing a side's master by hand.",
+   "properties": {
+    "root": {
+     "type": "string",
+     "default": "/data/archive",
+     "description": "The archive root: the keeper's --root (holds incoming/ and masters/)."
+    },
+    "grace_days": {
+     "type": "number",
+     "minimum": 0,
+     "default": 30,
+     "description": "The keeper's --grace-days: when a spare take will be pruned (shown on each spare)."
     }
    }
   },

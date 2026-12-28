@@ -85,6 +85,8 @@ def make_handler(svc: PrintsService, token=None, comp=None):
                 return self._send(404, {"error": "no such play"})
             if op["id"] == "listPlays" and query.get("status"):
                 kw["status"] = query["status"]
+            if op["id"] == "listPlays" and query.get("record_id"):
+                kw["record_id"] = query["record_id"]
             if op["id"] == "listSides":
                 if not query.get("record_id"):
                     return self._send(422, {"error": "record_id is required"})

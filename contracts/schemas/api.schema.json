@@ -322,6 +322,20 @@
        }
       }
      }
+    },
+    "prints": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "How many prints the play holds (with record_id only)."
+    },
+    "note": {
+     "type": "string",
+     "description": "Why a rejected play was set aside (with record_id only)."
+    },
+    "retained_until": {
+     "type": "string",
+     "format": "date-time",
+     "description": "A rejected play's prints are kept until then: restorePlay can bring it back (with record_id only)."
     }
    }
   },
@@ -2967,6 +2981,165 @@
      "items": {
       "$ref": "#/$defs/lookup"
      }
+    }
+   }
+  },
+  "take_summary": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "take",
+    "kept",
+    "recorded",
+    "seconds",
+    "pinned",
+    "songs"
+   ],
+   "description": "One archived take of a side (decision 74). kept = best (the side's master), fill (holds songs the master lacks), spare (pruned after prune_after), null (not ranked yet).",
+   "properties": {
+    "take": {
+     "type": "string",
+     "pattern": "^[A-Za-z0-9_-]{1,64}$"
+    },
+    "kept": {
+     "enum": [
+      "best",
+      "fill",
+      "spare",
+      null
+     ]
+    },
+    "recorded": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "seconds": {
+     "type": "number",
+     "minimum": 0
+    },
+    "music_s": {
+     "type": "number",
+     "minimum": 0,
+     "description": "Between the lead-in and the run-out."
+    },
+    "clipped": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "peak_db": {
+     "type": "number"
+    },
+    "floor_db": {
+     "type": "number"
+    },
+    "quality": {
+     "type": "number"
+    },
+    "bytes": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "pinned": {
+     "type": "boolean",
+     "description": "Chosen by hand as the side's master (pinTake)."
+    },
+    "prune_after": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "songs": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "Songs the recognizer heard in it."
+    }
+   }
+  },
+  "takes_page": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "record_id",
+    "sides",
+    "waiting"
+   ],
+   "properties": {
+    "record_id": {
+     "$ref": "event.schema.json#/$defs/record_id"
+    },
+    "sides": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "takes"
+      ],
+      "properties": {
+       "side": {
+        "$ref": "event.schema.json#/$defs/side"
+       },
+       "pinned": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]{1,64}$"
+       },
+       "takes": {
+        "type": "array",
+        "items": {
+         "$ref": "#/$defs/take_summary"
+        }
+       }
+      }
+     }
+    },
+    "waiting": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "Takes in incoming/ already labelled with this record."
+    },
+    "grace_days": {
+     "type": "number",
+     "minimum": 0
+    }
+   }
+  },
+  "take_changed": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "take",
+    "record_id",
+    "side"
+   ],
+   "properties": {
+    "take": {
+     "type": "string",
+     "pattern": "^[A-Za-z0-9_-]{1,64}$"
+    },
+    "record_id": {
+     "$ref": "event.schema.json#/$defs/record_id"
+    },
+    "side": {
+     "$ref": "event.schema.json#/$defs/side"
+    },
+    "kept": {
+     "enum": [
+      "best",
+      "fill",
+      "spare",
+      null
+     ]
+    },
+    "pinned": {
+     "type": "boolean"
+    },
+    "deleted": {
+     "type": "boolean"
+    },
+    "bytes": {
+     "type": "integer",
+     "minimum": 0
     }
    }
   }

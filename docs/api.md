@@ -79,7 +79,7 @@ The fingerprint store (decision 65): plays and their prints, labelling, retentio
 | `addPrints` | `POST /plays/{id}/prints` | admin | Add a batch of a building play's prints (idempotent by seq) |
 | `closePlay` | `POST /plays/{id}/close` | admin | Close a play: its marks, and its record if known; judged and filed |
 | `queryPrints` | `POST /query` | lan | Which labelled play (and where) a clip's prints come from |
-| `listPlays` | `GET /plays` | lan | Stored plays, filterable by status |
+| `listPlays` | `GET /plays` | lan | Stored plays, filterable by status; `?record_id=`: every play of one record, each with `prints`, and for a set-aside one its `note` and `retained_until` (restorePlay works until then) |
 | `labelPlay` | `POST /plays/{id}/label` | admin | Say what a play was (record id, or artist+title) |
 | `restorePlay` | `POST /plays/{id}/restore` | admin | Un-reject a retained play |
 | `detachRecord` | `POST /plays/detach` | admin | A record left the catalog: its plays go back to unattributed |
@@ -131,6 +131,19 @@ as a guest's record. Home Assistant (or any overlay) answers through the same op
 With `Accept: text/event-stream` the same events stream as SSE (`id:` = seq, `Last-Event-ID` resumes). Retention is
 by age (`web_api.retention_days`, default 14); seq is never reused. Implementations: `needlestack.webapi.eventlog.EventLog`
 (SQLite) and `tests/fakes/feed.py`, both run through `tests/contract/test_feed_contract.py`.
+
+## archive
+
+The archive component (decision 74, `python -m needlestack.archive.server`, `[archive]`): what the archive keeper
+([archive.md](archive.md)) holds for each record, read from its files, and the few choices made by hand. Changes wait
+for no keeper run: while one holds the archive's lock the answer is 409, try again in a minute.
+
+| Operation | Method + path | Access | What |
+|---|---|---|---|
+| `listTakes` | `GET /takes?record_id=` | lan | A record's takes, side by side: the master (`best`), fills, spares (with `prune_after`), each with its length, music length, level and the songs heard; `waiting` = takes in `incoming/` already labelled with the record |
+| `pinTake` | `POST /takes/{take}/pin` | admin | Choose this take as its side's master: written beside the takes (`pin.json`); the keeper ranks it first from its next run (minutes: the keeper's gate notices a pin), and the music library export follows |
+| `unpinTake` | `DELETE /takes/{take}/pin` | admin | Let the keeper choose the master again |
+| `deleteTake` | `DELETE /takes/{take}` | admin | Delete a spare now instead of after the grace period; 409 for the master, a fill or a pinned take |
 
 ## sessions
 
@@ -192,6 +205,8 @@ background, grouped into records (a single's two labels paired), checked by you,
     private listening sessions.
   - `lookup ITEM`: look a review item's record up by the songs heard (and the other side's); answer with
     `review ITEM <link>`.
+  - `takes RECORD`, `take pin|unpin|delete TAKE`: the archive's recordings of a record; choose a side's master.
+  - `plays [--record ID] [--status S]`, `restore PLAY`: the fingerprint store's plays; bring a set-aside one back.
   - `find ARTIST [TITLE]`: search MusicBrainz / Discogs (and your catalog); answer with `review ITEM <link or ref>`.
   - `lengths ID [OPTION] [--replace]`: a record's track-length options (your plays, each pressing), or use one.
   - `status [NAME [ACTION]]`: every component's heartbeat and active state (exit 1 if any is down or red); `NAME`

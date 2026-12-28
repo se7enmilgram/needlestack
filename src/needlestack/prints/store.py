@@ -553,13 +553,23 @@ class PrintStore:
             self.c.commit()
             return ids
 
-    def list_plays(self, status=None, limit=200):
+    def list_plays(self, status=None, limit=200, record_id=None):
+        """Plays newest first. record_id: only that record's (every one), each with its prints count, and for a
+        rejected one why and until when restore() can bring it back."""
         with self.lock:
             st = {"provisional": "labelled"}.get(status, status)
+            where, args = [], []
+            if st:
+                where.append("k.status = ?")
+                args.append(st)
+            if record_id:
+                where.append("s.record_id = ?")
+                args.append(record_id)
+                limit = max(limit, 10000)
             rows = self.c.execute(
                 "SELECT k.*, s.record_id, s.side FROM takes k LEFT JOIN sides s ON s.id = k.side_id " +
-                ("WHERE k.status = ? " if st else "") + "ORDER BY k.id DESC LIMIT ?",
-                ((st, limit) if st else (limit,))).fetchall()
+                ("WHERE " + " AND ".join(where) + " " if where else "") + "ORDER BY k.id DESC LIMIT ?",
+                (*args, limit)).fetchall()
             out = []
             for r in rows:
                 prov = r["status"] == "labelled" and (r["note"] or "").startswith("provisional:")
@@ -571,6 +581,14 @@ class PrintStore:
                     p["quality"] = json.loads(r["quality"])["verdict"]
                 if r["record_id"]:
                     p["record_id"], p["side"] = r["record_id"], r["side"]
+                if record_id:
+                    p["prints"] = r["fp_count"] or 0
+                    if r["status"] == "rejected":
+                        if r["note"]:
+                            p["note"] = r["note"][:300]
+                        until = (r["rejected_at"] or 0) + self.retain_days * 86400
+                        if r["rejected_at"] and (r["duration_s"] or 0) >= RETAIN_MIN_S and until > self.clock():
+                            p["retained_until"] = _iso(until)
                 for t in self.c.execute("SELECT start_t, title FROM take_tracks WHERE take_id = ? ORDER BY start_t",
                                         (r["id"],)):
                     p["tracks"].append({"offset_s": max(0.0, t[0]), **({"title": t[1]} if t[1] else {})})

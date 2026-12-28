@@ -1,0 +1,42 @@
+{
+ "plays": [
+  {
+   "play_id": 7,
+   "started": "2026-12-15T18:40:00Z",
+   "duration_s": 1201.0,
+   "status": "rejected",
+   "quality": "suspect",
+   "record_id": "rg:0d78f9b4-0000-4000-8000-000000000001",
+   "side": "A",
+   "prints": 4120,
+   "note": "suspect: 2 of 3 songs || a stop mid-side",
+   "retained_until": "2027-06-13T19:00:00Z",
+   "tracks": [
+    {
+     "offset_s": 4.0,
+     "title": "Disorder"
+    }
+   ]
+  },
+  {
+   "play_id": 1,
+   "started": "2026-12-10T19:00:10Z",
+   "duration_s": 1218.4,
+   "status": "labelled",
+   "quality": "clean",
+   "record_id": "rg:0d78f9b4-0000-4000-8000-000000000001",
+   "side": "A",
+   "prints": 9877,
+   "tracks": [
+    {
+     "offset_s": 4.0,
+     "title": "Disorder"
+    },
+    {
+     "offset_s": 213.0,
+     "title": "Day of the Lords"
+    }
+   ]
+  }
+ ]
+}

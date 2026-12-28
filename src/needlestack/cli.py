@@ -27,7 +27,7 @@ import urllib.request
 
 import needlestack.contracts as vc
 
-LATER = {"announce": "identifier", "label": "prints", "plays": "prints", "restore": "prints",
+LATER = {"announce": "identifier", "label": "prints",
          "party": "web-api requests", "drop": "web-api requests", "request": "web-api requests (add one as the host)", "calibrate": "capture", "fill": "web-api requests (turntable | archive)", "relay": "streaming (on | off | status)"}
 
 
@@ -137,6 +137,16 @@ def parser():
     p.add_argument("arg", nargs="?", help="start: a title; show / download / delete: a session id")
     p.add_argument("--cue", action="store_true", help="download: the cue sheet instead of the MP3")
     p.add_argument("-o", "--out", help="download: where to write it (default: the session's title in this directory)")
+    p = sub.add_parser("takes", help="a record's archived recordings, side by side: the master, fills, spares")
+    p.add_argument("record")
+    p = sub.add_parser("take", help="choose a side's master (pin), let the keeper choose again (unpin), or delete a spare now")
+    p.add_argument("action", choices=["pin", "unpin", "delete"])
+    p.add_argument("take")
+    p = sub.add_parser("plays", help="plays the fingerprint store keeps (--record: one record's, set-aside ones too)")
+    p.add_argument("--record")
+    p.add_argument("--status", choices=["building", "labelled", "provisional", "pending", "rejected"])
+    p = sub.add_parser("restore", help="bring a set-aside play back (while its prints are kept): judged again")
+    p.add_argument("play", type=int)
     p = sub.add_parser("status", help="components: heartbeat and active state (NAME: details and actions; NAME ACTION: run one, e.g. restart)")
     p.add_argument("name", nargs="?")
     p.add_argument("action", nargs="?")
@@ -184,6 +194,14 @@ def main(argv=None, out=None):
         except ValueError as e:
             out.write(f"error: {e}\n")
             return 2
+    if a.cmd in ("takes", "take", "plays", "restore"):
+        base = cfg["urls"]["archive" if a.cmd in ("takes", "take") else "prints"]
+        try:
+            return recordings(a, base, os.environ.get("NEEDLESTACK_ADMIN_TOKEN") or None, out,
+                              (lambda body: out.write(json.dumps(body, indent=1, ensure_ascii=False) + "\n")) if a.json else None)
+        except Unreachable as e:
+            out.write(f"error: can't reach {e}\n")
+            return 3
     if a.cmd == "session":
         try:
             return session(a, cfg["urls"]["sessions"], os.environ.get("NEEDLESTACK_ADMIN_TOKEN") or None, out,
@@ -287,6 +305,62 @@ def status(a, cfg, tok, out, show, probe_all=None):
                 out.write(f"  {d['label']}: {d['value']}\n")
             out.write(f"  version {st['version']}, up {st['uptime_s']} s; actions: {', '.join(x['id'] for x in st['actions'])}\n")
     return int(worst)
+
+
+def recordings(a, base, tok, out, show):
+    """takes / take / plays / restore (decision 74): the archive's takes of a record, and the fingerprint store's plays."""
+    import urllib.parse
+    if a.cmd == "takes":
+        code, b = call(base, "GET", "/takes?" + urllib.parse.urlencode({"record_id": a.record}))
+        if code != 200:
+            return fail(out, code, b)
+        if show:
+            show(b)
+            return 0
+        for s in b["sides"]:
+            out.write(f"side {s.get('side') or '?'}\n")
+            for t in s["takes"]:
+                music = t.get("music_s", t["seconds"])
+                out.write(f"  {t['take']:>12}  {(t['kept'] or 'unranked'):<7}{' (pinned)' if t['pinned'] else ''}  {t['recorded'][:16]}  "
+                          f"{_hms(music)} music" + (f", {t['clipped']} clipped" if t.get("clipped") else "")
+                          + (f", pruned after {t['prune_after'][:10]}" if t.get("prune_after") else "") + "\n")
+        if b["waiting"]:
+            out.write(f"{b['waiting']} take(s) waiting to be filed under a side\n")
+        if not b["sides"]:
+            out.write("no recordings of this record\n")
+        return 0
+    if a.cmd == "take":
+        method, path = {"pin": ("POST", f"/takes/{a.take}/pin"), "unpin": ("DELETE", f"/takes/{a.take}/pin"),
+                        "delete": ("DELETE", f"/takes/{a.take}")}[a.action]
+        code, b = call(base, method, path, None, tok)
+        if code != 200:
+            return fail(out, code, b)
+        out.write(json.dumps(b) + "\n" if show else {
+            "pin": f"take {a.take} is side {b['side']}'s master from the keeper's next run\n",
+            "unpin": f"the keeper chooses side {b['side']}'s master again\n",
+            "delete": f"deleted take {a.take} ({(b.get('bytes') or 0) / 1e6:.0f} MB)\n"}[a.action])
+        return 0
+    if a.cmd == "plays":
+        q = {k: v for k, v in (("record_id", a.record), ("status", a.status)) if v}
+        code, b = call(base, "GET", "/plays" + ("?" + urllib.parse.urlencode(q) if q else ""))
+        if code != 200:
+            return fail(out, code, b)
+        if show:
+            show(b)
+            return 0
+        for p in b["plays"]:
+            out.write(f"{p['play_id']:>6}  {p['started'][:16]}  {_hms(p['duration_s'])}  {p['status']:<11} {p.get('quality') or '':<8}"
+                      + (f"  {p['record_id']} {p.get('side') or ''}" if p.get("record_id") else "")
+                      + (f"  {p['prints']} prints" if p.get("prints") is not None else "")
+                      + (f"\n        {p['note']}" if p.get("note") else "")
+                      + (f"\n        restorable until {p['retained_until'][:10]}" if p.get("retained_until") else "") + "\n")
+        out.write(f"{len(b['plays'])} play(s)\n")
+        return 0
+    code, b = call(base, "POST", f"/plays/{a.play}/restore", None, tok)
+    if code != 200:
+        return fail(out, code, b)
+    out.write(json.dumps(b) + "\n" if show else f"play {a.play} is back: judged again (needlestack plays --record ...)\n")
+    return 0
 
 
 def session(a, base, tok, out, show):

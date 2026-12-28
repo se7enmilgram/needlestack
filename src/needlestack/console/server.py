@@ -95,6 +95,12 @@ def _lib_back(m, f):
     return "/library/record?id=" + urllib.parse.quote(m["id"], safe="")
 
 
+def _rec_back(m, f):
+    """Where a take / play change returns: the Library record page it came from (only that), else the Library."""
+    b = f.get("back") or ""
+    return b if re.fullmatch(r"/library/record\?id=[A-Za-z0-9%._~+-]+", b) else "/library"
+
+
 def _record(f):
     if f.get("ref", "").strip():                             # picked on /find, or a pasted MusicBrainz / Discogs link
         side = f.get("side", "").strip().upper()
@@ -148,6 +154,10 @@ ACTIONS = {
     r"/sessions/(?P<id>[0-9]{8}-[0-9]{6})/share": ("shareSession", lambda m, f: {"id": m["id"]}, lambda f: None, "/sessions"),
     r"/sessions/(?P<id>[0-9]{8}-[0-9]{6})/share/delete": ("unshareSession", lambda m, f: {"id": m["id"]}, lambda f: None, "/sessions"),
     r"/sessions/(?P<id>[0-9]{8}-[0-9]{6})/delete": ("deleteSession", lambda m, f: {"id": m["id"]}, lambda f: None, "/sessions"),
+    r"/takes/(?P<take>[A-Za-z0-9_-]{1,64})/pin": ("pinTake", lambda m, f: {"take": m["take"]}, lambda f: None, _rec_back),
+    r"/takes/(?P<take>[A-Za-z0-9_-]{1,64})/pin/delete": ("unpinTake", lambda m, f: {"take": m["take"]}, lambda f: None, _rec_back),
+    r"/takes/(?P<take>[A-Za-z0-9_-]{1,64})/delete": ("deleteTake", lambda m, f: {"take": m["take"]}, lambda f: None, _rec_back),
+    r"/plays/(?P<id>[0-9]{1,12})/restore": ("restorePlay", lambda m, f: {"id": m["id"]}, lambda f: None, _rec_back),
 }
 # a component's action (runComponentAction at that component's URL; the console's own card answers in-process)
 COMPONENT_ACTION = (r"/components/(?P<name>[a-z][a-z0-9-]{0,39})/(?P<action>[a-z][a-z0-9-]{0,39})", "runComponentAction")
@@ -170,7 +180,11 @@ DONE = {"setParty": "Requests are now {mode}.", "fillRequest": "On deck: the ide
         "stopSession": "Stopped. Chapters are being built; the download appears below in a moment.",
         "deleteSession": "Session deleted.",
         "shareSession": "Share link ready: anyone with it can listen and download until you stop sharing.",
-        "unshareSession": "Stopped sharing: that link no longer works."}
+        "unshareSession": "Stopped sharing: that link no longer works.",
+        "pinTake": "Chosen as the master: the archive keeper makes it so within a few minutes, and the music library follows.",
+        "unpinTake": "The archive keeper chooses this side's master again (on its next run).",
+        "deleteTake": "Recording deleted.",
+        "restorePlay": "Brought back: its prints are judged again."}
 
 
 class Console:
@@ -510,7 +524,26 @@ def make_handler(con):
             if code != 200:
                 return self._send(404 if code == 404 else 200, self._page(
                     f'<p><a href="/library">← Library</a></p><p class="msg err">{pages.e((rec or {}).get("error", code))}</p>', msg=msg, err=err))
-            return self._send(200, self._page(library.editor(rec, albums, s["csrf"]), msg=msg, err=err))
+            plays, takes = self._recordings(rec["id"])
+            recs = library.recordings(rec, plays, takes, s["csrf"], con.tz)
+            return self._send(200, self._page(library.editor(rec, albums, s["csrf"], recs), msg=msg, err=err))
+
+        def _recordings(self, rid):
+            """(the record's plays from the fingerprint store, its takes from the archive): each None when its component
+            doesn't answer. Asked together, so a host that's down costs one timeout, not two."""
+            from concurrent.futures import ThreadPoolExecutor
+
+            def ask(op, key):
+                try:
+                    code, out = con.api(op, query={"record_id": rid})
+                except Exception:
+                    return None
+                if code != 200 or not isinstance(out, dict) or (key or "sides") not in out:
+                    return None
+                return out[key] if key else out
+            with ThreadPoolExecutor(2) as ex:
+                p, t = ex.submit(ask, "listPlays", "plays"), ex.submit(ask, "listTakes", None)
+                return p.result(), t.result()
 
         def _find(self, path, s):
             """/find?item=&artist=&title=: search MusicBrainz / Discogs to answer a review item. /library/lengths?id=:
