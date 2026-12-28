@@ -49,7 +49,7 @@ def test_record_page_shows_recordings_and_plays_per_side(console):  # noqa: F811
     assert "/takes/1765393210/delete" not in body and "/takes/1765394600/delete" not in body     # masters can't be deleted
     assert "heard: Disorder, Day of the Lords, Candidate" in body and "12 clipped" in body and "pruned after" in body
     assert 'action="/plays/7/restore"' in body and "a stop mid-side" in body and "9,877 prints" in body
-    assert "1 recording waiting" in body
+    assert "1 recording waiting" in body and "2 plays: 1 kept, 1 set aside" in body
     assert body.index("Plays and recordings") < body.index("Remove from the catalog")
 
 
@@ -79,6 +79,11 @@ def test_card_says_when_a_component_does_not_answer():
     ex[0]["note"] = "superseded by better / newer plays"
     html = library.recordings(rec, ex, None, "c")
     assert "/restore" not in html and "prints kept until" in html             # it would only be superseded again
+    many = {"record_id": JD, "waiting": 0, "sides": [{"side": "A", "takes": [
+        {"take": str(i), "kept": "best" if i == 0 else "spare", "recorded": "2026-12-10T19:00:10Z", "seconds": 600.0, "pinned": False,
+         "songs": []} for i in range(6)]}]}
+    html = library.recordings(rec, [], many, "c")
+    assert "2 more recordings</summary>" in html and html.count('/pin"') == 6
 
 
 # ---------- CLI ----------

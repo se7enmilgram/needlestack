@@ -144,6 +144,7 @@ def shelf_page(albums, name, csrf):
             f'<h3>{e(name)}</h3><div id="live">{shelf_live(albums, name, csrf)}</div>')
 
 
+SHOW = 3                                                 # spares shown before "N more recordings"
 ROLE = {"best": "Master", "fill": "Fill", "spare": "Spare", None: "Not ranked yet"}
 PLAY = {"labelled": "kept", "provisional": "kept (provisional)", "pending": "waiting for a record", "building": "playing now",
         "rejected": "set aside"}
@@ -221,11 +222,19 @@ def recordings(rec, plays, takes, csrf, tz="UTC"):
             continue
         out.append(f'<h4>Side {e(k)}' + (f' <span class="muted">({_mmss(lens[k])})</span>' if k in lens else "") + "</h4>")
         if ts:
-            out.append("".join(_take(t, lens.get(k), csrf, back, tz) for t in ts))
+            top = [t for t in ts if t["kept"] in ("best", "fill") or t["pinned"]]
+            rest = [t for t in ts if t not in top]
+            out.append("".join(_take(t, lens.get(k), csrf, back, tz) for t in top + rest[:SHOW]))
+            if rest[SHOW:]:
+                out.append(f"<details><summary>{len(rest) - SHOW} more recording{'' if len(rest) - SHOW == 1 else 's'}</summary>"
+                           + "".join(_take(t, lens.get(k), csrf, back, tz) for t in rest[SHOW:]) + "</details>")
         elif takes is not None:
             out.append('<div class="muted">No recording of this side.</div>')
         if ps:
-            out.append('<div class="muted" style="margin-top:.3em">Plays</div>' + "".join(_play(p, csrf, back, tz) for p in ps))
+            n = {w: sum(1 for p in ps if p["status"] in st) for w, st in (("kept", ("labelled", "provisional")), ("set aside", ("rejected",)),
+                                                                          ("waiting", ("pending", "building")))}
+            out.append('<details style="margin-top:.3em"><summary>' + f'{len(ps)} play{"" if len(ps) == 1 else "s"}: '
+                       + ", ".join(f"{v} {w}" for w, v in n.items() if v) + "</summary>" + "".join(_play(p, csrf, back, tz) for p in ps) + "</details>")
     if not any(by_p.values()) and not any((x.get("takes") for x in by_t.values())) and plays is not None and takes is not None:
         out.append('<div class="muted">Not played yet.</div>')
     if (takes or {}).get("waiting"):
