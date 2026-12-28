@@ -1,1142 +1,1152 @@
 {
- "$schema": "https://json-schema.org/draft/2020-12/schema",
- "$id": "https://se7enmilgram.github.io/needlestack/schemas/config.schema.json",
- "title": "needlestack.toml",
- "description": "One file, a section per component. Every key has a default, and the defaults are the local-only posture: one host, local fingerprints only (no recognizers), records attributed by hand from the CLI or LAN page, the catalog filled from MusicBrainz or Discogs links, the page on the LAN, nothing exposed, no outputs. Secrets come from NEEDLESTACK_* env vars, never this file.",
- "type": "object",
- "additionalProperties": false,
- "default": {},
- "properties": {
-  "site": {
-   "type": "object",
-   "additionalProperties": false,
-   "default": {},
-   "properties": {
-    "title": {
-     "type": "string",
-     "default": "Now spinning"
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://se7enmilgram.github.io/needlestack/schemas/config.schema.json",
+  "title": "needlestack.toml",
+  "description": "One file, a section per component. Every key has a default, and the defaults are the local-only posture: one host, local fingerprints only (no recognizers), records attributed by hand from the CLI or LAN page, the catalog filled from MusicBrainz or Discogs links, the page on the LAN, nothing exposed, no outputs. Secrets come from NEEDLESTACK_* env vars, never this file.",
+  "type": "object",
+  "additionalProperties": false,
+  "default": {},
+  "properties": {
+    "site": {
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "properties": {
+        "title": {
+          "type": "string",
+          "default": "Now spinning"
+        },
+        "timezone": {
+          "type": "string",
+          "default": "UTC",
+          "description": "IANA zone for local dates (last played)."
+        }
+      }
     },
-    "timezone": {
-     "type": "string",
-     "default": "UTC",
-     "description": "IANA zone for local dates (last played)."
-    }
-   }
-  },
-  "urls": {
-   "type": "object",
-   "additionalProperties": false,
-   "default": {},
-   "description": "Where each component is reachable from the others. Defaults = one Compose project.",
-   "properties": {
-    "web_api": {
-     "type": "string",
-     "format": "uri",
-     "default": "http://web-api:8080"
-    },
-    "catalog": {
-     "type": "string",
-     "format": "uri",
-     "default": "http://catalog:8081"
-    },
-    "identifier": {
-     "type": "string",
-     "format": "uri",
-     "default": "http://identifier:8082"
-    },
-    "stream": {
-     "type": "string",
-     "format": "uri",
-     "default": "http://icecast:8000/live.mp3"
-    },
-    "sessions": {
-     "type": "string",
-     "format": "uri",
-     "default": "http://sessions:8083"
+    "urls": {
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "description": "Where each component is reachable from the others. Defaults = one Compose project.",
+      "properties": {
+        "web_api": {
+          "type": "string",
+          "format": "uri",
+          "default": "http://web-api:8080"
+        },
+        "catalog": {
+          "type": "string",
+          "format": "uri",
+          "default": "http://catalog:8081"
+        },
+        "identifier": {
+          "type": "string",
+          "format": "uri",
+          "default": "http://identifier:8082"
+        },
+        "stream": {
+          "type": "string",
+          "format": "uri",
+          "default": "http://icecast:8000/live.mp3"
+        },
+        "sessions": {
+          "type": "string",
+          "format": "uri",
+          "default": "http://sessions:8083"
+        },
+        "capture": {
+          "type": "string",
+          "format": "uri",
+          "default": "http://capture:8084",
+          "description": "The capture host's session tap (python -m needlestack.archive.capture)."
+        },
+        "intake": {
+          "type": "string",
+          "format": "uri",
+          "default": "http://intake:8085",
+          "description": "The intake component (photos of records -> read -> filed). The catalog fetches photo crops from it."
+        },
+        "panel": {
+          "type": "string",
+          "format": "uri",
+          "default": "http://panel:8086",
+          "description": "The panel host's component status (panel.listen)."
+        },
+        "prints": {
+          "type": "string",
+          "default": "http://prints:8087"
+        },
+        "archive": {
+          "type": "string",
+          "format": "uri",
+          "default": "http://archive:8089",
+          "description": "The archive component (python -m needlestack.archive.server): a record's takes, choosing a side's master."
+        }
+      }
     },
     "capture": {
-     "type": "string",
-     "format": "uri",
-     "default": "http://capture:8084",
-     "description": "The capture host's session tap (python -m needlestack.archive.capture)."
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "properties": {
+        "device": {
+          "type": "string",
+          "default": "default",
+          "description": "ALSA device, e.g. hw:1,0."
+        },
+        "bitrate": {
+          "type": "integer",
+          "enum": [
+            128,
+            160,
+            192,
+            256,
+            320
+          ],
+          "default": 192
+        },
+        "sample_rate": {
+          "enum": [
+            44100,
+            48000
+          ],
+          "default": 44100
+        }
+      }
     },
-    "intake": {
-     "type": "string",
-     "format": "uri",
-     "default": "http://intake:8085",
-     "description": "The intake component (photos of records -> read -> filed). The catalog fetches photo crops from it."
-    },
-    "panel": {
-     "type": "string",
-     "format": "uri",
-     "default": "http://panel:8086",
-     "description": "The panel host's component status (panel.listen)."
+    "identifier": {
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "properties": {
+        "recognizers": {
+          "type": "array",
+          "uniqueItems": true,
+          "default": [],
+          "items": {
+            "x-open-enum": true,
+            "enum": [
+              "shazam",
+              "acoustid"
+            ]
+          },
+          "description": "Opt-in. shazam uses an unofficial API: personal use only."
+        },
+        "settled_fit": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 2,
+          "description": "Songs of a side that must fit a record in order before it is settled (docs/identifier.md, keeping a record through a side)."
+        },
+        "keep_misfits": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 2,
+          "description": "Songs on none of your records that drop a settled record (one fewer is kept through: a sample, a misidentification)."
+        },
+        "keep_album_votes": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 2,
+          "description": "A recognizer crediting the same other album this many times on a side drops the record at the first song not on it."
+        },
+        "outbox_max": {
+          "type": "integer",
+          "minimum": 100,
+          "default": 100000,
+          "description": "Events queued locally while web-api is unreachable."
+        },
+        "mode": {
+          "enum": [
+            "live",
+            "shadow"
+          ],
+          "default": "live",
+          "description": "live stores every play and writes the side state; shadow runs beside another identifier on the same library: lookups only, nothing stored, events to <data>/shadow-events.jsonl (decision 68)."
+        },
+        "audio": {
+          "enum": [
+            "stream",
+            "device"
+          ],
+          "default": "stream",
+          "description": "stream reads urls.stream (the local Icecast mount); device reads [capture] device (an ALSA tap shared with the encoder). ffmpeg turns either into 16 kHz mono."
+        },
+        "listen": {
+          "type": "string",
+          "default": "0.0.0.0:8082"
+        },
+        "data": {
+          "type": "string",
+          "default": "/data/identifier",
+          "description": "Outbox, resume state, shadow events."
+        },
+        "engine": {
+          "x-open-enum": true,
+          "enum": [
+            "olaf"
+          ],
+          "default": "olaf",
+          "description": "Print engine; must match the fingerprint store's."
+        },
+        "olaf_dir": {
+          "type": "string",
+          "default": "",
+          "description": "Directory with libolaf and the olaf_cffi module (Olaf, AGPL-3.0, built outside Needlestack); its COMMIT file names the engine version."
+        },
+        "side_state": {
+          "type": "string",
+          "default": "",
+          "description": "Path of the side state file the archive recorder follows (archive.md); empty = none. Never written in shadow mode."
+        },
+        "local_every": {
+          "type": "number",
+          "minimum": 0,
+          "default": 3,
+          "description": "Seconds between local lookups while a track is unnamed."
+        },
+        "local_min_age": {
+          "type": "number",
+          "minimum": 0,
+          "default": 4,
+          "description": "Seconds into a track before the first local lookup."
+        },
+        "local_misses": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 3,
+          "description": "Unused since decision 70 (misses back off by their own cost, local_miss_k); kept so older configs still load."
+        },
+        "local_backoff": {
+          "type": "number",
+          "minimum": 0,
+          "default": 30,
+          "description": "Longest wait between local lookups after misses (or a capped thin run)."
+        },
+        "local_thin_retry": {
+          "type": "number",
+          "minimum": 0,
+          "default": 1.5,
+          "description": "Seconds before retrying a thin lookup (too little distinctive audio yet)."
+        },
+        "local_thin_max": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0,
+          "description": "Thin lookups in a row before backing off; 0 = never (thin answers are cheap and never count as misses)."
+        },
+        "local_close_score": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 15,
+          "description": "A miss scoring at least this (not confident) retries at local_every without counting as a miss; 0 = off."
+        },
+        "local_miss_k": {
+          "type": "number",
+          "minimum": 0,
+          "default": 4.0,
+          "description": "After a miss wait local_every + local_miss_k x that lookup's own seconds x misses in a row (at most local_backoff): cheap misses retry fast, slow ones back off."
+        },
+        "local_pair_by_title": {
+          "type": "boolean",
+          "default": true,
+          "description": "Two lookups in a row naming the same track of the same record name it even when their positions disagree (repetitive music)."
+        },
+        "local_stop_on_recognizer": {
+          "type": "boolean",
+          "default": true,
+          "description": "With a recognizer: no match after its last try, while local lookups only missed, stops local lookups for the track."
+        },
+        "local_give_up_s": {
+          "type": "number",
+          "minimum": 0,
+          "default": 120,
+          "description": "Local only (no recognizer): this long into a track with nothing but misses stops local lookups (local_give_up); 0 = never."
+        },
+        "local_give_up": {
+          "enum": [
+            "track",
+            "side"
+          ],
+          "default": "track",
+          "description": "What a local-only give-up stops: until the next break, or the rest of the side."
+        },
+        "hold_start_s": {
+          "type": "number",
+          "minimum": 0,
+          "default": 90,
+          "description": "Longest a break's track.started waits for the track's name (a quiet passage named as the same song folds back in)."
+        },
+        "join_break_s": {
+          "type": "number",
+          "minimum": 0,
+          "default": 30,
+          "description": "Breaks this close to the last one share its wait for a name."
+        },
+        "id_at": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0
+          },
+          "default": [
+            8,
+            30,
+            60
+          ],
+          "description": "Recognizer tries, seconds into a track."
+        },
+        "id_at_with_library": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0
+          },
+          "default": [
+            20,
+            35,
+            60
+          ],
+          "description": "...when the library can answer (local lookups get their chance first)."
+        },
+        "recheck_s": {
+          "type": "number",
+          "minimum": 0,
+          "default": 150,
+          "description": "Mid-track recognizer re-check (segues), unless the length schedule applies."
+        },
+        "on_deck_s": {
+          "type": "number",
+          "minimum": 0,
+          "default": 2700,
+          "description": "An announcement lapses after this long without its record playing."
+        },
+        "flip_s": {
+          "type": "number",
+          "minimum": 0,
+          "default": 600,
+          "description": "A side starting this soon after one ended is likely its flip."
+        },
+        "resume_max_gap": {
+          "type": "number",
+          "minimum": 0,
+          "default": 60,
+          "description": "A restart this short continues the same play."
+        },
+        "retain_min_s": {
+          "type": "number",
+          "minimum": 0,
+          "default": 30,
+          "description": "Plays shorter than this are rejected at once."
+        },
+        "idle_s": {
+          "type": "number",
+          "minimum": 0,
+          "default": 300,
+          "description": "No music this long: stream.changed live=false."
+        },
+        "local_rare_start": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 40,
+          "description": "Distinctive prints a clip needs before a lookup (the store's default); the narrowing starts here."
+        },
+        "local_rare_step": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 5,
+          "description": "Each thin answer in a track lowers the cutoff by this much, for the rest of the track; 0 = never narrow."
+        },
+        "local_rare_floor": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 15,
+          "description": "The narrowed cutoff never goes below this (a clip can't be named confidently with fewer)."
+        },
+        "local_free_misses": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 1,
+          "description": "Misses in a track that retry at local_every before the cost-based backoff starts (0 = back off from the first)."
+        },
+        "traces": {
+          "type": "boolean",
+          "default": false,
+          "description": "Keep a print trace of every play for training and tuning: each 0.5 s window's level and the engine's raw prints, no audio (decision 72). Off by default."
+        },
+        "traces_dir": {
+          "type": "string",
+          "default": "",
+          "description": "Where print traces go (\"\" = <data>/traces); a network share is fine: writing never blocks the audio, and traces cut short are closed by a scan at start-up or the component's Scan action."
+        }
+      }
     },
     "prints": {
-     "type": "string",
-     "default": "http://prints:8087"
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "description": "The fingerprint store (decision 65): plays and their prints, labelling, retention, lookups.",
+      "properties": {
+        "data": {
+          "type": "string",
+          "default": "/data/prints",
+          "description": "Directory of prints.sqlite3 (a prototype fingerprints.db works as is)."
+        },
+        "listen": {
+          "type": "string",
+          "default": "0.0.0.0:8087"
+        },
+        "engine": {
+          "x-open-enum": true,
+          "enum": [
+            "olaf"
+          ],
+          "default": "olaf"
+        },
+        "keep_per_side": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 3,
+          "description": "Labelled plays kept per side: the best by quality, then newest."
+        },
+        "retain_days": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 180,
+          "description": "Keep rejected plays this long."
+        },
+        "pending_days": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 365,
+          "description": "Keep unlabelled plays this long."
+        },
+        "backup_dir": {
+          "type": "string",
+          "default": "",
+          "description": "Where daily backups go (empty = <data>/backup). Put it on another disk if you can."
+        },
+        "backup_keep": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 3,
+          "description": "Daily backups kept."
+        },
+        "events": {
+          "type": "boolean",
+          "default": true,
+          "description": "Announce plays on the feed (play.labelled, play.rejected, ...). false = a copy beside another identifier's library (a shadow run): it answers lookups and keeps its own copy tidy, but says nothing that would contradict the real library."
+        },
+        "speed_prior": {
+          "type": "boolean",
+          "default": true,
+          "description": "Try the speeds recent confident matches had first, the whole speed grid only when they give no confident match (decision 67)."
+        },
+        "speed_prior_min": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 20,
+          "description": "Confident matches needed before the speed prior is used."
+        },
+        "speed_prior_share": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 1,
+          "default": 0.95,
+          "description": "The speeds tried first cover this share of the recent confident matches."
+        },
+        "segment_s": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 10,
+          "description": "Count lookup chances and wins per this many seconds of each play (the data for cooling redundant prints later); 0 = off."
+        }
+      }
+    },
+    "catalog": {
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "properties": {
+        "commit_rule": {
+          "enum": [
+            "never",
+            "handful",
+            "whole_side"
+          ],
+          "default": "never",
+          "description": "never (default) = every record is attributed by hand; handful/whole_side auto-commit records a recognizer has named (needs identifier.recognizers), and both also auto-commit a single whose two sides were heard back to back (decision 49). With never, such a single is kept as a candidate."
+        },
+        "handful": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 10,
+          "default": 3
+        },
+        "lookups": {
+          "type": "array",
+          "uniqueItems": true,
+          "minItems": 1,
+          "default": [
+            "musicbrainz"
+          ],
+          "items": {
+            "x-open-enum": true,
+            "enum": [
+              "musicbrainz",
+              "discogs",
+              "apple",
+              "wikipedia"
+            ]
+          },
+          "description": "Where record details (tracklist, lengths, year, genre) come from, in order of preference: for each field the first source that has it wins. MusicBrainz is the default and the fallback."
+        },
+        "artwork": {
+          "type": "array",
+          "uniqueItems": true,
+          "minItems": 1,
+          "default": [
+            "musicbrainz"
+          ],
+          "items": {
+            "x-open-enum": true,
+            "enum": [
+              "musicbrainz",
+              "discogs",
+              "apple",
+              "wikipedia"
+            ]
+          },
+          "description": "Cover art sources in order of preference (musicbrainz = Cover Art Archive; wikipedia = the article's lead image)."
+        },
+        "contact": {
+          "type": "string",
+          "default": "https://github.com/se7enmilgram/needlestack",
+          "description": "Contact in the User-Agent sent to MusicBrainz and Discogs (their rules require one). The project URL by default; set your own URL or email to be reachable."
+        },
+        "wikipedia_lang": {
+          "type": "string",
+          "pattern": "^[a-z]{2,3}$",
+          "default": "en",
+          "description": "Wikipedia language edition searched by name (links name their own)."
+        },
+        "db": {
+          "type": "string",
+          "default": "/data/catalog.sqlite3",
+          "description": "The catalog's database (records, lookup cache, outbox)."
+        },
+        "covers": {
+          "type": "string",
+          "default": "/data/covers",
+          "description": "Directory of saved covers, served as /covers/<file>."
+        },
+        "single_side_max_s": {
+          "type": "number",
+          "minimum": 60,
+          "default": 480,
+          "description": "Longest side (seconds, as measured by the identifier) that can be one side of a single."
+        },
+        "flip_window_s": {
+          "type": "number",
+          "minimum": 30,
+          "default": 600,
+          "description": "A single's second side must start within this many seconds of the first side ending."
+        }
+      }
+    },
+    "web_api": {
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "properties": {
+        "db": {
+          "type": "string",
+          "default": "/data/events.sqlite3"
+        },
+        "retention_days": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 14
+        },
+        "requests": {
+          "type": "boolean",
+          "default": false,
+          "description": "Party requests (off by default)."
+        },
+        "presence": {
+          "type": "boolean",
+          "default": false,
+          "description": "Listener places (off by default)."
+        },
+        "party_idle_minutes": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 30,
+          "description": "Party (requests) closes this long after the music stops, unless held open by hand."
+        },
+        "live_window_s": {
+          "type": "integer",
+          "minimum": 10,
+          "default": 300,
+          "description": "How long after the last music the stream still counts as live."
+        },
+        "presence_level": {
+          "enum": [
+            "city",
+            "region",
+            "country"
+          ],
+          "default": "region",
+          "description": "Granularity of listener places when presence is on (shown publicly)."
+        },
+        "on_deck_minutes": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 45,
+          "description": "An on-deck request lapses (back in the queue) after this long without its record playing."
+        },
+        "max_streams": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 50,
+          "description": "Concurrent relayed /live.mp3 listeners (your upload budget)."
+        },
+        "internal_agents": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "needlestack-"
+          ],
+          "description": "Icecast clients whose user agent starts with one of these are not listeners (our own relay; add an HLS segmenter's). Used when NEEDLESTACK_ICECAST_ADMIN_PASSWORD lets the web-api read Icecast's listener list."
+        },
+        "trusted_proxies": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "127.0.0.1/32",
+            "::1/128"
+          ],
+          "description": "Addresses whose X-Forwarded-For is believed (the Funnel / reverse proxy in front): the listener's network for rate limits, votes and places."
+        },
+        "geoip_db": {
+          "type": "string",
+          "default": "",
+          "description": "A MaxMind-format city database (e.g. DB-IP lite) for listener places; empty = no places (needs the optional maxminddb module)."
+        },
+        "asn_db": {
+          "type": "string",
+          "default": "",
+          "description": "A MaxMind-format ASN database, for the private listen log only."
+        },
+        "listen_log": {
+          "type": "boolean",
+          "default": false,
+          "description": "One PRIVATE JSON line per relayed stream (address, GeoIP, network, user agent) in the service log, for your own logs. Never served."
+        }
+      }
+    },
+    "exposure": {
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "properties": {
+        "kind": {
+          "enum": [
+            "none",
+            "tailscale-funnel",
+            "proxy"
+          ],
+          "default": "none"
+        },
+        "public_operations": {
+          "type": "array",
+          "uniqueItems": true,
+          "default": [
+            "getNow",
+            "getEvents",
+            "getStream",
+            "getRecent",
+            "getPlays",
+            "addRequest",
+            "voteRequest",
+            "postPresence",
+            "getCover"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "operationIds reachable from the internet. Must be a subset of x-access=public in openapi.json (tested). Admin operations can never be listed."
+        },
+        "cors_origins": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        }
+      }
+    },
+    "outputs": {
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "properties": {
+        "site_publish": {
+          "type": "object",
+          "additionalProperties": false,
+          "default": {},
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false
+            },
+            "forge": {
+              "enum": [
+                "github",
+                "forgejo"
+              ],
+              "default": "github"
+            },
+            "repo": {
+              "type": "string",
+              "default": ""
+            }
+          }
+        },
+        "events": {
+          "type": "object",
+          "additionalProperties": false,
+          "default": {},
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false
+            },
+            "mqtt": {
+              "anyOf": [
+                {
+                  "const": ""
+                },
+                {
+                  "$ref": "#/$defs/url_or_env"
+                }
+              ],
+              "default": "",
+              "description": "mqtt://user@host:1883/prefix (password from NEEDLESTACK_MQTT_PASSWORD), env:NAME, or empty = off."
+            },
+            "webhooks": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/url_or_env"
+              },
+              "default": []
+            },
+            "types": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "default": [
+                "*"
+              ]
+            }
+          }
+        },
+        "hls": {
+          "type": "object",
+          "additionalProperties": false,
+          "default": {},
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false
+            },
+            "segment_s": {
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 10,
+              "default": 6
+            }
+          }
+        },
+        "relay": {
+          "type": "object",
+          "additionalProperties": false,
+          "default": {},
+          "description": "Relay the turntable to an external Icecast mount while a record plays. Off by default. The source password comes from NEEDLESTACK_RELAY_PASSWORD, never from the URL.",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false
+            },
+            "url": {
+              "anyOf": [
+                {
+                  "const": ""
+                },
+                {
+                  "type": "string",
+                  "pattern": "^icecasts?://[^:@/\\s]+@[^/:@\\s]+(:[0-9]{1,5})?/[^\\s]+$",
+                  "description": "icecast://user@host:port/mount (no password)"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^env:[A-Z][A-Z0-9_]*$"
+                }
+              ],
+              "default": ""
+            },
+            "format": {
+              "enum": [
+                "mp3",
+                "ogg"
+              ],
+              "default": "mp3",
+              "description": "mp3 passes the local stream through as is; ogg re-encodes to Vorbis."
+            },
+            "name": {
+              "type": "string",
+              "default": "Needlestack"
+            },
+            "precedence": {
+              "type": "string",
+              "pattern": "^(/[^\\s]+)?$",
+              "default": "",
+              "description": "A mount on the same server that takes precedence over this one (a live mount whose fallback is ours); shown in status."
+            },
+            "idle_s": {
+              "type": "integer",
+              "minimum": 30,
+              "default": 300,
+              "description": "Disconnect after this long without music."
+            }
+          }
+        },
+        "stream_titles": {
+          "type": "object",
+          "additionalProperties": false,
+          "default": {},
+          "description": "Set the stream's title from track.identified (Icecast admin updinfo on urls.stream's mount). The admin password comes from NEEDLESTACK_ICECAST_ADMIN_PASSWORD.",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false
+            },
+            "user": {
+              "type": "string",
+              "default": "admin"
+            },
+            "idle_text": {
+              "type": "string",
+              "default": "Between records",
+              "description": "Shown when a play ends; empty = leave the last title."
+            },
+            "guesses": {
+              "type": "boolean",
+              "default": true,
+              "description": "Show a guessed next track as 'Title (probably)'."
+            }
+          }
+        }
+      }
+    },
+    "stack": {
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "description": "Where this install's images and CI live. A stack-level choice, not code.",
+      "properties": {
+        "registry": {
+          "type": "string",
+          "default": "",
+          "description": "Image prefix to pull from (any OCI registry). Empty = build images locally."
+        },
+        "tag": {
+          "type": "string",
+          "default": "latest"
+        },
+        "ci": {
+          "enum": [
+            "none",
+            "github",
+            "forgejo"
+          ],
+          "default": "none"
+        }
+      }
+    },
+    "console": {
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "description": "The private admin UI (decision 45). Local only: answers only from `allow`; login with NEEDLESTACK_CONSOLE_PASSPHRASE (or the admin token).",
+      "properties": {
+        "allow": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "enum": [
+                  "loopback",
+                  "private"
+                ]
+              },
+              {
+                "type": "string",
+                "pattern": "^[0-9a-fA-F:.]+/[0-9]{1,3}$"
+              }
+            ]
+          },
+          "default": [
+            "loopback",
+            "private"
+          ],
+          "description": "Who the console answers: CIDR ranges, `loopback`, and `private` (all private IPv4 ranges + IPv6 ULA). A guest Wi-Fi network is 'private' too: if you run one, list only the networks you trust instead."
+        },
+        "trusted_proxies": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F:.]+/[0-9]{1,3}$"
+          },
+          "default": [],
+          "description": "Proxies whose X-Forwarded-For is believed (e.g. a tailnet-only HTTPS proxy). Without one, a forwarded request is refused."
+        },
+        "session_hours": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 720,
+          "default": 12
+        },
+        "title": {
+          "type": "string",
+          "default": "Needlestack console"
+        },
+        "plan_file": {
+          "type": "string",
+          "default": "/data/console/plan.json",
+          "description": "The set planner (private, console-local): which requests you mean to play and which tracks of one side of each. Empty = kept in memory only."
+        },
+        "changeover_s": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 600,
+          "default": 60,
+          "description": "Time the planner allows between planned records (pull, clean, cue)."
+        },
+        "share_base": {
+          "type": "string",
+          "default": "",
+          "description": "The public base URL session share links are served under (e.g. https://listen.example.org); the console shows full links with it. Empty = show the path only."
+        },
+        "components": {
+          "type": "object",
+          "default": {},
+          "additionalProperties": {
+            "type": "string",
+            "format": "uri"
+          },
+          "propertyNames": {
+            "pattern": "^[a-z][a-z0-9-]{0,39}$"
+          },
+          "description": "The Components page: name -> base URL of each component to show. Empty = every [urls] entry but the stream."
+        }
+      }
+    },
+    "sessions": {
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "description": "Private listening sessions (decision 55): MP3 + chapters of everything played between start and stop.",
+      "properties": {
+        "dir": {
+          "type": "string",
+          "default": "/data/sessions",
+          "description": "Where sessions are kept (one folder each)."
+        },
+        "max_hours": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 48,
+          "default": 12,
+          "description": "A session left running stops itself after this long."
+        }
+      }
     },
     "archive": {
-     "type": "string",
-     "format": "uri",
-     "default": "http://archive:8089",
-     "description": "The archive component (python -m needlestack.archive.server): a record's takes, choosing a side's master."
-    }
-   }
-  },
-  "capture": {
-   "type": "object",
-   "additionalProperties": false,
-   "default": {},
-   "properties": {
-    "device": {
-     "type": "string",
-     "default": "default",
-     "description": "ALSA device, e.g. hw:1,0."
-    },
-    "bitrate": {
-     "type": "integer",
-     "enum": [
-      128,
-      160,
-      192,
-      256,
-      320
-     ],
-     "default": 192
-    },
-    "sample_rate": {
-     "enum": [
-      44100,
-      48000
-     ],
-     "default": 44100
-    }
-   }
-  },
-  "identifier": {
-   "type": "object",
-   "additionalProperties": false,
-   "default": {},
-   "properties": {
-    "recognizers": {
-     "type": "array",
-     "uniqueItems": true,
-     "default": [],
-     "items": {
-      "x-open-enum": true,
-      "enum": [
-       "shazam",
-       "acoustid"
-      ]
-     },
-     "description": "Opt-in. shazam uses an unofficial API: personal use only."
-    },
-    "settled_fit": {
-     "type": "integer",
-     "minimum": 1,
-     "default": 2,
-     "description": "Songs of a side that must fit a record in order before it is settled (docs/identifier.md, keeping a record through a side)."
-    },
-    "keep_misfits": {
-     "type": "integer",
-     "minimum": 1,
-     "default": 2,
-     "description": "Songs on none of your records that drop a settled record (one fewer is kept through: a sample, a misidentification)."
-    },
-    "keep_album_votes": {
-     "type": "integer",
-     "minimum": 1,
-     "default": 2,
-     "description": "A recognizer crediting the same other album this many times on a side drops the record at the first song not on it."
-    },
-    "outbox_max": {
-     "type": "integer",
-     "minimum": 100,
-     "default": 100000,
-     "description": "Events queued locally while web-api is unreachable."
-    },
-    "mode": {
-     "enum": [
-      "live",
-      "shadow"
-     ],
-     "default": "live",
-     "description": "live stores every play and writes the side state; shadow runs beside another identifier on the same library: lookups only, nothing stored, events to <data>/shadow-events.jsonl (decision 68)."
-    },
-    "audio": {
-     "enum": [
-      "stream",
-      "device"
-     ],
-     "default": "stream",
-     "description": "stream reads urls.stream (the local Icecast mount); device reads [capture] device (an ALSA tap shared with the encoder). ffmpeg turns either into 16 kHz mono."
-    },
-    "listen": {
-     "type": "string",
-     "default": "0.0.0.0:8082"
-    },
-    "data": {
-     "type": "string",
-     "default": "/data/identifier",
-     "description": "Outbox, resume state, shadow events."
-    },
-    "engine": {
-     "x-open-enum": true,
-     "enum": [
-      "olaf"
-     ],
-     "default": "olaf",
-     "description": "Print engine; must match the fingerprint store's."
-    },
-    "olaf_dir": {
-     "type": "string",
-     "default": "",
-     "description": "Directory with libolaf and the olaf_cffi module (Olaf, AGPL-3.0, built outside Needlestack); its COMMIT file names the engine version."
-    },
-    "side_state": {
-     "type": "string",
-     "default": "",
-     "description": "Path of the side state file the archive recorder follows (archive.md); empty = none. Never written in shadow mode."
-    },
-    "local_every": {
-     "type": "number",
-     "minimum": 0,
-     "default": 3,
-     "description": "Seconds between local lookups while a track is unnamed."
-    },
-    "local_min_age": {
-     "type": "number",
-     "minimum": 0,
-     "default": 4,
-     "description": "Seconds into a track before the first local lookup."
-    },
-    "local_misses": {
-     "type": "integer",
-     "minimum": 1,
-     "default": 3,
-     "description": "Unused since decision 70 (misses back off by their own cost, local_miss_k); kept so older configs still load."
-    },
-    "local_backoff": {
-     "type": "number",
-     "minimum": 0,
-     "default": 30,
-     "description": "Longest wait between local lookups after misses (or a capped thin run)."
-    },
-    "local_thin_retry": {
-     "type": "number",
-     "minimum": 0,
-     "default": 1.5,
-     "description": "Seconds before retrying a thin lookup (too little distinctive audio yet)."
-    },
-    "local_thin_max": {
-     "type": "integer",
-     "minimum": 0,
-     "default": 0,
-     "description": "Thin lookups in a row before backing off; 0 = never (thin answers are cheap and never count as misses)."
-    },
-    "local_close_score": {
-     "type": "integer",
-     "minimum": 0,
-     "default": 15,
-     "description": "A miss scoring at least this (not confident) retries at local_every without counting as a miss; 0 = off."
-    },
-    "local_miss_k": {
-     "type": "number",
-     "minimum": 0,
-     "default": 4.0,
-     "description": "After a miss wait local_every + local_miss_k x that lookup's own seconds x misses in a row (at most local_backoff): cheap misses retry fast, slow ones back off."
-    },
-    "local_pair_by_title": {
-     "type": "boolean",
-     "default": true,
-     "description": "Two lookups in a row naming the same track of the same record name it even when their positions disagree (repetitive music)."
-    },
-    "local_stop_on_recognizer": {
-     "type": "boolean",
-     "default": true,
-     "description": "With a recognizer: no match after its last try, while local lookups only missed, stops local lookups for the track."
-    },
-    "local_give_up_s": {
-     "type": "number",
-     "minimum": 0,
-     "default": 120,
-     "description": "Local only (no recognizer): this long into a track with nothing but misses stops local lookups (local_give_up); 0 = never."
-    },
-    "local_give_up": {
-     "enum": [
-      "track",
-      "side"
-     ],
-     "default": "track",
-     "description": "What a local-only give-up stops: until the next break, or the rest of the side."
-    },
-    "hold_start_s": {
-     "type": "number",
-     "minimum": 0,
-     "default": 90,
-     "description": "Longest a break's track.started waits for the track's name (a quiet passage named as the same song folds back in)."
-    },
-    "join_break_s": {
-     "type": "number",
-     "minimum": 0,
-     "default": 30,
-     "description": "Breaks this close to the last one share its wait for a name."
-    },
-    "id_at": {
-     "type": "array",
-     "items": {
-      "type": "number",
-      "minimum": 0
-     },
-     "default": [
-      8,
-      30,
-      60
-     ],
-     "description": "Recognizer tries, seconds into a track."
-    },
-    "id_at_with_library": {
-     "type": "array",
-     "items": {
-      "type": "number",
-      "minimum": 0
-     },
-     "default": [
-      20,
-      35,
-      60
-     ],
-     "description": "...when the library can answer (local lookups get their chance first)."
-    },
-    "recheck_s": {
-     "type": "number",
-     "minimum": 0,
-     "default": 150,
-     "description": "Mid-track recognizer re-check (segues), unless the length schedule applies."
-    },
-    "on_deck_s": {
-     "type": "number",
-     "minimum": 0,
-     "default": 2700,
-     "description": "An announcement lapses after this long without its record playing."
-    },
-    "flip_s": {
-     "type": "number",
-     "minimum": 0,
-     "default": 600,
-     "description": "A side starting this soon after one ended is likely its flip."
-    },
-    "resume_max_gap": {
-     "type": "number",
-     "minimum": 0,
-     "default": 60,
-     "description": "A restart this short continues the same play."
-    },
-    "retain_min_s": {
-     "type": "number",
-     "minimum": 0,
-     "default": 30,
-     "description": "Plays shorter than this are rejected at once."
-    },
-    "idle_s": {
-     "type": "number",
-     "minimum": 0,
-     "default": 300,
-     "description": "No music this long: stream.changed live=false."
-    },
-    "local_rare_start": {
-     "type": "integer",
-     "minimum": 1,
-     "default": 40,
-     "description": "Distinctive prints a clip needs before a lookup (the store's default); the narrowing starts here."
-    },
-    "local_rare_step": {
-     "type": "integer",
-     "minimum": 0,
-     "default": 5,
-     "description": "Each thin answer in a track lowers the cutoff by this much, for the rest of the track; 0 = never narrow."
-    },
-    "local_rare_floor": {
-     "type": "integer",
-     "minimum": 1,
-     "default": 15,
-     "description": "The narrowed cutoff never goes below this (a clip can't be named confidently with fewer)."
-    },
-    "local_free_misses": {
-     "type": "integer",
-     "minimum": 0,
-     "default": 1,
-     "description": "Misses in a track that retry at local_every before the cost-based backoff starts (0 = back off from the first)."
-    },
-    "traces": {
-     "type": "boolean",
-     "default": false,
-     "description": "Keep a print trace of every play for training and tuning: each 0.5 s window's level and the engine's raw prints, no audio (decision 72). Off by default."
-    },
-    "traces_dir": {
-     "type": "string",
-     "default": "",
-     "description": "Where print traces go (\"\" = <data>/traces); a network share is fine: writing never blocks the audio, and traces cut short are closed by a scan at start-up or the component's Scan action."
-    }
-   }
-  },
-  "prints": {
-   "type": "object",
-   "additionalProperties": false,
-   "default": {},
-   "description": "The fingerprint store (decision 65): plays and their prints, labelling, retention, lookups.",
-   "properties": {
-    "data": {
-     "type": "string",
-     "default": "/data/prints",
-     "description": "Directory of prints.sqlite3 (a prototype fingerprints.db works as is)."
-    },
-    "listen": {
-     "type": "string",
-     "default": "0.0.0.0:8087"
-    },
-    "engine": {
-     "x-open-enum": true,
-     "enum": [
-      "olaf"
-     ],
-     "default": "olaf"
-    },
-    "keep_per_side": {
-     "type": "integer",
-     "minimum": 1,
-     "default": 3,
-     "description": "Labelled plays kept per side: the best by quality, then newest."
-    },
-    "retain_days": {
-     "type": "integer",
-     "minimum": 1,
-     "default": 180,
-     "description": "Keep rejected plays this long."
-    },
-    "pending_days": {
-     "type": "integer",
-     "minimum": 1,
-     "default": 365,
-     "description": "Keep unlabelled plays this long."
-    },
-    "backup_dir": {
-     "type": "string",
-     "default": "",
-     "description": "Where daily backups go (empty = <data>/backup). Put it on another disk if you can."
-    },
-    "backup_keep": {
-     "type": "integer",
-     "minimum": 1,
-     "default": 3,
-     "description": "Daily backups kept."
-    },
-    "events": {
-     "type": "boolean",
-     "default": true,
-     "description": "Announce plays on the feed (play.labelled, play.rejected, ...). false = a copy beside another identifier's library (a shadow run): it answers lookups and keeps its own copy tidy, but says nothing that would contradict the real library."
-    },
-    "speed_prior": {
-     "type": "boolean",
-     "default": true,
-     "description": "Try the speeds recent confident matches had first, the whole speed grid only when they give no confident match (decision 67)."
-    },
-    "speed_prior_min": {
-     "type": "integer",
-     "minimum": 1,
-     "default": 20,
-     "description": "Confident matches needed before the speed prior is used."
-    },
-    "speed_prior_share": {
-     "type": "number",
-     "minimum": 0.5,
-     "maximum": 1,
-     "default": 0.95,
-     "description": "The speeds tried first cover this share of the recent confident matches."
-    },
-    "segment_s": {
-     "type": "integer",
-     "minimum": 0,
-     "default": 10,
-     "description": "Count lookup chances and wins per this many seconds of each play (the data for cooling redundant prints later); 0 = off."
-    }
-   }
-  },
-  "catalog": {
-   "type": "object",
-   "additionalProperties": false,
-   "default": {},
-   "properties": {
-    "commit_rule": {
-     "enum": [
-      "never",
-      "handful",
-      "whole_side"
-     ],
-     "default": "never",
-     "description": "never (default) = every record is attributed by hand; handful/whole_side auto-commit records a recognizer has named (needs identifier.recognizers), and both also auto-commit a single whose two sides were heard back to back (decision 49). With never, such a single is kept as a candidate."
-    },
-    "handful": {
-     "type": "integer",
-     "minimum": 2,
-     "maximum": 10,
-     "default": 3
-    },
-    "lookups": {
-     "type": "array",
-     "uniqueItems": true,
-     "minItems": 1,
-     "default": [
-      "musicbrainz"
-     ],
-     "items": {
-      "x-open-enum": true,
-      "enum": [
-       "musicbrainz",
-       "discogs",
-       "apple",
-       "wikipedia"
-      ]
-     },
-     "description": "Where record details (tracklist, lengths, year, genre) come from, in order of preference: for each field the first source that has it wins. MusicBrainz is the default and the fallback."
-    },
-    "artwork": {
-     "type": "array",
-     "uniqueItems": true,
-     "minItems": 1,
-     "default": [
-      "musicbrainz"
-     ],
-     "items": {
-      "x-open-enum": true,
-      "enum": [
-       "musicbrainz",
-       "discogs",
-       "apple",
-       "wikipedia"
-      ]
-     },
-     "description": "Cover art sources in order of preference (musicbrainz = Cover Art Archive; wikipedia = the article's lead image)."
-    },
-    "contact": {
-     "type": "string",
-     "default": "https://github.com/se7enmilgram/needlestack",
-     "description": "Contact in the User-Agent sent to MusicBrainz and Discogs (their rules require one). The project URL by default; set your own URL or email to be reachable."
-    },
-    "wikipedia_lang": {
-     "type": "string",
-     "pattern": "^[a-z]{2,3}$",
-     "default": "en",
-     "description": "Wikipedia language edition searched by name (links name their own)."
-    },
-    "db": {
-     "type": "string",
-     "default": "/data/catalog.sqlite3",
-     "description": "The catalog's database (records, lookup cache, outbox)."
-    },
-    "covers": {
-     "type": "string",
-     "default": "/data/covers",
-     "description": "Directory of saved covers, served as /covers/<file>."
-    },
-    "single_side_max_s": {
-     "type": "number",
-     "minimum": 60,
-     "default": 480,
-     "description": "Longest side (seconds, as measured by the identifier) that can be one side of a single."
-    },
-    "flip_window_s": {
-     "type": "number",
-     "minimum": 30,
-     "default": 600,
-     "description": "A single's second side must start within this many seconds of the first side ending."
-    }
-   }
-  },
-  "web_api": {
-   "type": "object",
-   "additionalProperties": false,
-   "default": {},
-   "properties": {
-    "db": {
-     "type": "string",
-     "default": "/data/events.sqlite3"
-    },
-    "retention_days": {
-     "type": "integer",
-     "minimum": 1,
-     "default": 14
-    },
-    "requests": {
-     "type": "boolean",
-     "default": false,
-     "description": "Party requests (off by default)."
-    },
-    "presence": {
-     "type": "boolean",
-     "default": false,
-     "description": "Listener places (off by default)."
-    },
-    "party_idle_minutes": {
-     "type": "integer",
-     "minimum": 1,
-     "default": 30,
-     "description": "Party (requests) closes this long after the music stops, unless held open by hand."
-    },
-    "live_window_s": {
-     "type": "integer",
-     "minimum": 10,
-     "default": 300,
-     "description": "How long after the last music the stream still counts as live."
-    },
-    "presence_level": {
-     "enum": [
-      "city",
-      "region",
-      "country"
-     ],
-     "default": "region",
-     "description": "Granularity of listener places when presence is on (shown publicly)."
-    },
-    "on_deck_minutes": {
-     "type": "integer",
-     "minimum": 1,
-     "default": 45,
-     "description": "An on-deck request lapses (back in the queue) after this long without its record playing."
-    },
-    "max_streams": {
-     "type": "integer",
-     "minimum": 1,
-     "default": 50,
-     "description": "Concurrent relayed /live.mp3 listeners (your upload budget)."
-    },
-    "trusted_proxies": {
-     "type": "array",
-     "items": {
-      "type": "string"
-     },
-     "default": [
-      "127.0.0.1/32",
-      "::1/128"
-     ],
-     "description": "Addresses whose X-Forwarded-For is believed (the Funnel / reverse proxy in front): the listener's network for rate limits, votes and places."
-    },
-    "geoip_db": {
-     "type": "string",
-     "default": "",
-     "description": "A MaxMind-format city database (e.g. DB-IP lite) for listener places; empty = no places (needs the optional maxminddb module)."
-    },
-    "asn_db": {
-     "type": "string",
-     "default": "",
-     "description": "A MaxMind-format ASN database, for the private listen log only."
-    },
-    "listen_log": {
-     "type": "boolean",
-     "default": false,
-     "description": "One PRIVATE JSON line per relayed stream (address, GeoIP, network, user agent) in the service log, for your own logs. Never served."
-    }
-   }
-  },
-  "exposure": {
-   "type": "object",
-   "additionalProperties": false,
-   "default": {},
-   "properties": {
-    "kind": {
-     "enum": [
-      "none",
-      "tailscale-funnel",
-      "proxy"
-     ],
-     "default": "none"
-    },
-    "public_operations": {
-     "type": "array",
-     "uniqueItems": true,
-     "default": [
-      "getNow",
-      "getEvents",
-      "getStream",
-      "getRecent",
-      "getPlays",
-      "addRequest",
-      "voteRequest",
-      "postPresence",
-      "getCover"
-     ],
-     "items": {
-      "type": "string"
-     },
-     "description": "operationIds reachable from the internet. Must be a subset of x-access=public in openapi.json (tested). Admin operations can never be listed."
-    },
-    "cors_origins": {
-     "type": "array",
-     "items": {
-      "type": "string"
-     },
-     "default": []
-    }
-   }
-  },
-  "outputs": {
-   "type": "object",
-   "additionalProperties": false,
-   "default": {},
-   "properties": {
-    "site_publish": {
-     "type": "object",
-     "additionalProperties": false,
-     "default": {},
-     "properties": {
-      "enabled": {
-       "type": "boolean",
-       "default": false
-      },
-      "forge": {
-       "enum": [
-        "github",
-        "forgejo"
-       ],
-       "default": "github"
-      },
-      "repo": {
-       "type": "string",
-       "default": ""
-      }
-     }
-    },
-    "events": {
-     "type": "object",
-     "additionalProperties": false,
-     "default": {},
-     "properties": {
-      "enabled": {
-       "type": "boolean",
-       "default": false
-      },
-      "mqtt": {
-       "anyOf": [
-        {
-         "const": ""
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "description": "The archive component (decision 74): what the archive holds for each record, and choosing a side's master by hand.",
+      "properties": {
+        "root": {
+          "type": "string",
+          "default": "/data/archive",
+          "description": "The archive root: the keeper's --root (holds incoming/ and masters/)."
         },
-        {
-         "$ref": "#/$defs/url_or_env"
+        "grace_days": {
+          "type": "number",
+          "minimum": 0,
+          "default": 30,
+          "description": "The keeper's --grace-days: when a spare take will be pruned (shown on each spare)."
         }
-       ],
-       "default": "",
-       "description": "mqtt://user@host:1883/prefix (password from NEEDLESTACK_MQTT_PASSWORD), env:NAME, or empty = off."
-      },
-      "webhooks": {
-       "type": "array",
-       "items": {
-        "$ref": "#/$defs/url_or_env"
-       },
-       "default": []
-      },
-      "types": {
-       "type": "array",
-       "items": {
-        "type": "string"
-       },
-       "default": [
-        "*"
-       ]
       }
-     }
     },
-    "hls": {
-     "type": "object",
-     "additionalProperties": false,
-     "default": {},
-     "properties": {
-      "enabled": {
-       "type": "boolean",
-       "default": false
-      },
-      "segment_s": {
-       "type": "integer",
-       "minimum": 2,
-       "maximum": 10,
-       "default": 6
-      }
-     }
-    },
-    "relay": {
-     "type": "object",
-     "additionalProperties": false,
-     "default": {},
-     "description": "Relay the turntable to an external Icecast mount while a record plays. Off by default. The source password comes from NEEDLESTACK_RELAY_PASSWORD, never from the URL.",
-     "properties": {
-      "enabled": {
-       "type": "boolean",
-       "default": false
-      },
-      "url": {
-       "anyOf": [
-        {
-         "const": ""
+    "panel": {
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "description": "A touch screen by the turntable (docs/panel.md): the track playing and how it was identified, a countdown when the music stops while listeners are tuned in, questions for a while, dark when idle. Runs where the panel is plugged in: python -m needlestack.panel.",
+      "properties": {
+        "port": {
+          "type": "string",
+          "default": "auto",
+          "description": "Serial device, or auto: the first USB serial board (CH340, CP210x, FTDI, ESP32 native USB)."
         },
-        {
-         "type": "string",
-         "pattern": "^icecasts?://[^:@/\\s]+@[^/:@\\s]+(:[0-9]{1,5})?/[^\\s]+$",
-         "description": "icecast://user@host:port/mount (no password)"
+        "baud": {
+          "enum": [
+            115200,
+            230400,
+            460800,
+            921600
+          ],
+          "default": 460800
         },
-        {
-         "type": "string",
-         "pattern": "^env:[A-Z][A-Z0-9_]*$"
+        "question_s": {
+          "type": "number",
+          "minimum": 10,
+          "default": 60,
+          "description": "How long a new question stays on screen (it stays open in the catalog)."
+        },
+        "identify_timeout_s": {
+          "type": "number",
+          "minimum": 10,
+          "default": 120,
+          "description": "A track still unnamed after this shows Not identified."
+        },
+        "answers": {
+          "type": "boolean",
+          "default": true,
+          "description": "Buttons answer questions (answerQuestion; needs NEEDLESTACK_ADMIN_TOKEN). Anyone who can touch the panel can answer: false = display only."
+        },
+        "brightness": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 100,
+          "default": 80
+        },
+        "art_base": {
+          "type": "string",
+          "default": "",
+          "description": "Base URL for site-relative covers (covers/<file>); empty = urls.catalog (getCover)."
+        },
+        "listen": {
+          "type": "string",
+          "default": "0.0.0.0:8086",
+          "description": "Where the panel host answers component status and actions (restart, reset-screen; actions need the admin token). Empty = no listener."
         }
-       ],
-       "default": ""
-      },
-      "format": {
-       "enum": [
-        "mp3",
-        "ogg"
-       ],
-       "default": "mp3",
-       "description": "mp3 passes the local stream through as is; ogg re-encodes to Vorbis."
-      },
-      "name": {
-       "type": "string",
-       "default": "Needlestack"
-      },
-      "precedence": {
-       "type": "string",
-       "pattern": "^(/[^\\s]+)?$",
-       "default": "",
-       "description": "A mount on the same server that takes precedence over this one (a live mount whose fallback is ours); shown in status."
-      },
-      "idle_s": {
-       "type": "integer",
-       "minimum": 30,
-       "default": 300,
-       "description": "Disconnect after this long without music."
       }
-     }
     },
-    "stream_titles": {
-     "type": "object",
-     "additionalProperties": false,
-     "default": {},
-     "description": "Set the stream's title from track.identified (Icecast admin updinfo on urls.stream's mount). The admin password comes from NEEDLESTACK_ICECAST_ADMIN_PASSWORD.",
-     "properties": {
-      "enabled": {
-       "type": "boolean",
-       "default": false
-      },
-      "user": {
-       "type": "string",
-       "default": "admin"
-      },
-      "idle_text": {
-       "type": "string",
-       "default": "Between records",
-       "description": "Shown when a play ends; empty = leave the last title."
-      },
-      "guesses": {
-       "type": "boolean",
-       "default": true,
-       "description": "Show a guessed next track as 'Title (probably)'."
+    "intake": {
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "description": "Intake (decision 59, optional): photos of records you own are read and filed with the catalog, where they wait in Review.",
+      "properties": {
+        "data": {
+          "type": "string",
+          "default": "/data/intake",
+          "description": "Photos, crops and intake.sqlite3."
+        },
+        "max_photo_mb": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 25
+        },
+        "pair_window_h": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 720,
+          "default": 12,
+          "description": "Two labels are paired into one single only if they arrived within this many hours."
+        },
+        "reader": {
+          "type": "object",
+          "additionalProperties": false,
+          "default": {},
+          "description": "What reads the photos. manual (default) = nothing is read, you type it; openai_compat = a vision model behind an OpenAI-compatible API (a local server; a hosted one with api_key_env is an opt-in).",
+          "properties": {
+            "kind": {
+              "enum": [
+                "manual",
+                "openai_compat"
+              ],
+              "default": "manual"
+            },
+            "url": {
+              "type": "string",
+              "default": "http://localhost:8000/api/v1",
+              "description": "The API base (…/chat/completions is appended)."
+            },
+            "model": {
+              "type": "string",
+              "default": "",
+              "description": "A vision model's name on that server."
+            },
+            "api_key_env": {
+              "type": "string",
+              "default": "",
+              "description": "Environment variable holding the API key (empty = none: a local server)."
+            },
+            "timeout_s": {
+              "type": "number",
+              "minimum": 5,
+              "maximum": 3600,
+              "default": 300
+            },
+            "find_size": {
+              "type": "integer",
+              "minimum": 256,
+              "maximum": 4096,
+              "default": 1280,
+              "description": "Longest side of the whole photo when finding labels."
+            },
+            "read_size": {
+              "type": "integer",
+              "minimum": 256,
+              "maximum": 4096,
+              "default": 768,
+              "description": "Longest side of each crop when reading it."
+            },
+            "body": {
+              "type": "object",
+              "default": {},
+              "description": "Merged into every request, e.g. {chat_template_kwargs = {enable_thinking = false}} for a reasoning model."
+            }
+          }
+        }
       }
-     }
     }
-   }
   },
-  "stack": {
-   "type": "object",
-   "additionalProperties": false,
-   "default": {},
-   "description": "Where this install's images and CI live. A stack-level choice, not code.",
-   "properties": {
-    "registry": {
-     "type": "string",
-     "default": "",
-     "description": "Image prefix to pull from (any OCI registry). Empty = build images locally."
-    },
-    "tag": {
-     "type": "string",
-     "default": "latest"
-    },
-    "ci": {
-     "enum": [
-      "none",
-      "github",
-      "forgejo"
-     ],
-     "default": "none"
-    }
-   }
-  },
-  "console": {
-   "type": "object",
-   "additionalProperties": false,
-   "default": {},
-   "description": "The private admin UI (decision 45). Local only: answers only from `allow`; login with NEEDLESTACK_CONSOLE_PASSPHRASE (or the admin token).",
-   "properties": {
-    "allow": {
-     "type": "array",
-     "items": {
+  "$defs": {
+    "url_or_env": {
+      "description": "A URL, or env:NAME to read it from the environment (for URLs that embed secrets, e.g. webhook ids).",
       "anyOf": [
-       {
-        "enum": [
-         "loopback",
-         "private"
-        ]
-       },
-       {
-        "type": "string",
-        "pattern": "^[0-9a-fA-F:.]+/[0-9]{1,3}$"
-       }
+        {
+          "type": "string",
+          "format": "uri",
+          "pattern": "^[a-z][a-z0-9+.-]*://"
+        },
+        {
+          "type": "string",
+          "pattern": "^env:[A-Z][A-Z0-9_]*$"
+        }
       ]
-     },
-     "default": [
-      "loopback",
-      "private"
-     ],
-     "description": "Who the console answers: CIDR ranges, `loopback`, and `private` (all private IPv4 ranges + IPv6 ULA). A guest Wi-Fi network is 'private' too: if you run one, list only the networks you trust instead."
-    },
-    "trusted_proxies": {
-     "type": "array",
-     "items": {
-      "type": "string",
-      "pattern": "^[0-9a-fA-F:.]+/[0-9]{1,3}$"
-     },
-     "default": [],
-     "description": "Proxies whose X-Forwarded-For is believed (e.g. a tailnet-only HTTPS proxy). Without one, a forwarded request is refused."
-    },
-    "session_hours": {
-     "type": "integer",
-     "minimum": 1,
-     "maximum": 720,
-     "default": 12
-    },
-    "title": {
-     "type": "string",
-     "default": "Needlestack console"
-    },
-    "plan_file": {
-     "type": "string",
-     "default": "/data/console/plan.json",
-     "description": "The set planner (private, console-local): which requests you mean to play and which tracks of one side of each. Empty = kept in memory only."
-    },
-    "changeover_s": {
-     "type": "integer",
-     "minimum": 0,
-     "maximum": 600,
-     "default": 60,
-     "description": "Time the planner allows between planned records (pull, clean, cue)."
-    },
-    "share_base": {
-     "type": "string",
-     "default": "",
-     "description": "The public base URL session share links are served under (e.g. https://listen.example.org); the console shows full links with it. Empty = show the path only."
-    },
-    "components": {
-     "type": "object",
-     "default": {},
-     "additionalProperties": {
-      "type": "string",
-      "format": "uri"
-     },
-     "propertyNames": {
-      "pattern": "^[a-z][a-z0-9-]{0,39}$"
-     },
-     "description": "The Components page: name -> base URL of each component to show. Empty = every [urls] entry but the stream."
     }
-   }
-  },
-  "sessions": {
-   "type": "object",
-   "additionalProperties": false,
-   "default": {},
-   "description": "Private listening sessions (decision 55): MP3 + chapters of everything played between start and stop.",
-   "properties": {
-    "dir": {
-     "type": "string",
-     "default": "/data/sessions",
-     "description": "Where sessions are kept (one folder each)."
-    },
-    "max_hours": {
-     "type": "number",
-     "minimum": 0.1,
-     "maximum": 48,
-     "default": 12,
-     "description": "A session left running stops itself after this long."
-    }
-   }
-  },
-  "archive": {
-   "type": "object",
-   "additionalProperties": false,
-   "default": {},
-   "description": "The archive component (decision 74): what the archive holds for each record, and choosing a side's master by hand.",
-   "properties": {
-    "root": {
-     "type": "string",
-     "default": "/data/archive",
-     "description": "The archive root: the keeper's --root (holds incoming/ and masters/)."
-    },
-    "grace_days": {
-     "type": "number",
-     "minimum": 0,
-     "default": 30,
-     "description": "The keeper's --grace-days: when a spare take will be pruned (shown on each spare)."
-    }
-   }
-  },
-  "panel": {
-   "type": "object",
-   "additionalProperties": false,
-   "default": {},
-   "description": "A touch screen by the turntable (docs/panel.md): the track playing and how it was identified, a countdown when the music stops while listeners are tuned in, questions for a while, dark when idle. Runs where the panel is plugged in: python -m needlestack.panel.",
-   "properties": {
-    "port": {
-     "type": "string",
-     "default": "auto",
-     "description": "Serial device, or auto: the first USB serial board (CH340, CP210x, FTDI, ESP32 native USB)."
-    },
-    "baud": {
-     "enum": [
-      115200,
-      230400,
-      460800,
-      921600
-     ],
-     "default": 460800
-    },
-    "question_s": {
-     "type": "number",
-     "minimum": 10,
-     "default": 60,
-     "description": "How long a new question stays on screen (it stays open in the catalog)."
-    },
-    "identify_timeout_s": {
-     "type": "number",
-     "minimum": 10,
-     "default": 120,
-     "description": "A track still unnamed after this shows Not identified."
-    },
-    "answers": {
-     "type": "boolean",
-     "default": true,
-     "description": "Buttons answer questions (answerQuestion; needs NEEDLESTACK_ADMIN_TOKEN). Anyone who can touch the panel can answer: false = display only."
-    },
-    "brightness": {
-     "type": "integer",
-     "minimum": 5,
-     "maximum": 100,
-     "default": 80
-    },
-    "art_base": {
-     "type": "string",
-     "default": "",
-     "description": "Base URL for site-relative covers (covers/<file>); empty = urls.catalog (getCover)."
-    },
-    "listen": {
-     "type": "string",
-     "default": "0.0.0.0:8086",
-     "description": "Where the panel host answers component status and actions (restart, reset-screen; actions need the admin token). Empty = no listener."
-    }
-   }
-  },
-  "intake": {
-   "type": "object",
-   "additionalProperties": false,
-   "default": {},
-   "description": "Intake (decision 59, optional): photos of records you own are read and filed with the catalog, where they wait in Review.",
-   "properties": {
-    "data": {
-     "type": "string",
-     "default": "/data/intake",
-     "description": "Photos, crops and intake.sqlite3."
-    },
-    "max_photo_mb": {
-     "type": "number",
-     "minimum": 1,
-     "maximum": 100,
-     "default": 25
-    },
-    "pair_window_h": {
-     "type": "number",
-     "minimum": 0.1,
-     "maximum": 720,
-     "default": 12,
-     "description": "Two labels are paired into one single only if they arrived within this many hours."
-    },
-    "reader": {
-     "type": "object",
-     "additionalProperties": false,
-     "default": {},
-     "description": "What reads the photos. manual (default) = nothing is read, you type it; openai_compat = a vision model behind an OpenAI-compatible API (a local server; a hosted one with api_key_env is an opt-in).",
-     "properties": {
-      "kind": {
-       "enum": [
-        "manual",
-        "openai_compat"
-       ],
-       "default": "manual"
-      },
-      "url": {
-       "type": "string",
-       "default": "http://localhost:8000/api/v1",
-       "description": "The API base (…/chat/completions is appended)."
-      },
-      "model": {
-       "type": "string",
-       "default": "",
-       "description": "A vision model's name on that server."
-      },
-      "api_key_env": {
-       "type": "string",
-       "default": "",
-       "description": "Environment variable holding the API key (empty = none: a local server)."
-      },
-      "timeout_s": {
-       "type": "number",
-       "minimum": 5,
-       "maximum": 3600,
-       "default": 300
-      },
-      "find_size": {
-       "type": "integer",
-       "minimum": 256,
-       "maximum": 4096,
-       "default": 1280,
-       "description": "Longest side of the whole photo when finding labels."
-      },
-      "read_size": {
-       "type": "integer",
-       "minimum": 256,
-       "maximum": 4096,
-       "default": 768,
-       "description": "Longest side of each crop when reading it."
-      },
-      "body": {
-       "type": "object",
-       "default": {},
-       "description": "Merged into every request, e.g. {chat_template_kwargs = {enable_thinking = false}} for a reasoning model."
-      }
-     }
-    }
-   }
   }
- },
- "$defs": {
-  "url_or_env": {
-   "description": "A URL, or env:NAME to read it from the environment (for URLs that embed secrets, e.g. webhook ids).",
-   "anyOf": [
-    {
-     "type": "string",
-     "format": "uri",
-     "pattern": "^[a-z][a-z0-9+.-]*://"
-    },
-    {
-     "type": "string",
-     "pattern": "^env:[A-Z][A-Z0-9_]*$"
-    }
-   ]
-  }
- }
 }

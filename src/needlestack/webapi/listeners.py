@@ -12,14 +12,17 @@ coarse places published as `listeners.changed`.
   one private JSON line per relayed stream (address, GeoIP, network) to the service log for the owner's own logs."""
 from __future__ import annotations
 
+import base64
 import hashlib
 import ipaddress
 import json
+import os
 import re
 import threading
 import time
 import urllib.parse
 import urllib.request
+import xml.etree.ElementTree as ET
 
 PROBE_MAX = 65536
 PRESENCE_TTL_S = 60
@@ -51,12 +54,17 @@ def open_mmdb(path):
 
 
 class Listeners:
-    def __init__(self, api, clock=time.monotonic, opener=urllib.request.urlopen, geo=None, asn=None, log=print):
+    def __init__(self, api, clock=time.monotonic, opener=urllib.request.urlopen, geo=None, asn=None, log=print,
+                 icecast_password=None):
         w = api.cfg["web_api"]
         self.api, self.clock, self.opener, self.log = api, clock, opener, log
         self.presence_on, self.level, self.max_streams = w["presence"], w["presence_level"], w["max_streams"]
         self.listen_log = w["listen_log"]
         self.upstream = api.cfg["urls"]["stream"]
+        self.internal = tuple(w["internal_agents"])
+        self.ice_user = api.cfg["outputs"]["stream_titles"]["user"]
+        self.ice_pw = (icecast_password if icecast_password is not None
+                       else os.environ.get("NEEDLESTACK_ICECAST_ADMIN_PASSWORD", ""))
         self.geo = geo if geo is not None else open_mmdb(w["geoip_db"])
         self.asn = asn if asn is not None else open_mmdb(w["asn_db"])
         self.lock = threading.Lock()
@@ -108,8 +116,16 @@ class Listeners:
         return n
 
     def poll_icecast(self):
-        """LAN players on Icecast itself: its listener total less our own relayed connections."""
+        """LAN players on Icecast itself. With the admin password: its listener list, less loopback clients (a local
+        identifier reading the stream) and internal user agents (``internal_agents``: our own relay, an HLS
+        segmenter). Without: its listener total less our own relayed connections (internal pulls then count)."""
         u = urllib.parse.urlsplit(self.upstream)
+        if self.ice_pw:
+            n = self._listclients(u)
+            if n is not None:
+                with self.lock:
+                    self.direct = n
+                return n
         try:
             with self.opener(f"{u.scheme}://{u.netloc}/status-json.xsl", timeout=5) as r:
                 src = json.load(r)["icestats"].get("source") or []
@@ -120,6 +136,28 @@ class Listeners:
         with self.lock:
             self.direct = max(0, total - len(self.streams))
         return self.direct
+
+    def _listclients(self, u):
+        q = urllib.parse.urlencode({"mount": u.path})
+        auth = base64.b64encode(f"{self.ice_user}:{self.ice_pw}".encode()).decode()
+        req = urllib.request.Request(f"{u.scheme}://{u.netloc}/admin/listclients?{q}",
+                                     headers={"Authorization": "Basic " + auth})
+        try:
+            with self.opener(req, timeout=5) as r:
+                root = ET.fromstring(r.read())
+        except Exception:
+            return None
+        n = 0
+        for li in root.iter("listener"):
+            if (li.findtext("UserAgent") or "").startswith(self.internal):
+                continue
+            try:
+                if ipaddress.ip_address((li.findtext("IP") or "").strip()).is_loopback:
+                    continue
+            except ValueError:
+                pass
+            n += 1
+        return n
 
     def run(self):
         while True:
