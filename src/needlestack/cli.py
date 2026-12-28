@@ -147,6 +147,9 @@ def parser():
     p.add_argument("--status", choices=["building", "labelled", "provisional", "pending", "rejected"])
     p = sub.add_parser("restore", help="bring a set-aside play back (while its prints are kept): judged again")
     p.add_argument("play", type=int)
+    p = sub.add_parser("discard", help="set a play aside (a skip, a dirty record): its prints stop counting; restore undoes it")
+    p.add_argument("play", type=int, nargs="+")
+    p.add_argument("--why")
     p = sub.add_parser("status", help="components: heartbeat and active state (NAME: details and actions; NAME ACTION: run one, e.g. restart)")
     p.add_argument("name", nargs="?")
     p.add_argument("action", nargs="?")
@@ -194,7 +197,7 @@ def main(argv=None, out=None):
         except ValueError as e:
             out.write(f"error: {e}\n")
             return 2
-    if a.cmd in ("takes", "take", "plays", "restore"):
+    if a.cmd in ("takes", "take", "plays", "restore", "discard"):
         base = cfg["urls"]["archive" if a.cmd in ("takes", "take") else "prints"]
         try:
             return recordings(a, base, os.environ.get("NEEDLESTACK_ADMIN_TOKEN") or None, out,
@@ -356,6 +359,16 @@ def recordings(a, base, tok, out, show):
                       + (f"\n        restorable until {p['retained_until'][:10]}" if p.get("retained_until") else "") + "\n")
         out.write(f"{len(b['plays'])} play(s)\n")
         return 0
+    if a.cmd == "discard":
+        bad = 0
+        for pid in a.play:
+            code, b = call(base, "POST", f"/plays/{pid}/reject", {"reason": a.why} if a.why else {}, tok)
+            if code != 200:
+                out.write(f"play {pid}: ")
+                bad += fail(out, code, b)
+            elif not show:
+                out.write(f"play {pid} set aside\n")
+        return 1 if bad else 0
     code, b = call(base, "POST", f"/plays/{a.play}/restore", None, tok)
     if code != 200:
         return fail(out, code, b)

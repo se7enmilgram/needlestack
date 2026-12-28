@@ -466,6 +466,21 @@ class PrintStore:
             self.c.commit()
             return out
 
+    def reject(self, play_id, why=None):
+        """A person sets a play aside (a skip, a dirty record): like a supersede, its prints stop counting and are kept
+        retain_days (restore() brings it back). -> play_ref."""
+        with self.lock:
+            r = self.one("SELECT status FROM takes WHERE id = ?", (play_id,))
+            if r is None:
+                raise Refused(404, f"no play {play_id}")
+            if r["status"] in ("building", "rejected"):
+                raise Refused(409, f"play {play_id} is {'still playing' if r['status'] == 'building' else 'already set aside'}")
+            note = f"set aside by hand: {why}" if why else "set aside by hand"
+            self._drop(play_id, note[:300])
+            self.emit("play.rejected", self._rejected_data(play_id, note))
+            self.c.commit()
+            return {"play_id": play_id}
+
     def _marks_of(self, play_id):
         return [{"t": m["start_t"], "source": "gap" if m["source"] == "gap" else "shazam_offset",
                  "title": m["title"], "artist": m["artist"], "key": m["shazam_key"]}

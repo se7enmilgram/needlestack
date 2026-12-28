@@ -157,6 +157,8 @@ ACTIONS = {
     r"/takes/(?P<take>[A-Za-z0-9_-]{1,64})/pin": ("pinTake", lambda m, f: {"take": m["take"]}, lambda f: None, _rec_back),
     r"/takes/(?P<take>[A-Za-z0-9_-]{1,64})/pin/delete": ("unpinTake", lambda m, f: {"take": m["take"]}, lambda f: None, _rec_back),
     r"/takes/(?P<take>[A-Za-z0-9_-]{1,64})/delete": ("deleteTake", lambda m, f: {"take": m["take"]}, lambda f: None, _rec_back),
+    r"/plays/(?P<id>[0-9]{1,12})/reject": ("rejectPlay", lambda m, f: {"id": m["id"]},
+                                          lambda f: {"reason": f["reason"].strip()[:200]} if f.get("reason", "").strip() else {}, _rec_back),
     r"/plays/(?P<id>[0-9]{1,12})/restore": ("restorePlay", lambda m, f: {"id": m["id"]}, lambda f: None, _rec_back),
 }
 # a component's action (runComponentAction at that component's URL; the console's own card answers in-process)
@@ -184,7 +186,8 @@ DONE = {"setParty": "Requests are now {mode}.", "fillRequest": "On deck: the ide
         "pinTake": "Chosen as the master: the archive keeper makes it so within a few minutes, and the music library follows.",
         "unpinTake": "The archive keeper chooses this side's master again (on its next run).",
         "deleteTake": "Recording deleted.",
-        "restorePlay": "Brought back: its prints are judged again."}
+        "restorePlay": "Brought back: its prints are judged again.",
+        "rejectPlay": "Set aside: its prints no longer count."}
 
 
 class Console:

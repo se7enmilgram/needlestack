@@ -129,6 +129,9 @@ class PrintsService:
         return 200, {"play_id": out["play_id"], "record_id": str(rec["id"]),
                      "side": out.get("side") or body.get("side") or "?1", "how": "manual"}
 
+    def rejectPlay(self, id, body=None):
+        return self._do(self.store.reject, int(id), (body or {}).get("reason"))
+
     def restorePlay(self, id):
         return self._do(self.store.restore, int(id))
 

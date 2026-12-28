@@ -162,6 +162,10 @@ def _play(p, csrf, back, tz):
         act = _btn(_act("plays", p["play_id"], "restore"), "Bring back", csrf, back=back)
     elif p["status"] == "rejected" and p.get("retained_until"):
         note += f' (prints kept until {_when(p["retained_until"], tz)})'
+    elif p["status"] in ("labelled", "provisional", "pending"):
+        act = (f'<form method="post" action="{e(_act("plays", p["play_id"], "reject"))}" onsubmit="return confirm(\'Set this play aside? '
+               f'Its prints stop counting (Bring back undoes it while they are kept).\')"><input type="hidden" name="csrf" value="{e(csrf)}">'
+               f'<input type="hidden" name="back" value="{e(back)}"><button>Set aside</button></form>')
     cls = "gone" if p["status"] == "rejected" else "best" if p["status"] in ("labelled", "provisional") else ""
     return (f'<div class="take {cls}"><span class="grow">#{p["play_id"]} · ' + " · ".join(e(b) for b in bits if b)
             + (f'<br><span class="muted">{e(note)}</span>' if note and p["status"] == "rejected" else "") + f"</span>{act}</div>")

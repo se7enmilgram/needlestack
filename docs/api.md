@@ -81,6 +81,7 @@ The fingerprint store (decision 65): plays and their prints, labelling, retentio
 | `queryPrints` | `POST /query` | lan | Which labelled play (and where) a clip's prints come from |
 | `listPlays` | `GET /plays` | lan | Stored plays, filterable by status; `?record_id=`: every play of one record, each with `prints`, and for a set-aside one its `note` and `retained_until` (restorePlay works until then) |
 | `labelPlay` | `POST /plays/{id}/label` | admin | Say what a play was (record id, or artist+title) |
+| `rejectPlay` | `POST /plays/{id}/reject` | admin | Set a play aside by hand `{reason?}` (a skip, a dirty record): its prints stop counting and are kept `retain_days`; 409 while it is playing or when already set aside |
 | `restorePlay` | `POST /plays/{id}/restore` | admin | Un-reject a retained play |
 | `detachRecord` | `POST /plays/detach` | admin | A record left the catalog: its plays go back to unattributed |
 | `splitPlay` | `POST /plays/{id}/split` | admin | Split a building play where another record started: the part before is a play of its own |
@@ -206,7 +207,7 @@ background, grouped into records (a single's two labels paired), checked by you,
   - `lookup ITEM`: look a review item's record up by the songs heard (and the other side's); answer with
     `review ITEM <link>`.
   - `takes RECORD`, `take pin|unpin|delete TAKE`: the archive's recordings of a record; choose a side's master.
-  - `plays [--record ID] [--status S]`, `restore PLAY`: the fingerprint store's plays; bring a set-aside one back.
+  - `plays [--record ID] [--status S]`, `restore PLAY`, `discard PLAY... [--why]`: the fingerprint store's plays; bring a set-aside one back.
   - `find ARTIST [TITLE]`: search MusicBrainz / Discogs (and your catalog); answer with `review ITEM <link or ref>`.
   - `lengths ID [OPTION] [--replace]`: a record's track-length options (your plays, each pressing), or use one.
   - `status [NAME [ACTION]]`: every component's heartbeat and active state (exit 1 if any is down or red); `NAME`

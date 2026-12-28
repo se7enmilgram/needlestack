@@ -3142,6 +3142,18 @@
      "minimum": 0
     }
    }
+  },
+  "play_reject": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "reason": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200,
+     "description": "Why (kept as the play's note)."
+    }
+   }
   }
  }
 }

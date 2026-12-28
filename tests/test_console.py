@@ -20,7 +20,7 @@ OPS = {o["id"]: o for o in vc.operations()}
 CLI_FOR = {"setParty": "party", "fillRequest": "fill", "dropRequest": "drop", "answerQuestion": "answer",
            "confirmCandidate": "confirm", "rejectCandidate": "reject", "answerReview": "review", "lookupRecord": "lookup", "setCover": "cover", "setLengths": "lengths", "addRecord": "add", "updateRecord": "edit", "deleteRecord": "remove", **{o: "intake" for o in ("updateIntake", "fileIntake", "mergeIntake", "dismissIntake", "rotateIntakeItem", "readIntakeItem", "splitIntakeItem", "retryIntakePhoto")},
            "hostRequest": "request", "shareSession": "session", "unshareSession": "session", "startSession": "session", "stopSession": "session", "deleteSession": "session",
-           "pinTake": "take", "unpinTake": "take", "deleteTake": "take", "restorePlay": "restore"}
+           "pinTake": "take", "unpinTake": "take", "deleteTake": "take", "restorePlay": "restore", "rejectPlay": "discard"}
 
 
 # ---------- the console only speaks the contract ----------
@@ -118,6 +118,8 @@ class FakeComponents:
         if path.startswith("/takes/"):
             op = "pinTake" if method == "POST" else "unpinTake" if path.endswith("/pin") else "deleteTake"
             return 200, fixture("api", op, "response.json")
+        if path.startswith("/plays/") and path.endswith("/reject"):
+            return 200, fixture("api", "rejectPlay", "response.json")
         if path.startswith("/plays/") and path.endswith("/restore"):
             return 200, fixture("api", "restorePlay", "response.json")
         if path == "/now":
