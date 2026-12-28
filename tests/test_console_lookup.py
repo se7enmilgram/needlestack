@@ -63,7 +63,9 @@ def test_a_review_card_shows_what_the_lookup_found_and_one_click_answers(console
     assert "2 of 2 songs from the other side too" in body and ("That&#x27;s the one (adds it)" in body or "That's the one (adds it)" in body)
     card = body.split("Something played at 12:02")[1].split("Something played at 12:40")[0]
     assert 'action="/review/q-12/answer"' in card and f'name="ref" value="{GY}"' in card and 'name="side" value="A"' in card
-    assert 'class="opt best"' in card and "🔎 Look it up" in card and 'data-review="q-12"' in card
+    assert 'class="opt best"' in card and "Look it up again" in card and "🔎" not in card and 'data-review="q-12"' in card
+    fresh = body.split("Something played at 12:40")[1]
+    assert "🔎 Look it up" not in fresh.split("Which side?")[0]                    # nothing heard: only the camera
     which = body.split("Which side?")[1]
     assert "Look it up" not in which and "Photo of it" not in which                # a named play: just the side
     tok = console.csrf()

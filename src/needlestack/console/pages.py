@@ -453,7 +453,7 @@ def review_card(it, csrf, tz="UTC", ph=None):
             mine = next((r for r in recs if r["id"] == lk.get("intake")), None)
             printed = bool(mine and mine["kind"] != "LP" and any(s.get("title") for s in mine["sides"]))
             out.append(L.options(lk, csrf, it["id"], printed_ok=printed))
-        tools = [L.look_button(it["id"], csrf)] if (it["heard"] or it["kind"] == "candidate") and not (lk and lk["status"] == "running") else []
+        tools = [L.look_button(it["id"], csrf)] if (it["heard"] or it["kind"] == "candidate") and not lk else []   # else: again, in its block
         out.append('<div class="row">' + "".join(tools) + L.camera(it["id"], csrf)
                    + f'<span class="lkst muted"{" data-busy" if pend else ""}>{"Reading the photo…" if pend else ""}</span></div>')
     words = {"candidate": [("Not mine", "not_mine"), ("Skip", "skip")],
