@@ -1,0 +1,16 @@
+{
+ "v": 1,
+ "seq": 31,
+ "ts": "2026-12-10T19:20:00Z",
+ "type": "request.on_deck",
+ "source": "web-api",
+ "data": {
+  "id": "rg:0d78f9b4-0000-4000-8000-000000000001",
+  "artist": "Joy Division",
+  "title": "Unknown Pleasures",
+  "record_id": "rg:0d78f9b4-0000-4000-8000-000000000001",
+  "cover": null,
+  "at": 1765400400.0,
+  "votes": 3
+ }
+}

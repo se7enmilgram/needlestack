@@ -598,6 +598,44 @@
      ],
      "default": "region",
      "description": "Granularity of listener places when presence is on (shown publicly)."
+    },
+    "on_deck_minutes": {
+     "type": "integer",
+     "minimum": 1,
+     "default": 45,
+     "description": "An on-deck request lapses (back in the queue) after this long without its record playing."
+    },
+    "max_streams": {
+     "type": "integer",
+     "minimum": 1,
+     "default": 50,
+     "description": "Concurrent relayed /live.mp3 listeners (your upload budget)."
+    },
+    "trusted_proxies": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "default": [
+      "127.0.0.1/32",
+      "::1/128"
+     ],
+     "description": "Addresses whose X-Forwarded-For is believed (the Funnel / reverse proxy in front): the listener's network for rate limits, votes and places."
+    },
+    "geoip_db": {
+     "type": "string",
+     "default": "",
+     "description": "A MaxMind-format city database (e.g. DB-IP lite) for listener places; empty = no places (needs the optional maxminddb module)."
+    },
+    "asn_db": {
+     "type": "string",
+     "default": "",
+     "description": "A MaxMind-format ASN database, for the private listen log only."
+    },
+    "listen_log": {
+     "type": "boolean",
+     "default": false,
+     "description": "One PRIVATE JSON line per relayed stream (address, GeoIP, network, user agent) in the service log, for your own logs. Never served."
     }
    }
   },

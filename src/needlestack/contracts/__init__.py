@@ -259,14 +259,23 @@ def fold_now(events, start=None):
             now.update(party=d["active"], requests_mode=d["mode"], party_manual=d.get("manual", False),
                        party_id=d.get("party_id") if d["active"] else None,
                        party_ends=d.get("ends") if d["active"] else None)
+            if "prep" in d:
+                now["prep"] = d["prep"]
             if not d["active"]:
                 reqs.clear()
         elif t == "request.added":
             reqs[d["id"]] = dict(d)
+            if (now.get("on_deck") or {}).get("id") == d["id"]:     # back in the queue
+                now["on_deck"] = None
+        elif t == "request.on_deck":
+            reqs.pop(d["id"], None)
+            now["on_deck"] = {k: d[k] for k in ("id", "artist", "title", "record_id", "cover", "at") if k in d}
         elif t == "request.voted" and d["id"] in reqs:
             reqs[d["id"]]["votes"] = d["votes"]
         elif t == "request.closed":
             reqs.pop(d["id"], None)
+            if (now.get("on_deck") or {}).get("id") == d["id"]:
+                now["on_deck"] = None
         now["requests"] = _sort_requests(reqs.values()) if now["party"] else []
     return validate("now", now)
 

@@ -45,4 +45,5 @@ Contract: [`contracts/schemas/event.schema.json`](../contracts/schemas/event.sch
 | `party.changed` | web-api | Requests open/closed, automatic or held by hand. |
 | `request.added` | web-api | Someone requested a record. |
 | `request.voted` | web-api | A request's vote count changed. |
+| `request.on_deck` | web-api | The host is putting a request on: out of the queue, on deck (`/now` `on_deck`) until its record is recognised or it lapses. |
 | `request.closed` | web-api, cli | Request played, dropped, expired, or the party ended. |

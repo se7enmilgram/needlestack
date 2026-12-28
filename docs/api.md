@@ -58,6 +58,19 @@ The reason line always says which (two greens read differently: "off" and "3 lis
 | `postPresence` | `POST /presence` | public | Listener heartbeat `{sid, ev, t}` (only when presence is on) |
 | `getHealth` | `GET /health` | lan | Liveness + feed position |
 
+Requests and the party (decision 76; rules in `webapi/party.py`): a party is on while a record plays and
+`party_idle_minutes` after the music stops, or while held open by hand; `closed` refuses requests even while music
+plays. Requests are **catalog picks only** (`record_id`; a guest's record can't be requested): requesting an open
+one is a vote. One vote per listener: the page sends a random per-browser token in the `X-Listener` header (never in
+the body); without one, one vote per network. Limits per network: 60 actions / 10 min, 6 new requests / 10 min,
+10 votes on one request; 25 open requests. `fillRequest` `turntable` puts the request **on deck**
+(`request.on_deck`; `/now` `on_deck`) and calls the identifier's `announce`; its record recognised closes it
+`played`, otherwise it lapses after `on_deck_minutes` back into the queue with its votes. A recognised record closes
+its open request `played`, except in prep mode. `fillRequest` `archive` answers 409 while archive playback is on hold.
+The relay counts each listener once with the page player's presence heartbeats (`?sid=` on `/live.mp3` = the
+heartbeat's `sid`) and Icecast's own LAN listeners, and publishes `listeners.changed` (coarse places from
+`geoip_db` at `presence_level`; LAN and tailnet = "home"). Addresses only reach the private `listen_log`.
+
 ## identifier
 
 What these operations decide (segmentation, naming, which record and side, play quality) is specified in

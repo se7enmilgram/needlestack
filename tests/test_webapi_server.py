@@ -127,7 +127,8 @@ def test_health_unknown_and_not_built(server):
     assert code == 200 and vc.is_valid("api#/$defs/health", json.loads(raw))
     code, _, raw = call(base, "/nope")
     assert code == 404 and vc.is_valid("api#/$defs/error", json.loads(raw))
-    assert call(base, "/presence", {"sid": "abcdefgh", "ev": "hb", "t": "mp3"})[0] == 501
+    assert call(base, "/presence", {"sid": "abcdefgh", "ev": "hb", "t": "mp3"})[0] == 404     # presence off by default
+    assert call(base, "/")[0] == 501
 
 
 def test_cors_only_for_configured_origins(server):
