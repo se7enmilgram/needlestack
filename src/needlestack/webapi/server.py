@@ -4,8 +4,9 @@
 
 Implements (contracts/api/openapi.json): getNow, getEvents (JSON page + SSE), postEvent (admin), getRecent,
 getHealth; requests and the party (party.py): addRequest, voteRequest, dropRequest, hostRequest, setParty,
-fillRequest; listeners (listeners.py): getStream, postPresence. getSite answers 501 (the site is hosted elsewhere).
-Admin token: NEEDLESTACK_ADMIN_TOKEN (no token = every admin call is refused)."""
+fillRequest. LAN only (decision 77): the internet reaches the public component, which follows this feed and forwards
+requests here. Admin token: NEEDLESTACK_ADMIN_TOKEN (no token = every admin call is refused). NEEDLESTACK_PUBLIC_TOKEN
+(the public component's): its X-Forwarded-For is believed, and it may post listeners.changed - nothing else."""
 from __future__ import annotations
 
 import argparse
@@ -23,21 +24,20 @@ import needlestack.contracts as vc
 import ipaddress
 import re
 
-from . import feeds
 from .eventlog import EventLog
-from .listeners import Listeners
 from .party import LISTENER, Party
 
 MAX_BODY = 64 * 1024
 PING_S = 15
-NOT_BUILT = {("GET", "/")}
+NOT_BUILT = set()
+PUBLIC_EVENTS = {"listeners.changed"}
 REQ = re.compile(r"^/requests/([^/]{1,300})(/vote|/fill)?$")
 
 
 class WebApi:
-    def __init__(self, cfg, token=None, clock=time.time, catalog=None, announce=None, opener=None, log=print):
+    def __init__(self, cfg, token=None, clock=time.time, catalog=None, announce=None, public_token=None, log=print):
         w = cfg["web_api"]
-        self.cfg, self.token, self.clock = cfg, token, clock
+        self.cfg, self.token, self.clock, self.public_token = cfg, token, clock, public_token
         self.hooks = []
         self.log = EventLog(w["db"], w["retention_days"], clock=clock)
         self.log._db.execute("CREATE TABLE IF NOT EXISTS state (k TEXT PRIMARY KEY, v TEXT NOT NULL)")
@@ -51,7 +51,6 @@ class WebApi:
             self._save()
         self.party = Party(self, catalog=catalog, announce=announce, clock=clock, log=log)
         self.hooks.append(self.party.on_event)
-        self.listeners = Listeners(self, log=log, **({"opener": opener} if opener else {}))
 
     def _save(self):
         self.log._db.execute("INSERT OR REPLACE INTO state(k, v) VALUES ('now', ?)", (json.dumps(self.now),))
@@ -103,10 +102,6 @@ class WebApi:
         return {"ok": True, "seq": self.now["seq"], "last_seq": page["last_seq"],
                 "oldest_seq": page["oldest_seq"], "clients": len(self._clients)}
 
-    def recent_rss(self):
-        site = self.cfg["site"]
-        return feeds.render_rss(feeds.recent_tracks(self.all_events()), site["title"], self.cfg["urls"]["web_api"] + "/")
-
 
 def component(api):
     """Status: green with the feed position and how many live (SSE) clients follow it."""
@@ -119,7 +114,6 @@ def component(api):
 
 
 def make_handler(api: WebApi, comp=None):
-    cors = set(api.cfg["exposure"]["cors_origins"])
     comp = comp or component(api)
     proxies = [ipaddress.ip_network(n, strict=False) for n in api.cfg["web_api"]["trusted_proxies"]]
     ops = {(o["method"], o["path"]): o for o in vc.operations() if o["component"] == "web-api"}
@@ -131,12 +125,6 @@ def make_handler(api: WebApi, comp=None):
         def log_message(self, fmt, *args):       # quiet; errors still go to stderr via send_error paths
             pass
 
-        def _cors(self):
-            o = self.headers.get("Origin")
-            if o and o in cors:
-                self.send_header("Access-Control-Allow-Origin", o)
-                self.send_header("Vary", "Origin")
-
         def _send(self, code, body=b"", ctype="application/json", extra=()):
             if isinstance(body, (dict, list)):
                 body = json.dumps(body).encode()
@@ -144,7 +132,6 @@ def make_handler(api: WebApi, comp=None):
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
-            self._cors()
             for k, v in extra:
                 self.send_header(k, v)
             self.end_headers()
@@ -153,15 +140,6 @@ def make_handler(api: WebApi, comp=None):
 
         def _err(self, code, msg, details=None):
             self._send(code, {"error": msg, **({"details": details} if details else {})})
-
-        def do_OPTIONS(self):
-            self.send_response(204)
-            self._cors()
-            self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, Last-Event-ID, X-Listener")
-            self.send_header("Access-Control-Max-Age", "86400")
-            self.send_header("Content-Length", "0")
-            self.end_headers()
 
         def do_GET(self):
             if comp.answer(self, api.token):
@@ -181,21 +159,22 @@ def make_handler(api: WebApi, comp=None):
                 if "text/event-stream" in (self.headers.get("Accept") or ""):
                     return self._sse(since)
                 return self._send(200, api.log.since(since, limit))
-            if u.path == "/recent.rss":
-                return self._send(200, api.recent_rss(), "application/rss+xml; charset=utf-8")
             if u.path == "/health":
                 return self._send(200, api.health())
-            if u.path == "/live.mp3":
-                return api.listeners.relay(self, self._ip(), self._cors)
             if ("GET", u.path) in NOT_BUILT:
                 return self._err(501, "not implemented in this build")
             return self._err(404, "no such operation")
 
+        def _from_public(self):
+            auth = self.headers.get("Authorization") or ""
+            return bool(api.public_token) and hmac.compare_digest(auth, f"Bearer {api.public_token}")
+
         def _ip(self):
-            """The listener's address: X-Forwarded-For only when the connection is from a trusted proxy."""
+            """The listener's address: X-Forwarded-For only from the public component (its token) or a trusted
+            proxy."""
             peer = self.client_address[0]
             try:
-                trusted = any(ipaddress.ip_address(peer) in n for n in proxies)
+                trusted = self._from_public() or any(ipaddress.ip_address(peer) in n for n in proxies)
             except ValueError:
                 trusted = False
             fwd = (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
@@ -231,7 +210,7 @@ def make_handler(api: WebApi, comp=None):
             return x if LISTENER.match(x) else None
 
         def _op(self, method, path):
-            """Requests, party, presence. -> True when answered."""
+            """Requests and the party. -> True when answered."""
             p = api.party
             m = REQ.match(path)
             if method == "POST" and path == "/requests":
@@ -240,12 +219,6 @@ def make_handler(api: WebApi, comp=None):
             if method == "POST" and m and m.group(2) == "/vote":
                 self._body(None)
                 return self._send(*p.vote(self._ip(), self._listener(), m.group(1))) or True
-            if method == "POST" and path == "/presence":
-                b = self._body(ops[("POST", "/presence")]["request"])
-                if b is not None:
-                    code = api.listeners.beat(self._ip(), b)
-                    self._send(code, b"" if code == 204 else {"error": "presence is off"})
-                return True
             admin = (method == "DELETE" and m and not m.group(2)) or (method == "POST" and (
                 path in ("/party", "/party/requests") or (m and m.group(2) == "/fill")))
             if not admin:
@@ -277,11 +250,14 @@ def make_handler(api: WebApi, comp=None):
                 if ("POST", u.path) in NOT_BUILT:
                     return self._err(501, "not implemented in this build")
                 return self._err(404, "no such operation")
-            if not self._admin():
+            public = self._from_public()
+            if not public and not self._admin():
                 return
             body = self._body(None)
             if body is None:
                 return
+            if public and (not isinstance(body, dict) or body.get("type") not in PUBLIC_EVENTS):
+                return self._err(403, "the public component may only post listeners.changed")
             try:
                 ev = api.publish(body)
             except vc.ContractError as e:
@@ -295,7 +271,6 @@ def make_handler(api: WebApi, comp=None):
                 self.send_header("Content-Type", "text/event-stream")
                 self.send_header("Cache-Control", "no-store")
                 self.send_header("X-Accel-Buffering", "no")
-                self._cors()
                 self.end_headers()
                 self.close_connection = True
                 self.wfile.write(b"retry: 2000\n\n")
@@ -372,6 +347,7 @@ def main():
     cfg = vc.load_config(a.config)
     token = os.environ.get("NEEDLESTACK_ADMIN_TOKEN") or None
     api = WebApi(cfg, token=token, catalog=catalog_from(cfg["urls"]["catalog"]),
+                 public_token=os.environ.get("NEEDLESTACK_PUBLIC_TOKEN") or None,
                  announce=announcer(cfg["urls"]["identifier"], token), log=lambda m: print(m, flush=True))
 
     def tick():
@@ -382,7 +358,6 @@ def main():
             except Exception as e:
                 print(f"web-api: party tick: {type(e).__name__}: {e}", flush=True)
     threading.Thread(target=tick, daemon=True).start()
-    threading.Thread(target=api.listeners.run, daemon=True).start()
 
     def purge():
         while True:

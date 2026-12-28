@@ -1,6 +1,6 @@
-"""The web-api's count of LAN players on Icecast: internal pulls and loopback readers are not listeners."""
+"""The public component's count of LAN players on Icecast: internal pulls and loopback readers are not listeners."""
 import needlestack.contracts as vc
-from needlestack.webapi.listeners import Listeners
+from needlestack.public.listeners import Listeners
 
 XML = b"""<?xml version="1.0"?><icestats><source mount="/live.mp3"><Listeners>4</Listeners>
 <listener><IP>127.0.0.1</IP><UserAgent>Lavf/61.7.100</UserAgent></listener>
@@ -35,7 +35,7 @@ class Api:
 def make(pw, agents=None):
     raw = {"urls": {"stream": "http://ice.example:8000/live.mp3"}}
     if agents is not None:
-        raw["web_api"] = {"internal_agents": agents}
+        raw["public"] = {"internal_agents": agents}
     seen = []
 
     def opener(req, timeout=None):

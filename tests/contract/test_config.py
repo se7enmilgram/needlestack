@@ -13,7 +13,7 @@ def test_empty_config_is_the_zero_setup_default():
     assert c["identifier"]["recognizers"] == []            # local + manual only
     assert c["exposure"]["kind"] == "none"                 # LAN page, nothing exposed
     assert c["web_api"]["retention_days"] == 14
-    assert not c["web_api"]["requests"] and not c["web_api"]["presence"]
+    assert not c["web_api"]["requests"] and not c["public"]["presence"]
     assert not any(o["enabled"] for o in c["outputs"].values())
     assert c["stack"]["ci"] in ("github", "forgejo", "none") and isinstance(c["stack"]["registry"], str)
 

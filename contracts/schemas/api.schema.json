@@ -1,3159 +1,3181 @@
 {
- "$schema": "https://json-schema.org/draft/2020-12/schema",
- "$id": "https://se7enmilgram.github.io/needlestack/schemas/api.schema.json",
- "title": "Request/response bodies for contracts/api/openapi.json",
- "$defs": {
-  "error": {
-   "type": "object",
-   "required": [
-    "error"
-   ],
-   "additionalProperties": false,
-   "properties": {
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://se7enmilgram.github.io/needlestack/schemas/api.schema.json",
+  "title": "Request/response bodies for contracts/api/openapi.json",
+  "$defs": {
     "error": {
-     "type": "string",
-     "minLength": 1
-    },
-    "details": {
-     "type": "array",
-     "items": {
-      "type": "string"
-     }
-    }
-   }
-  },
-  "event_in": {
-   "description": "POST /events body: an event without seq (web-api assigns it). ts defaults to receive time.",
-   "type": "object",
-   "required": [
-    "v",
-    "type",
-    "source",
-    "data"
-   ],
-   "additionalProperties": false,
-   "properties": {
-    "v": {
-     "const": 1
-    },
-    "ts": {
-     "type": "string",
-     "format": "date-time"
-    },
-    "type": {
-     "type": "string"
-    },
-    "source": {
-     "type": "string"
-    },
-    "data": {
-     "type": "object"
-    }
-   }
-  },
-  "events_page": {
-   "type": "object",
-   "required": [
-    "events",
-    "last_seq"
-   ],
-   "additionalProperties": false,
-   "properties": {
-    "events": {
-     "type": "array",
-     "items": {
-      "$ref": "event.schema.json"
-     }
-    },
-    "last_seq": {
-     "type": "integer",
-     "minimum": 0
-    },
-    "oldest_seq": {
-     "type": "integer",
-     "minimum": 0,
-     "description": "Oldest retained seq; a client with since < oldest_seq - 1 missed events and should refetch /now."
-    }
-   }
-  },
-  "record_by_name": {
-   "type": "object",
-   "required": [
-    "artist",
-    "title"
-   ],
-   "additionalProperties": false,
-   "properties": {
-    "artist": {
-     "type": "string",
-     "minLength": 1
-    },
-    "title": {
-     "type": "string",
-     "minLength": 1
-    }
-   }
-  },
-  "record_choice": {
-   "description": "Which record: an id from the catalog, or artist+title (added to the catalog if new - the zero-setup path). Or a source ref / link (rg:, mb:, discogs:, discogs-master:, or a MusicBrainz / Discogs URL): that record is added first (decision 61).",
-   "oneOf": [
-    {
-     "type": "object",
-     "required": [
-      "record_id"
-     ],
-     "additionalProperties": false,
-     "properties": {
-      "record_id": {
-       "$ref": "event.schema.json#/$defs/record_id"
-      },
-      "side": {
-       "$ref": "event.schema.json#/$defs/side"
-      }
-     }
-    },
-    {
-     "type": "object",
-     "required": [
-      "artist",
-      "title"
-     ],
-     "additionalProperties": false,
-     "properties": {
-      "artist": {
-       "type": "string",
-       "minLength": 1
-      },
-      "title": {
-       "type": "string",
-       "minLength": 1
-      },
-      "side": {
-       "$ref": "event.schema.json#/$defs/side"
-      }
-     }
-    },
-    {
-     "type": "object",
-     "required": [
-      "ref"
-     ],
-     "additionalProperties": false,
-     "properties": {
-      "ref": {
-       "type": "string",
-       "minLength": 3,
-       "maxLength": 300
-      },
-      "side": {
-       "$ref": "event.schema.json#/$defs/side"
-      }
-     }
-    }
-   ]
-  },
-  "add_request": {
-   "type": "object",
-   "required": [
-    "title"
-   ],
-   "additionalProperties": false,
-   "properties": {
-    "artist": {
-     "type": "string"
-    },
-    "title": {
-     "type": "string",
-     "minLength": 1,
-     "maxLength": 200
-    },
-    "record_id": {
-     "$ref": "event.schema.json#/$defs/record_id"
-    }
-   }
-  },
-  "set_party": {
-   "type": "object",
-   "additionalProperties": false,
-   "properties": {
-    "mode": {
-     "enum": [
-      "auto",
-      "open",
-      "closed"
-     ]
-    },
-    "prep": {
-     "type": "boolean"
-    }
-   },
-   "minProperties": 1,
-   "description": "mode = hold requests open / closed / automatic; prep = prep mode (plays don't fill requests; on deck still does). Either or both."
-  },
-  "identifier_state": {
-   "type": "object",
-   "required": [
-    "playing",
-    "level_db"
-   ],
-   "additionalProperties": false,
-   "properties": {
-    "playing": {
-     "type": "boolean"
-    },
-    "play_id": {
-     "$ref": "event.schema.json#/$defs/play_id"
-    },
-    "track_index": {
-     "type": "integer",
-     "minimum": 0
-    },
-    "level_db": {
-     "type": "number",
-     "maximum": 0
-    },
-    "music_db": {
-     "type": [
-      "number",
-      "null"
-     ]
-    },
-    "floor_db": {
-     "type": [
-      "number",
-      "null"
-     ]
-    },
-    "outbox": {
-     "type": "integer",
-     "minimum": 0
-    },
-    "library": {
-     "type": "object",
-     "additionalProperties": {
-      "type": "integer",
-      "minimum": 0
-     }
-    }
-   }
-  },
-  "announced": {
-   "type": "object",
-   "required": [
-    "accepted"
-   ],
-   "additionalProperties": false,
-   "properties": {
-    "accepted": {
-     "const": true
-    },
-    "play_id": {
-     "type": [
-      "integer",
-      "null"
-     ],
-     "description": "null = applies to the next play."
-    },
-    "record": {
-     "$ref": "event.schema.json#/$defs/record_ref"
-    }
-   }
-  },
-  "play_summary": {
-   "type": "object",
-   "required": [
-    "play_id",
-    "started",
-    "duration_s",
-    "status",
-    "tracks"
-   ],
-   "additionalProperties": false,
-   "properties": {
-    "play_id": {
-     "$ref": "event.schema.json#/$defs/play_id"
-    },
-    "started": {
-     "type": "string",
-     "format": "date-time"
-    },
-    "duration_s": {
-     "type": "number",
-     "minimum": 0
-    },
-    "status": {
-     "x-open-enum": true,
-     "enum": [
-      "building",
-      "labelled",
-      "provisional",
-      "pending",
-      "rejected"
-     ]
-    },
-    "quality": {
-     "enum": [
-      "clean",
-      "partial",
-      "suspect"
-     ]
-    },
-    "record_id": {
-     "$ref": "event.schema.json#/$defs/record_id"
-    },
-    "side": {
-     "$ref": "event.schema.json#/$defs/side"
-    },
-    "tracks": {
-     "type": "array",
-     "items": {
       "type": "object",
       "required": [
-       "offset_s"
+        "error"
       ],
       "additionalProperties": false,
       "properties": {
-       "offset_s": {
-        "type": "number",
-        "minimum": 0
-       },
-       "title": {
-        "type": "string"
-       }
+        "error": {
+          "type": "string",
+          "minLength": 1
+        },
+        "details": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
       }
-     }
     },
-    "prints": {
-     "type": "integer",
-     "minimum": 0,
-     "description": "How many prints the play holds (with record_id only)."
-    },
-    "note": {
-     "type": "string",
-     "description": "Why a rejected play was set aside (with record_id only)."
-    },
-    "retained_until": {
-     "type": "string",
-     "format": "date-time",
-     "description": "A rejected play's prints are kept until then: restorePlay can bring it back (with record_id only)."
-    }
-   }
-  },
-  "plays_page": {
-   "type": "object",
-   "required": [
-    "plays"
-   ],
-   "additionalProperties": false,
-   "properties": {
-    "plays": {
-     "type": "array",
-     "items": {
-      "$ref": "#/$defs/play_summary"
-     }
-    }
-   }
-  },
-  "add_record": {
-   "oneOf": [
-    {
-     "type": "object",
-     "required": [
-      "url"
-     ],
-     "additionalProperties": false,
-     "properties": {
-      "url": {
-       "type": "string",
-       "pattern": "^https://((www\\.)?(musicbrainz\\.org/(release|release-group)/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|discogs\\.com/([a-z]{2}/)?(release|master)/[0-9]+)|([a-z]+\\.)?music\\.apple\\.com/([a-z]{2}/)?album/([^/?#]+/)?[0-9]+|[a-z]{2,3}\\.wikipedia\\.org/wiki/[^?#\\s]+)([-/?#].*)?$",
-       "description": "A MusicBrainz release / release-group, Discogs release / master, Apple Music album or Wikipedia album article."
-      }
-     }
-    },
-    {
-     "$ref": "#/$defs/record_by_name"
-    },
-    {
-     "type": "object",
-     "required": [
-      "musicbrainz"
-     ],
-     "additionalProperties": false,
-     "properties": {
-      "musicbrainz": {
-       "type": "string",
-       "pattern": "^[0-9a-f-]{36}$"
-      }
-     }
-    },
-    {
-     "type": "object",
-     "required": [
-      "discogs"
-     ],
-     "additionalProperties": false,
-     "properties": {
-      "discogs": {
-       "type": "integer",
-       "minimum": 1
-      }
-     }
-    }
-   ]
-  },
-  "import_discogs": {
-   "type": "object",
-   "required": [
-    "username"
-   ],
-   "additionalProperties": false,
-   "properties": {
-    "username": {
-     "type": "string",
-     "pattern": "^[A-Za-z0-9_.-]{1,64}$"
-    }
-   }
-  },
-  "import_result": {
-   "type": "object",
-   "required": [
-    "added",
-    "skipped",
-    "unresolved"
-   ],
-   "additionalProperties": false,
-   "properties": {
-    "added": {
-     "type": "integer",
-     "minimum": 0
-    },
-    "skipped": {
-     "type": "integer",
-     "minimum": 0
-    },
-    "unresolved": {
-     "type": "array",
-     "items": {
-      "type": "string"
-     }
-    }
-   }
-  },
-  "questions_page": {
-   "type": "object",
-   "required": [
-    "questions"
-   ],
-   "additionalProperties": false,
-   "properties": {
-    "questions": {
-     "type": "array",
-     "items": {
-      "$ref": "event.schema.json#/$defs/question_asked"
-     }
-    }
-   }
-  },
-  "answer": {
-   "type": "object",
-   "required": [
-    "answer"
-   ],
-   "additionalProperties": false,
-   "properties": {
-    "answer": {
-     "enum": [
-      "record",
-      "guest",
-      "skip",
-      "undo"
-     ]
-    },
-    "record": {
-     "$ref": "#/$defs/record_choice"
-    }
-   },
-   "if": {
-    "properties": {
-     "answer": {
-      "const": "record"
-     }
-    }
-   },
-   "then": {
-    "required": [
-     "record"
-    ]
-   }
-  },
-  "presence_beat": {
-   "type": "object",
-   "required": [
-    "sid",
-    "ev",
-    "t"
-   ],
-   "additionalProperties": false,
-   "description": "Listener heartbeat from the page's player. The server derives place from the connection; the body never carries an address.",
-   "properties": {
-    "sid": {
-     "type": "string",
-     "pattern": "^[A-Za-z0-9-]{8,64}$",
-     "description": "Random per player session."
-    },
-    "ev": {
-     "enum": [
-      "start",
-      "hb",
-      "stop"
-     ]
-    },
-    "t": {
-     "enum": [
-      "hls",
-      "mp3"
-     ]
-    }
-   }
-  },
-  "health": {
-   "type": "object",
-   "required": [
-    "ok",
-    "seq",
-    "last_seq",
-    "oldest_seq"
-   ],
-   "additionalProperties": false,
-   "properties": {
-    "ok": {
-     "type": "boolean"
-    },
-    "seq": {
-     "type": "integer",
-     "minimum": 0
-    },
-    "last_seq": {
-     "type": "integer",
-     "minimum": 0
-    },
-    "oldest_seq": {
-     "type": "integer",
-     "minimum": 0
-    },
-    "clients": {
-     "type": "integer",
-     "minimum": 0
-    }
-   }
-  },
-  "import_musicbrainz": {
-   "type": "object",
-   "required": [
-    "collection"
-   ],
-   "additionalProperties": false,
-   "properties": {
-    "collection": {
-     "type": "string",
-     "description": "A public MusicBrainz collection: its id or page URL.",
-     "pattern": "^(https://(www\\.)?musicbrainz\\.org/collection/)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/?$"
-    }
-   }
-  },
-  "update_record": {
-   "type": "object",
-   "minProperties": 1,
-   "additionalProperties": false,
-   "description": "Change what you know about a record you own. release = choose a different pressing (re-reads its track list).",
-   "properties": {
-    "shelf": {
-     "type": [
-      "string",
-      "null"
-     ]
-    },
-    "shelf_pos": {
-     "type": [
-      "number",
-      "null"
-     ]
-    },
-    "kind": {
-     "$ref": "catalog.schema.json#/$defs/album/properties/kind"
-    },
-    "rpm": {
-     "enum": [
-      33,
-      45,
-      78
-     ]
-    },
-    "visitor": {
-     "type": "boolean"
-    },
-    "release": {
-     "type": "string",
-     "pattern": "^(mb|discogs):[0-9a-f-]+$"
-    },
-    "artist": {
-     "type": "string",
-     "minLength": 1
-    },
-    "title": {
-     "type": "string",
-     "minLength": 1
-    },
-    "lengths": {
-     "type": "object",
-     "minProperties": 1,
-     "maxProperties": 60,
-     "description": "Track lengths measured from plays, {track n: seconds}. Fills only tracks with no published length (or a previously measured one); a published length is never replaced, and an unknown track number is ignored.",
-     "propertyNames": {
-      "minLength": 1,
-      "maxLength": 16
-     },
-     "additionalProperties": {
-      "type": "number",
-      "minimum": 10,
-      "maximum": 3600
-     }
-    }
-   }
-  },
-  "candidate": {
-   "type": "object",
-   "required": [
-    "id",
-    "artist",
-    "title",
-    "status",
-    "evidence"
-   ],
-   "additionalProperties": false,
-   "description": "A record a recognizer heard that isn't in the catalog yet (only with recognizers enabled).",
-   "properties": {
-    "id": {
-     "$ref": "event.schema.json#/$defs/record_id"
-    },
-    "artist": {
-     "type": "string"
-    },
-    "title": {
-     "type": "string"
-    },
-    "status": {
-     "enum": [
-      "candidate",
-      "rejected"
-     ]
-    },
-    "evidence": {
-     "$ref": "event.schema.json#/$defs/evidence"
-    },
-    "heard": {
-     "type": "array",
-     "items": {
-      "type": "string"
-     }
-    },
-    "first_heard": {
-     "type": "string",
-     "format": "date-time"
-    }
-   }
-  },
-  "candidates_page": {
-   "type": "object",
-   "required": [
-    "candidates"
-   ],
-   "additionalProperties": false,
-   "properties": {
-    "candidates": {
-     "type": "array",
-     "items": {
-      "$ref": "#/$defs/candidate"
-     }
-    }
-   }
-  },
-  "fill_request": {
-   "type": "object",
-   "required": [
-    "how"
-   ],
-   "additionalProperties": false,
-   "description": "turntable = you're putting the record on; archive = play your archived recording instead (only ever on this explicit request, never automatic). 409 when there's no archived take.",
-   "properties": {
-    "how": {
-     "enum": [
-      "turntable",
-      "archive"
-     ]
-    }
-   }
-  },
-  "start_session": {
-   "type": "object",
-   "additionalProperties": false,
-   "description": "Start a listening session. The title defaults to the date and time.",
-   "properties": {
-    "title": {
-     "type": "string",
-     "maxLength": 200
-    }
-   }
-  },
-  "session_chapter": {
-   "type": "object",
-   "required": [
-    "start_s",
-    "end_s",
-    "title"
-   ],
-   "additionalProperties": false,
-   "properties": {
-    "start_s": {
-     "type": "number",
-     "minimum": 0
-    },
-    "end_s": {
-     "type": "number",
-     "minimum": 0
-    },
-    "title": {
-     "type": "string",
-     "minLength": 1
-    },
-    "artist": {
-     "type": [
-      "string",
-      "null"
-     ]
-    },
-    "how": {
-     "enum": [
-      "gap",
-      "estimated",
-      "start",
-      null
-     ],
-     "description": "gap = moved to the music onset after a gap; estimated = the event time less the identifier's lag; start = the session's start"
-    }
-   }
-  },
-  "session": {
-   "type": "object",
-   "additionalProperties": false,
-   "required": [
-    "id",
-    "title",
-    "status",
-    "started",
-    "stopped",
-    "audio_s",
-    "connected",
-    "dropouts",
-    "chapters"
-   ],
-   "description": "A private listening session (decision 55). Never on the event feed or the page; reachable by others only through a share link you make (and can revoke).",
-   "properties": {
-    "id": {
-     "type": "string",
-     "pattern": "^[0-9]{8}-[0-9]{6}$",
-     "description": "local start time, YYYYMMDD-HHMMSS"
-    },
-    "title": {
-     "type": "string",
-     "minLength": 1,
-     "maxLength": 200
-    },
-    "status": {
-     "enum": [
-      "recording",
-      "finishing",
-      "done",
-      "failed"
-     ]
-    },
-    "started": {
-     "type": "string",
-     "format": "date-time"
-    },
-    "stopped": {
-     "type": [
-      "string",
-      "null"
-     ],
-     "format": "date-time"
-    },
-    "audio_s": {
-     "type": "number",
-     "minimum": 0,
-     "description": "seconds of audio recorded"
-    },
-    "connected": {
-     "type": "boolean",
-     "description": "the capture tap is sending audio right now"
-    },
-    "dropouts": {
-     "type": "integer",
-     "minimum": 0,
-     "description": "times the tap dropped mid-session"
-    },
-    "stopped_by": {
-     "type": [
-      "string",
-      "null"
-     ]
-    },
-    "error": {
-     "type": [
-      "string",
-      "null"
-     ]
-    },
-    "bytes": {
-     "type": [
-      "integer",
-      "null"
-     ],
-     "minimum": 0
-    },
-    "chapters": {
-     "type": "array",
-     "items": {
-      "$ref": "#/$defs/session_chapter"
-     }
-    },
-    "share": {
-     "oneOf": [
-      {
-       "type": "null"
-      },
-      {
-       "$ref": "#/$defs/session_share"
-      }
-     ],
-     "description": "Its share link, if you made one (null or absent = private)."
-    }
-   }
-  },
-  "sessions_page": {
-   "type": "object",
-   "required": [
-    "recording",
-    "sessions"
-   ],
-   "additionalProperties": false,
-   "properties": {
-    "recording": {
-     "anyOf": [
-      {
-       "$ref": "#/$defs/session"
-      },
-      {
-       "type": "null"
-      }
-     ]
-    },
-    "sessions": {
-     "type": "array",
-     "items": {
-      "$ref": "#/$defs/session"
-     }
-    }
-   }
-  },
-  "host_request": {
-   "type": "object",
-   "required": [
-    "record_id"
-   ],
-   "additionalProperties": false,
-   "description": "Add a catalog record to the request queue as the host (e.g. to re-add one that closed): a fresh request with one vote. Requesting one that is already open counts as the host's vote.",
-   "properties": {
-    "record_id": {
-     "$ref": "event.schema.json#/$defs/record_id"
-    }
-   }
-  },
-  "session_share": {
-   "type": "object",
-   "additionalProperties": false,
-   "required": [
-    "token",
-    "path",
-    "created"
-   ],
-   "description": "A share link for a finished session: anyone with the link can listen and download until it's revoked.",
-   "properties": {
-    "token": {
-     "type": "string",
-     "pattern": "^[A-Za-z0-9_-]{20,64}$"
-    },
-    "path": {
-     "type": "string",
-     "pattern": "^/s/[A-Za-z0-9_-]{20,64}$",
-     "description": "the link's path on the public host"
-    },
-    "created": {
-     "type": "string",
-     "format": "date-time"
-    }
-   }
-  },
-  "review_candidate": {
-   "type": "object",
-   "additionalProperties": false,
-   "required": [
-    "record_id",
-    "artist",
-    "title",
-    "owned",
-    "score",
-    "reasons"
-   ],
-   "description": "A record this item may be, with how sure and why. owned = already in your catalog (else a candidate you'd add by picking it).",
-   "properties": {
-    "record_id": {
-     "$ref": "event.schema.json#/$defs/record_id"
-    },
-    "artist": {
-     "type": "string"
-    },
-    "title": {
-     "type": "string",
-     "minLength": 1
-    },
-    "owned": {
-     "type": "boolean"
-    },
-    "cover": {
-     "type": [
-      "string",
-      "null"
-     ]
-    },
-    "side": {
-     "$ref": "event.schema.json#/$defs/side"
-    },
-    "score": {
-     "type": "number",
-     "minimum": 0,
-     "maximum": 1
-    },
-    "reasons": {
-     "type": "array",
-     "items": {
-      "type": "string",
-      "minLength": 1
-     }
-    }
-   }
-  },
-  "review_item": {
-   "type": "object",
-   "additionalProperties": false,
-   "required": [
-    "id",
-    "kind",
-    "prompt",
-    "heard",
-    "candidates"
-   ],
-   "description": "One thing to decide: which record a play was (what_record, which_side, confirm_record) or whether a heard record is yours (candidate). Candidates ranked best first.",
-   "properties": {
-    "id": {
-     "type": "string",
-     "minLength": 1,
-     "maxLength": 200
-    },
-    "kind": {
-     "enum": [
-      "what_record",
-      "which_side",
-      "confirm_record",
-      "candidate"
-     ]
-    },
-    "prompt": {
-     "type": "string",
-     "minLength": 1
-    },
-    "play_id": {
-     "type": "integer",
-     "minimum": 0
-    },
-    "when": {
-     "type": "string",
-     "format": "date-time"
-    },
-    "duration_s": {
-     "type": "number",
-     "minimum": 0
-    },
-    "heard": {
-     "type": "array",
-     "items": {
-      "type": "string"
-     }
-    },
-    "evidence": {
-     "type": "array",
-     "items": {
-      "type": "string"
-     }
-    },
-    "sides": {
-     "type": "array",
-     "items": {
+    "event_in": {
+      "description": "POST /events body: an event without seq (web-api assigns it). ts defaults to receive time.",
       "type": "object",
       "required": [
-       "side",
-       "title"
+        "v",
+        "type",
+        "source",
+        "data"
       ],
       "additionalProperties": false,
       "properties": {
-       "side": {
-        "$ref": "event.schema.json#/$defs/side"
-       },
-       "title": {
-        "type": "string"
-       }
+        "v": {
+          "const": 1
+        },
+        "ts": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "type": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "data": {
+          "type": "object"
+        }
       }
-     }
     },
-    "candidates": {
-     "type": "array",
-     "items": {
-      "$ref": "#/$defs/review_candidate"
-     }
-    },
-    "lookup": {
-     "$ref": "#/$defs/lookup"
-    }
-   }
-  },
-  "review_page": {
-   "type": "object",
-   "required": [
-    "items"
-   ],
-   "additionalProperties": false,
-   "properties": {
-    "items": {
-     "type": "array",
-     "items": {
-      "$ref": "#/$defs/review_item"
-     }
-    }
-   }
-  },
-  "answer_review": {
-   "type": "object",
-   "required": [
-    "answer"
-   ],
-   "additionalProperties": false,
-   "description": "record = it was this one (a catalog id or artist+title); guest = a guest's record; skip; undo = an automatic add was wrong; not_mine = a candidate isn't yours.",
-   "properties": {
-    "answer": {
-     "enum": [
-      "record",
-      "guest",
-      "skip",
-      "undo",
-      "not_mine"
-     ]
-    },
-    "record": {
-     "$ref": "#/$defs/record_choice"
-    }
-   },
-   "if": {
-    "properties": {
-     "answer": {
-      "const": "record"
-     }
-    }
-   },
-   "then": {
-    "required": [
-     "record"
-    ]
-   }
-  },
-  "review_answered": {
-   "type": "object",
-   "required": [
-    "id",
-    "answer"
-   ],
-   "additionalProperties": false,
-   "properties": {
-    "id": {
-     "type": "string"
-    },
-    "answer": {
-     "enum": [
-      "record",
-      "guest",
-      "skip",
-      "undo",
-      "not_mine"
-     ]
-    },
-    "record": {
-     "type": "object"
-    }
-   }
-  },
-  "cover_option": {
-   "type": "object",
-   "required": [
-    "id",
-    "source",
-    "label",
-    "url",
-    "thumb"
-   ],
-   "additionalProperties": false,
-   "properties": {
-    "id": {
-     "type": "string",
-     "pattern": "^[a-z0-9-]{1,40}$"
-    },
-    "source": {
-     "enum": [
-      "current",
-      "coverartarchive",
-      "discogs",
-      "photo"
-     ]
-    },
-    "label": {
-     "type": "string"
-    },
-    "url": {
-     "type": "string",
-     "minLength": 1
-    },
-    "thumb": {
-     "type": "string",
-     "minLength": 1
-    }
-   }
-  },
-  "cover_options": {
-   "type": "object",
-   "required": [
-    "record_id",
-    "options"
-   ],
-   "additionalProperties": false,
-   "properties": {
-    "record_id": {
-     "$ref": "event.schema.json#/$defs/record_id"
-    },
-    "options": {
-     "type": "array",
-     "items": {
-      "$ref": "#/$defs/cover_option"
-     }
-    }
-   }
-  },
-  "set_cover": {
-   "type": "object",
-   "required": [
-    "option"
-   ],
-   "additionalProperties": false,
-   "properties": {
-    "option": {
-     "type": "string",
-     "pattern": "^[a-z0-9-]{1,40}$"
-    }
-   }
-  },
-  "intake_side": {
-   "type": "object",
-   "additionalProperties": false,
-   "required": [
-    "item",
-    "photo",
-    "type",
-    "status",
-    "rotation"
-   ],
-   "description": "One label or sleeve found in a photo (an item), and what was read from it.",
-   "properties": {
-    "item": {
-     "type": "integer",
-     "minimum": 1
-    },
-    "photo": {
-     "type": "integer",
-     "minimum": 1
-    },
-    "type": {
-     "enum": [
-      "label",
-      "cover"
-     ]
-    },
-    "status": {
-     "enum": [
-      "reading",
-      "read",
-      "failed"
-     ]
-    },
-    "rotation": {
-     "enum": [
-      0,
-      90,
-      180,
-      270
-     ]
-    },
-    "side": {
-     "type": "string",
-     "pattern": "^[A-H]$"
-    },
-    "title": {
-     "type": "string"
-    },
-    "crop": {
-     "type": "string",
-     "pattern": "^[0-9]+-r[0-9]{1,3}\\.jpg$"
-    },
-    "error": {
-     "type": "string"
-    },
-    "read": {
-     "type": "object",
-     "additionalProperties": {
-      "type": "string"
-     }
-    }
-   }
-  },
-  "intake_result": {
-   "type": "object",
-   "additionalProperties": false,
-   "required": [
-    "record_id",
-    "status",
-    "artist",
-    "title",
-    "matched"
-   ],
-   "description": "Where a filed record went: a candidate waiting in Review, a record you already own, or (a photo taken for a Review item) confirmed as that item's answer.",
-   "properties": {
-    "record_id": {
-     "$ref": "event.schema.json#/$defs/record_id"
-    },
-    "status": {
-     "enum": [
-      "candidate",
-      "owned",
-      "confirmed"
-     ]
-    },
-    "artist": {
-     "type": "string"
-    },
-    "title": {
-     "type": "string"
-    },
-    "matched": {
-     "type": "boolean"
-    },
-    "evidence": {
-     "type": "array",
-     "items": {
-      "type": "string"
-     }
-    },
-    "review": {
-     "type": "string"
-    }
-   }
-  },
-  "intake_record": {
-   "type": "object",
-   "additionalProperties": false,
-   "required": [
-    "id",
-    "status",
-    "kind",
-    "at",
-    "sides"
-   ],
-   "description": "A record being taken in: its sides (labels) or sleeve, and what you've said it is.",
-   "properties": {
-    "id": {
-     "type": "integer",
-     "minimum": 1
-    },
-    "status": {
-     "enum": [
-      "reading",
-      "open",
-      "filed",
-      "dismissed"
-     ]
-    },
-    "kind": {
-     "enum": [
-      "7\"",
-      "10\"",
-      "12\"",
-      "LP"
-     ]
-    },
-    "at": {
-     "type": "string",
-     "format": "date-time"
-    },
-    "artist": {
-     "type": "string"
-    },
-    "title": {
-     "type": "string"
-    },
-    "label": {
-     "type": "string"
-    },
-    "catno": {
-     "type": "string"
-    },
-    "shelf": {
-     "type": "string"
-    },
-    "error": {
-     "type": "string"
-    },
-    "filed_at": {
-     "type": "string",
-     "format": "date-time"
-    },
-    "sides": {
-     "type": "array",
-     "items": {
-      "$ref": "#/$defs/intake_side"
-     }
-    },
-    "result": {
-     "$ref": "#/$defs/intake_result"
-    },
-    "review": {
-     "type": "string",
-     "description": "The Review item this photo was taken for."
-    }
-   }
-  },
-  "intake_photo": {
-   "type": "object",
-   "additionalProperties": false,
-   "required": [
-    "id",
-    "at",
-    "status"
-   ],
-   "properties": {
-    "id": {
-     "type": "integer",
-     "minimum": 1
-    },
-    "at": {
-     "type": "string",
-     "format": "date-time"
-    },
-    "status": {
-     "enum": [
-      "queued",
-      "reading",
-      "read",
-      "failed"
-     ]
-    },
-    "found": {
-     "type": "integer",
-     "minimum": 0
-    },
-    "error": {
-     "type": "string"
-    },
-    "review": {
-     "type": "string",
-     "description": "The Review item this photo was taken for."
-    }
-   }
-  },
-  "intake_page": {
-   "type": "object",
-   "additionalProperties": false,
-   "required": [
-    "reader",
-    "photos",
-    "records"
-   ],
-   "description": "Photos still being read (and today's), records to check (oldest first), then this week's filed ones.",
-   "properties": {
-    "reader": {
-     "type": "string"
-    },
-    "photos": {
-     "type": "array",
-     "items": {
-      "$ref": "#/$defs/intake_photo"
-     }
-    },
-    "records": {
-     "type": "array",
-     "items": {
-      "$ref": "#/$defs/intake_record"
-     }
-    }
-   }
-  },
-  "intake_accepted": {
-   "type": "object",
-   "additionalProperties": false,
-   "required": [
-    "photo_id",
-    "status",
-    "reader"
-   ],
-   "properties": {
-    "photo_id": {
-     "type": "integer",
-     "minimum": 1
-    },
-    "status": {
-     "const": "queued"
-    },
-    "reader": {
-     "type": "string"
-    }
-   }
-  },
-  "intake_update": {
-   "type": "object",
-   "additionalProperties": false,
-   "description": "What a record is (only what you send changes; null or empty clears). sides: per item, its side letter and song.",
-   "properties": {
-    "artist": {
-     "type": [
-      "string",
-      "null"
-     ],
-     "maxLength": 300
-    },
-    "title": {
-     "type": [
-      "string",
-      "null"
-     ],
-     "maxLength": 300
-    },
-    "label": {
-     "type": [
-      "string",
-      "null"
-     ],
-     "maxLength": 300
-    },
-    "catno": {
-     "type": [
-      "string",
-      "null"
-     ],
-     "maxLength": 300
-    },
-    "shelf": {
-     "type": [
-      "string",
-      "null"
-     ],
-     "maxLength": 300
-    },
-    "kind": {
-     "enum": [
-      "7\"",
-      "10\"",
-      "12\"",
-      "LP"
-     ]
-    },
-    "sides": {
-     "type": "array",
-     "maxItems": 16,
-     "items": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-       "item"
-      ],
-      "properties": {
-       "item": {
-        "type": "integer",
-        "minimum": 1
-       },
-       "side": {
-        "type": "string",
-        "pattern": "^[A-H]$"
-       },
-       "title": {
-        "type": [
-         "string",
-         "null"
-        ],
-        "maxLength": 300
-       }
-      }
-     }
-    },
-    "ref": {
-     "type": "string",
-     "minLength": 3,
-     "maxLength": 300,
-     "description": "fileIntake: what it is, picked from its lookup (or a link), or 'printed'."
-    },
-    "played_side": {
-     "$ref": "event.schema.json#/$defs/side",
-     "description": "fileIntake for a Review item: the side that was played."
-    }
-   }
-  },
-  "intake_rotate": {
-   "type": "object",
-   "additionalProperties": false,
-   "required": [
-    "by"
-   ],
-   "properties": {
-    "by": {
-     "enum": [
-      90,
-      180,
-      270
-     ]
-    }
-   }
-  },
-  "intake_merge": {
-   "type": "object",
-   "additionalProperties": false,
-   "required": [
-    "with"
-   ],
-   "description": "Another intake record that is the same record (the other side of a single): its sides join this one.",
-   "properties": {
-    "with": {
-     "type": "integer",
-     "minimum": 1
-    }
-   }
-  },
-  "proposal": {
-   "type": "object",
-   "additionalProperties": false,
-   "required": [
-    "kind",
-    "sides"
-   ],
-   "description": "A record you own, as read from a photo: the catalog finds it at a source or makes it from what's printed.",
-   "properties": {
-    "artist": {
-     "type": "string",
-     "minLength": 1,
-     "maxLength": 300
-    },
-    "kind": {
-     "enum": [
-      "7\"",
-      "10\"",
-      "12\"",
-      "LP"
-     ]
-    },
-    "title": {
-     "type": "string",
-     "maxLength": 300
-    },
-    "sides": {
-     "type": "array",
-     "maxItems": 8,
-     "items": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-       "title"
-      ],
-      "properties": {
-       "side": {
-        "type": "string",
-        "pattern": "^[A-H]$"
-       },
-       "title": {
-        "type": "string",
-        "minLength": 1,
-        "maxLength": 300
-       }
-      }
-     }
-    },
-    "label": {
-     "type": "string",
-     "maxLength": 200
-    },
-    "catno": {
-     "type": "string",
-     "maxLength": 100
-    },
-    "shelf": {
-     "type": "string",
-     "maxLength": 200
-    },
-    "photo": {
-     "type": "object",
-     "additionalProperties": false,
-     "required": [
-      "file"
-     ],
-     "description": "A crop on the intake component (urls.intake): fetched as a cover option.",
-     "properties": {
-      "file": {
-       "type": "string",
-       "pattern": "^[0-9]+-r[0-9]{1,3}\\.jpg$"
-      }
-     }
-    },
-    "ref": {
-     "type": "string",
-     "minLength": 3,
-     "maxLength": 300,
-     "description": "What it is, picked from a lookup (a source ref or link, or a catalog record id), or 'printed': make it from what's printed. Absent: the catalog looks it up itself and takes the first match."
-    },
-    "review": {
-     "type": "string",
-     "minLength": 1,
-     "maxLength": 200,
-     "description": "A review item the photo was taken for: it is answered with this record."
-    },
-    "side": {
-     "$ref": "event.schema.json#/$defs/side",
-     "description": "The side played (with review)."
-    }
-   },
-   "anyOf": [
-    {
-     "required": [
-      "ref"
-     ]
-    },
-    {
-     "required": [
-      "artist",
-      "title"
-     ]
-    },
-    {
-     "required": [
-      "artist"
-     ],
-     "properties": {
-      "sides": {
-       "minItems": 1
-      }
-     }
-    }
-   ]
-  },
-  "component_state": {
-   "enum": [
-    "green",
-    "yellow",
-    "red"
-   ],
-   "description": "green = doing what it was told (including off, when told to be off); yellow = working, but idle or only partly; red = told to do something it can't: needs you."
-  },
-  "component_active": {
-   "type": "object",
-   "additionalProperties": false,
-   "required": [
-    "state",
-    "reason"
-   ],
-   "properties": {
-    "state": {
-     "$ref": "#/$defs/component_state"
-    },
-    "reason": {
-     "type": "string",
-     "minLength": 1
-    }
-   }
-  },
-  "component_detail": {
-   "type": "object",
-   "additionalProperties": false,
-   "required": [
-    "label",
-    "value"
-   ],
-   "properties": {
-    "label": {
-     "type": "string",
-     "minLength": 1
-    },
-    "value": {
-     "type": "string"
-    },
-    "state": {
-     "$ref": "#/$defs/component_state"
-    }
-   }
-  },
-  "component_action": {
-   "type": "object",
-   "additionalProperties": false,
-   "required": [
-    "id",
-    "label"
-   ],
-   "properties": {
-    "id": {
-     "type": "string",
-     "pattern": "^[a-z][a-z0-9-]{0,39}$"
-    },
-    "label": {
-     "type": "string",
-     "minLength": 1
-    },
-    "confirm": {
-     "type": "string",
-     "minLength": 1,
-     "description": "Ask this before running it."
-    }
-   }
-  },
-  "component_status": {
-   "type": "object",
-   "additionalProperties": false,
-   "required": [
-    "component",
-    "version",
-    "started_at",
-    "uptime_s",
-    "active",
-    "details",
-    "actions"
-   ],
-   "description": "What a component says about itself. Heartbeat is not here: the caller measures it (an answer, in time, matching this).",
-   "properties": {
-    "component": {
-     "type": "string",
-     "minLength": 1
-    },
-    "version": {
-     "type": "string"
-    },
-    "started_at": {
-     "type": "string",
-     "format": "date-time"
-    },
-    "uptime_s": {
-     "type": "integer",
-     "minimum": 0
-    },
-    "active": {
-     "$ref": "#/$defs/component_active"
-    },
-    "details": {
-     "type": "array",
-     "items": {
-      "$ref": "#/$defs/component_detail"
-     }
-    },
-    "actions": {
-     "type": "array",
-     "items": {
-      "$ref": "#/$defs/component_action"
-     },
-     "description": "What it accepts; every component accepts restart."
-    }
-   }
-  },
-  "component_action_result": {
-   "type": "object",
-   "additionalProperties": false,
-   "required": [
-    "action",
-    "ok",
-    "message",
-    "restarting"
-   ],
-   "properties": {
-    "action": {
-     "type": "string"
-    },
-    "ok": {
-     "type": "boolean"
-    },
-    "message": {
-     "type": "string"
-    },
-    "restarting": {
-     "type": "boolean",
-     "description": "It answered and is about to exit; its service manager starts it again."
-    }
-   }
-  },
-  "source_option": {
-   "type": "object",
-   "additionalProperties": false,
-   "required": [
-    "ref",
-    "source",
-    "artist",
-    "title",
-    "year",
-    "type",
-    "url",
-    "thumb",
-    "record_id"
-   ],
-   "properties": {
-    "ref": {
-     "type": "string",
-     "minLength": 1
-    },
-    "source": {
-     "type": "string"
-    },
-    "artist": {
-     "type": "string"
-    },
-    "title": {
-     "type": "string"
-    },
-    "year": {
-     "type": [
-      "string",
-      "null"
-     ]
-    },
-    "type": {
-     "type": [
-      "string",
-      "null"
-     ]
-    },
-    "url": {
-     "type": [
-      "string",
-      "null"
-     ]
-    },
-    "thumb": {
-     "type": [
-      "string",
-      "null"
-     ]
-    },
-    "record_id": {
-     "type": [
-      "string",
-      "null"
-     ],
-     "description": "Already in your catalog as this record."
-    }
-   }
-  },
-  "source_search": {
-   "type": "object",
-   "additionalProperties": false,
-   "required": [
-    "artist",
-    "title",
-    "options",
-    "notes"
-   ],
-   "description": "Records you own by the artist first (source catalog), then each lookup source's matches.",
-   "properties": {
-    "artist": {
-     "type": "string"
-    },
-    "title": {
-     "type": "string"
-    },
-    "options": {
-     "type": "array",
-     "items": {
-      "$ref": "#/$defs/source_option"
-     }
-    },
-    "notes": {
-     "type": "array",
-     "items": {
-      "type": "string"
-     }
-    }
-   }
-  },
-  "length_option": {
-   "type": "object",
-   "additionalProperties": false,
-   "required": [
-    "id",
-    "kind",
-    "label",
-    "lengths"
-   ],
-   "properties": {
-    "id": {
-     "type": "string",
-     "minLength": 1
-    },
-    "kind": {
-     "enum": [
-      "observed",
-      "public"
-     ],
-     "description": "observed = from your plays (approximate); public = a pressing's published lengths."
-    },
-    "label": {
-     "type": "string"
-    },
-    "detail": {
-     "type": "string"
-    },
-    "url": {
-     "type": [
-      "string",
-      "null"
-     ]
-    },
-    "lengths": {
-     "type": "object",
-     "propertyNames": {
-      "minLength": 1,
-      "maxLength": 16
-     },
-     "additionalProperties": {
-      "type": "number",
-      "minimum": 10,
-      "maximum": 3600
-     }
-    },
-    "counts": {
-     "type": "object",
-     "additionalProperties": {
-      "type": "integer",
-      "minimum": 1
-     },
-     "description": "observed: how many plays each length comes from."
-    }
-   }
-  },
-  "length_options": {
-   "type": "object",
-   "additionalProperties": false,
-   "required": [
-    "record_id",
-    "artist",
-    "title",
-    "tracks",
-    "options"
-   ],
-   "properties": {
-    "record_id": {
-     "type": "string"
-    },
-    "artist": {
-     "type": "string"
-    },
-    "title": {
-     "type": "string"
-    },
-    "tracks": {
-     "type": "array",
-     "items": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-       "n",
-       "title",
-       "len",
-       "measured"
-      ],
-      "properties": {
-       "n": {
-        "type": "string"
-       },
-       "title": {
-        "type": "string"
-       },
-       "len": {
-        "type": [
-         "number",
-         "null"
-        ]
-       },
-       "measured": {
-        "type": "boolean"
-       }
-      }
-     }
-    },
-    "options": {
-     "type": "array",
-     "items": {
-      "$ref": "#/$defs/length_option"
-     }
-    }
-   }
-  },
-  "set_lengths": {
-   "type": "object",
-   "additionalProperties": false,
-   "required": [
-    "option"
-   ],
-   "properties": {
-    "option": {
-     "type": "string",
-     "minLength": 1,
-     "maxLength": 80
-    },
-    "mode": {
-     "enum": [
-      "fill",
-      "replace"
-     ],
-     "default": "fill",
-     "description": "fill = only tracks with no length; replace = every track the option has."
-    }
-   }
-  },
-  "lengths_result": {
-   "type": "object",
-   "additionalProperties": false,
-   "required": [
-    "record_id",
-    "option",
-    "mode",
-    "changed",
-    "record"
-   ],
-   "properties": {
-    "record_id": {
-     "type": "string"
-    },
-    "option": {
-     "type": "string"
-    },
-    "mode": {
-     "enum": [
-      "fill",
-      "replace"
-     ]
-    },
-    "changed": {
-     "type": "array",
-     "items": {
-      "type": "string"
-     }
-    },
-    "record": {
-     "$ref": "catalog.schema.json#/$defs/album"
-    }
-   }
-  },
-  "raw_print": {
-   "type": "array",
-   "minItems": 6,
-   "maxItems": 6,
-   "items": {
-    "type": "integer",
-    "minimum": 0
-   },
-   "description": "One print before hashing: three event points [t1, f1, t2, f2, t3, f3], t in engine time steps on the play's clock (olaf: 128 samples at 16 kHz = 8 ms), f in frequency bins. The store hashes them, so a lookup can re-hash over a speed grid (a turntable running off speed)."
-  },
-  "print_engine": {
-   "type": "object",
-   "required": [
-    "name",
-    "version"
-   ],
-   "additionalProperties": false,
-   "properties": {
-    "name": {
-     "x-open-enum": true,
-     "enum": [
-      "olaf"
-     ]
-    },
-    "version": {
-     "type": "string",
-     "minLength": 1
-    }
-   },
-   "description": "What extracted the prints. A store indexes one engine; prints from another are refused (409)."
-  },
-  "play_open": {
-   "type": "object",
-   "required": [
-    "key",
-    "started",
-    "engine"
-   ],
-   "additionalProperties": false,
-   "properties": {
-    "key": {
-     "type": "string",
-     "pattern": "^[A-Za-z0-9._:-]{1,64}$",
-     "description": "The caller's id for this play: opening the same key again returns the same play (a retry after a restart doesn't make a second one)."
-    },
-    "started": {
-     "type": "string",
-     "format": "date-time",
-     "description": "Wall time of t = 0."
-    },
-    "engine": {
-     "$ref": "#/$defs/print_engine"
-    }
-   }
-  },
-  "play_opened": {
-   "type": "object",
-   "required": [
-    "play_id",
-    "created",
-    "fp_count",
-    "next_seq"
-   ],
-   "additionalProperties": false,
-   "properties": {
-    "play_id": {
-     "$ref": "event.schema.json#/$defs/play_id"
-    },
-    "created": {
-     "type": "boolean"
-    },
-    "fp_count": {
-     "type": "integer",
-     "minimum": 0
-    },
-    "next_seq": {
-     "type": "integer",
-     "minimum": 0,
-     "description": "The first batch not stored yet."
-    }
-   }
-  },
-  "play_prints": {
-   "type": "object",
-   "required": [
-    "seq",
-    "prints"
-   ],
-   "additionalProperties": false,
-   "properties": {
-    "seq": {
-     "type": "integer",
-     "minimum": 0,
-     "description": "Batch number from 0; a batch already stored is acknowledged, not added twice."
-    },
-    "prints": {
-     "type": "array",
-     "maxItems": 20000,
-     "items": {
-      "$ref": "#/$defs/raw_print"
-     }
-    }
-   }
-  },
-  "prints_added": {
-   "type": "object",
-   "required": [
-    "play_id",
-    "fp_count",
-    "next_seq"
-   ],
-   "additionalProperties": false,
-   "properties": {
-    "play_id": {
-     "$ref": "event.schema.json#/$defs/play_id"
-    },
-    "fp_count": {
-     "type": "integer",
-     "minimum": 0
-    },
-    "next_seq": {
-     "type": "integer",
-     "minimum": 0
-    }
-   }
-  },
-  "play_mark": {
-   "type": "object",
-   "required": [
-    "start_t",
-    "source"
-   ],
-   "additionalProperties": false,
-   "description": "Where a track starts on the play's clock, how that is known, and what was heard there.",
-   "properties": {
-    "start_t": {
-     "type": "number",
-     "description": "Negative = the play began inside this track."
-    },
-    "end_t": {
-     "type": [
-      "number",
-      "null"
-     ]
-    },
-    "source": {
-     "enum": [
-      "gap",
-      "local",
-      "recognizer",
-      "length",
-      "manual"
-     ]
-    },
-    "title": {
-     "type": "string"
-    },
-    "artist": {
-     "type": "string"
-    },
-    "shazam_key": {
-     "type": "string"
-    },
-    "isrc": {
-     "type": "string"
-    }
-   }
-  },
-  "play_close": {
-   "type": "object",
-   "required": [
-    "duration_s",
-    "marks"
-   ],
-   "additionalProperties": false,
-   "properties": {
-    "duration_s": {
-     "type": "number",
-     "minimum": 0,
-     "description": "Without the silence that ended it."
-    },
-    "record_id": {
-     "oneOf": [
-      {
-       "type": "null"
-      },
-      {
-       "$ref": "event.schema.json#/$defs/record_id"
-      }
-     ],
-     "description": "The record the identifier settled on; absent / null = unknown (pending)."
-    },
-    "side": {
-     "oneOf": [
-      {
-       "type": "null"
-      },
-      {
-       "$ref": "event.schema.json#/$defs/side"
-      }
-     ]
-    },
-    "how": {
-     "x-open-enum": true,
-     "enum": [
-      "local",
-      "announced",
-      "recognizer"
-     ]
-    },
-    "marks": {
-     "type": "array",
-     "items": {
-      "$ref": "#/$defs/play_mark"
-     }
-    },
-    "reason": {
-     "type": "string",
-     "description": "Set to reject the play outright (e.g. too short to keep)."
-    }
-   }
-  },
-  "play_closed": {
-   "type": "object",
-   "required": [
-    "play_id",
-    "status"
-   ],
-   "additionalProperties": false,
-   "properties": {
-    "play_id": {
-     "$ref": "event.schema.json#/$defs/play_id"
-    },
-    "status": {
-     "x-open-enum": true,
-     "enum": [
-      "labelled",
-      "provisional",
-      "pending",
-      "rejected"
-     ]
-    },
-    "quality": {
-     "enum": [
-      "clean",
-      "partial",
-      "suspect"
-     ]
-    },
-    "coverage": {
-     "type": [
-      "number",
-      "null"
-     ],
-     "minimum": 0
-    },
-    "qscore": {
-     "type": "number",
-     "minimum": 0
-    },
-    "record_id": {
-     "$ref": "event.schema.json#/$defs/record_id"
-    },
-    "side": {
-     "$ref": "event.schema.json#/$defs/side"
-    },
-    "tracks": {
-     "type": "array",
-     "items": {
+    "events_page": {
       "type": "object",
       "required": [
-       "start_t",
-       "verdict"
+        "events",
+        "last_seq"
       ],
       "additionalProperties": false,
       "properties": {
-       "pos": {
-        "type": "integer",
-        "minimum": 1
-       },
-       "start_t": {
-        "type": "number"
-       },
-       "verdict": {
-        "enum": [
-         "ok",
-         "partial",
-         "shifted",
-         "inferred",
-         "split",
-         "assumed",
-         "unknown",
-         "short",
-         "long",
-         "cut"
-        ]
-       }
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "event.schema.json"
+          }
+        },
+        "last_seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "oldest_seq": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Oldest retained seq; a client with since < oldest_seq - 1 missed events and should refetch /now."
+        }
       }
-     }
     },
-    "reasons": {
-     "type": "array",
-     "items": {
-      "type": "string"
-     }
-    },
-    "superseded": {
-     "type": "array",
-     "items": {
-      "$ref": "event.schema.json#/$defs/play_id"
-     },
-     "description": "Plays of the same side retired to keep the best keep_per_side."
-    }
-   }
-  },
-  "record_detach": {
-   "type": "object",
-   "required": [
-    "record_id"
-   ],
-   "additionalProperties": false,
-   "properties": {
-    "record_id": {
-     "$ref": "event.schema.json#/$defs/record_id"
-    },
-    "reason": {
-     "type": "string"
-    }
-   }
-  },
-  "prints_query": {
-   "type": "object",
-   "required": [
-    "prints"
-   ],
-   "additionalProperties": false,
-   "properties": {
-    "prints": {
-     "type": "array",
-     "minItems": 1,
-     "maxItems": 5000,
-     "items": {
-      "$ref": "#/$defs/raw_print"
-     },
-     "description": "A clip's prints (t on the clip's own clock)."
-    },
-    "record_id": {
-     "$ref": "event.schema.json#/$defs/record_id",
-     "description": "Try this record's sides first (the one playing)."
-    },
-    "exclude_play": {
-     "$ref": "event.schema.json#/$defs/play_id",
-     "description": "The play being built (never match yourself)."
-    },
-    "learn": {
-     "type": "boolean",
-     "default": true,
-     "description": "false = answer without learning from it (the speed prior, hit statistics): a shadow identifier's lookups."
-    },
-    "min_rare": {
-     "type": "integer",
-     "minimum": 1,
-     "description": "Distinctive prints the clip needs before it's looked up (default: the store's own, 40). The identifier lowers it through a long quiet intro (decision 71)."
-    }
-   }
-  },
-  "prints_match": {
-   "type": "object",
-   "required": [
-    "thin",
-    "match"
-   ],
-   "additionalProperties": false,
-   "properties": {
-    "thin": {
-     "type": "boolean",
-     "description": "Too few distinctive prints to look up: ask again with more audio."
-    },
-    "match": {
-     "oneOf": [
-      {
-       "type": "null"
-      },
-      {
-       "type": "object",
-       "required": [
-        "play_id",
-        "t",
-        "speed",
-        "score",
-        "second",
-        "confident"
-       ],
-       "additionalProperties": false,
-       "properties": {
-        "play_id": {
-         "$ref": "event.schema.json#/$defs/play_id"
+    "record_by_name": {
+      "type": "object",
+      "required": [
+        "artist",
+        "title"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "artist": {
+          "type": "string",
+          "minLength": 1
         },
-        "t": {
-         "type": "number",
-         "description": "Where on that play the clip's end lines up (s)."
-        },
-        "speed": {
-         "type": "number",
-         "description": "This turntable relative to that play (+0.005 = 0.5% fast)."
-        },
-        "score": {
-         "type": "integer",
-         "minimum": 0
-        },
-        "second": {
-         "type": "integer",
-         "minimum": 0
-        },
-        "confident": {
-         "type": "boolean"
-        },
-        "track": {
-         "oneOf": [
-          {
-           "type": "null"
-          },
-          {
-           "type": "object",
-           "required": [
-            "record_id",
-            "side",
-            "pos",
-            "title",
-            "start_t"
-           ],
-           "additionalProperties": false,
-           "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "record_choice": {
+      "description": "Which record: an id from the catalog, or artist+title (added to the catalog if new - the zero-setup path). Or a source ref / link (rg:, mb:, discogs:, discogs-master:, or a MusicBrainz / Discogs URL): that record is added first (decision 61).",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "record_id"
+          ],
+          "additionalProperties": false,
+          "properties": {
             "record_id": {
-             "$ref": "event.schema.json#/$defs/record_id"
+              "$ref": "event.schema.json#/$defs/record_id"
             },
             "side": {
-             "$ref": "event.schema.json#/$defs/side"
-            },
-            "pos": {
-             "type": "integer",
-             "minimum": 1
-            },
-            "n": {
-             "type": "string"
+              "$ref": "event.schema.json#/$defs/side"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "artist",
+            "title"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "artist": {
+              "type": "string",
+              "minLength": 1
             },
             "title": {
-             "type": "string"
+              "type": "string",
+              "minLength": 1
+            },
+            "side": {
+              "$ref": "event.schema.json#/$defs/side"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "ref"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "ref": {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 300
+            },
+            "side": {
+              "$ref": "event.schema.json#/$defs/side"
+            }
+          }
+        }
+      ]
+    },
+    "add_request": {
+      "type": "object",
+      "required": [
+        "title"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "artist": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "record_id": {
+          "$ref": "event.schema.json#/$defs/record_id"
+        }
+      }
+    },
+    "set_party": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "enum": [
+            "auto",
+            "open",
+            "closed"
+          ]
+        },
+        "prep": {
+          "type": "boolean"
+        }
+      },
+      "minProperties": 1,
+      "description": "mode = hold requests open / closed / automatic; prep = prep mode (plays don't fill requests; on deck still does). Either or both."
+    },
+    "identifier_state": {
+      "type": "object",
+      "required": [
+        "playing",
+        "level_db"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "playing": {
+          "type": "boolean"
+        },
+        "play_id": {
+          "$ref": "event.schema.json#/$defs/play_id"
+        },
+        "track_index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "level_db": {
+          "type": "number",
+          "maximum": 0
+        },
+        "music_db": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "floor_db": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "outbox": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "library": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "announced": {
+      "type": "object",
+      "required": [
+        "accepted"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "accepted": {
+          "const": true
+        },
+        "play_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "null = applies to the next play."
+        },
+        "record": {
+          "$ref": "event.schema.json#/$defs/record_ref"
+        }
+      }
+    },
+    "play_summary": {
+      "type": "object",
+      "required": [
+        "play_id",
+        "started",
+        "duration_s",
+        "status",
+        "tracks"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "play_id": {
+          "$ref": "event.schema.json#/$defs/play_id"
+        },
+        "started": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "duration_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "status": {
+          "x-open-enum": true,
+          "enum": [
+            "building",
+            "labelled",
+            "provisional",
+            "pending",
+            "rejected"
+          ]
+        },
+        "quality": {
+          "enum": [
+            "clean",
+            "partial",
+            "suspect"
+          ]
+        },
+        "record_id": {
+          "$ref": "event.schema.json#/$defs/record_id"
+        },
+        "side": {
+          "$ref": "event.schema.json#/$defs/side"
+        },
+        "tracks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "offset_s"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "offset_s": {
+                "type": "number",
+                "minimum": 0
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "prints": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How many prints the play holds (with record_id only)."
+        },
+        "note": {
+          "type": "string",
+          "description": "Why a rejected play was set aside (with record_id only)."
+        },
+        "retained_until": {
+          "type": "string",
+          "format": "date-time",
+          "description": "A rejected play's prints are kept until then: restorePlay can bring it back (with record_id only)."
+        }
+      }
+    },
+    "plays_page": {
+      "type": "object",
+      "required": [
+        "plays"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "plays": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/play_summary"
+          }
+        }
+      }
+    },
+    "add_record": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "url"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "url": {
+              "type": "string",
+              "pattern": "^https://((www\\.)?(musicbrainz\\.org/(release|release-group)/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|discogs\\.com/([a-z]{2}/)?(release|master)/[0-9]+)|([a-z]+\\.)?music\\.apple\\.com/([a-z]{2}/)?album/([^/?#]+/)?[0-9]+|[a-z]{2,3}\\.wikipedia\\.org/wiki/[^?#\\s]+)([-/?#].*)?$",
+              "description": "A MusicBrainz release / release-group, Discogs release / master, Apple Music album or Wikipedia album article."
+            }
+          }
+        },
+        {
+          "$ref": "#/$defs/record_by_name"
+        },
+        {
+          "type": "object",
+          "required": [
+            "musicbrainz"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "musicbrainz": {
+              "type": "string",
+              "pattern": "^[0-9a-f-]{36}$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "discogs"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "discogs": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        }
+      ]
+    },
+    "import_discogs": {
+      "type": "object",
+      "required": [
+        "username"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "username": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+        }
+      }
+    },
+    "import_result": {
+      "type": "object",
+      "required": [
+        "added",
+        "skipped",
+        "unresolved"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "added": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "skipped": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unresolved": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "questions_page": {
+      "type": "object",
+      "required": [
+        "questions"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "questions": {
+          "type": "array",
+          "items": {
+            "$ref": "event.schema.json#/$defs/question_asked"
+          }
+        }
+      }
+    },
+    "answer": {
+      "type": "object",
+      "required": [
+        "answer"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "answer": {
+          "enum": [
+            "record",
+            "guest",
+            "skip",
+            "undo"
+          ]
+        },
+        "record": {
+          "$ref": "#/$defs/record_choice"
+        }
+      },
+      "if": {
+        "properties": {
+          "answer": {
+            "const": "record"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "record"
+        ]
+      }
+    },
+    "presence_beat": {
+      "type": "object",
+      "required": [
+        "sid",
+        "ev",
+        "t"
+      ],
+      "additionalProperties": false,
+      "description": "Listener heartbeat from the page's player. The server derives place from the connection; the body never carries an address.",
+      "properties": {
+        "sid": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9-]{8,64}$",
+          "description": "Random per player session."
+        },
+        "ev": {
+          "enum": [
+            "start",
+            "hb",
+            "stop"
+          ]
+        },
+        "t": {
+          "enum": [
+            "hls",
+            "mp3"
+          ]
+        }
+      }
+    },
+    "health": {
+      "type": "object",
+      "required": [
+        "ok",
+        "seq",
+        "last_seq",
+        "oldest_seq"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "last_seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "oldest_seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "clients": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "import_musicbrainz": {
+      "type": "object",
+      "required": [
+        "collection"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "collection": {
+          "type": "string",
+          "description": "A public MusicBrainz collection: its id or page URL.",
+          "pattern": "^(https://(www\\.)?musicbrainz\\.org/collection/)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/?$"
+        }
+      }
+    },
+    "update_record": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "description": "Change what you know about a record you own. release = choose a different pressing (re-reads its track list).",
+      "properties": {
+        "shelf": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "shelf_pos": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "kind": {
+          "$ref": "catalog.schema.json#/$defs/album/properties/kind"
+        },
+        "rpm": {
+          "enum": [
+            33,
+            45,
+            78
+          ]
+        },
+        "visitor": {
+          "type": "boolean"
+        },
+        "release": {
+          "type": "string",
+          "pattern": "^(mb|discogs):[0-9a-f-]+$"
+        },
+        "artist": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "lengths": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 60,
+          "description": "Track lengths measured from plays, {track n: seconds}. Fills only tracks with no published length (or a previously measured one); a published length is never replaced, and an unknown track number is ignored.",
+          "propertyNames": {
+            "minLength": 1,
+            "maxLength": 16
+          },
+          "additionalProperties": {
+            "type": "number",
+            "minimum": 10,
+            "maximum": 3600
+          }
+        }
+      }
+    },
+    "candidate": {
+      "type": "object",
+      "required": [
+        "id",
+        "artist",
+        "title",
+        "status",
+        "evidence"
+      ],
+      "additionalProperties": false,
+      "description": "A record a recognizer heard that isn't in the catalog yet (only with recognizers enabled).",
+      "properties": {
+        "id": {
+          "$ref": "event.schema.json#/$defs/record_id"
+        },
+        "artist": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "candidate",
+            "rejected"
+          ]
+        },
+        "evidence": {
+          "$ref": "event.schema.json#/$defs/evidence"
+        },
+        "heard": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "first_heard": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "candidates_page": {
+      "type": "object",
+      "required": [
+        "candidates"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "candidates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/candidate"
+          }
+        }
+      }
+    },
+    "fill_request": {
+      "type": "object",
+      "required": [
+        "how"
+      ],
+      "additionalProperties": false,
+      "description": "turntable = you're putting the record on; archive = play your archived recording instead (only ever on this explicit request, never automatic). 409 when there's no archived take.",
+      "properties": {
+        "how": {
+          "enum": [
+            "turntable",
+            "archive"
+          ]
+        }
+      }
+    },
+    "start_session": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Start a listening session. The title defaults to the date and time.",
+      "properties": {
+        "title": {
+          "type": "string",
+          "maxLength": 200
+        }
+      }
+    },
+    "session_chapter": {
+      "type": "object",
+      "required": [
+        "start_s",
+        "end_s",
+        "title"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "start_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "end_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "artist": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "how": {
+          "enum": [
+            "gap",
+            "estimated",
+            "start",
+            null
+          ],
+          "description": "gap = moved to the music onset after a gap; estimated = the event time less the identifier's lag; start = the session's start"
+        }
+      }
+    },
+    "session": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title",
+        "status",
+        "started",
+        "stopped",
+        "audio_s",
+        "connected",
+        "dropouts",
+        "chapters"
+      ],
+      "description": "A private listening session (decision 55). Never on the event feed or the page; reachable by others only through a share link you make (and can revoke).",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9]{8}-[0-9]{6}$",
+          "description": "local start time, YYYYMMDD-HHMMSS"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "status": {
+          "enum": [
+            "recording",
+            "finishing",
+            "done",
+            "failed"
+          ]
+        },
+        "started": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "stopped": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "audio_s": {
+          "type": "number",
+          "minimum": 0,
+          "description": "seconds of audio recorded"
+        },
+        "connected": {
+          "type": "boolean",
+          "description": "the capture tap is sending audio right now"
+        },
+        "dropouts": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "times the tap dropped mid-session"
+        },
+        "stopped_by": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "bytes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "chapters": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/session_chapter"
+          }
+        },
+        "share": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/session_share"
+            }
+          ],
+          "description": "Its share link, if you made one (null or absent = private)."
+        }
+      }
+    },
+    "sessions_page": {
+      "type": "object",
+      "required": [
+        "recording",
+        "sessions"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "recording": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/session"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sessions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/session"
+          }
+        }
+      }
+    },
+    "host_request": {
+      "type": "object",
+      "required": [
+        "record_id"
+      ],
+      "additionalProperties": false,
+      "description": "Add a catalog record to the request queue as the host (e.g. to re-add one that closed): a fresh request with one vote. Requesting one that is already open counts as the host's vote.",
+      "properties": {
+        "record_id": {
+          "$ref": "event.schema.json#/$defs/record_id"
+        }
+      }
+    },
+    "session_share": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "token",
+        "path",
+        "created"
+      ],
+      "description": "A share link for a finished session: anyone with the link can listen and download until it's revoked.",
+      "properties": {
+        "token": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{20,64}$"
+        },
+        "path": {
+          "type": "string",
+          "pattern": "^/s/[A-Za-z0-9_-]{20,64}$",
+          "description": "the link's path on the public host"
+        },
+        "created": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "review_candidate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "record_id",
+        "artist",
+        "title",
+        "owned",
+        "score",
+        "reasons"
+      ],
+      "description": "A record this item may be, with how sure and why. owned = already in your catalog (else a candidate you'd add by picking it).",
+      "properties": {
+        "record_id": {
+          "$ref": "event.schema.json#/$defs/record_id"
+        },
+        "artist": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "owned": {
+          "type": "boolean"
+        },
+        "cover": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "side": {
+          "$ref": "event.schema.json#/$defs/side"
+        },
+        "score": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "review_item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "prompt",
+        "heard",
+        "candidates"
+      ],
+      "description": "One thing to decide: which record a play was (what_record, which_side, confirm_record) or whether a heard record is yours (candidate). Candidates ranked best first.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "kind": {
+          "enum": [
+            "what_record",
+            "which_side",
+            "confirm_record",
+            "candidate"
+          ]
+        },
+        "prompt": {
+          "type": "string",
+          "minLength": 1
+        },
+        "play_id": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "when": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "duration_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "heard": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "sides": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "side",
+              "title"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "side": {
+                "$ref": "event.schema.json#/$defs/side"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "candidates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/review_candidate"
+          }
+        },
+        "lookup": {
+          "$ref": "#/$defs/lookup"
+        }
+      }
+    },
+    "review_page": {
+      "type": "object",
+      "required": [
+        "items"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/review_item"
+          }
+        }
+      }
+    },
+    "answer_review": {
+      "type": "object",
+      "required": [
+        "answer"
+      ],
+      "additionalProperties": false,
+      "description": "record = it was this one (a catalog id or artist+title); guest = a guest's record; skip; undo = an automatic add was wrong; not_mine = a candidate isn't yours.",
+      "properties": {
+        "answer": {
+          "enum": [
+            "record",
+            "guest",
+            "skip",
+            "undo",
+            "not_mine"
+          ]
+        },
+        "record": {
+          "$ref": "#/$defs/record_choice"
+        }
+      },
+      "if": {
+        "properties": {
+          "answer": {
+            "const": "record"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "record"
+        ]
+      }
+    },
+    "review_answered": {
+      "type": "object",
+      "required": [
+        "id",
+        "answer"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "answer": {
+          "enum": [
+            "record",
+            "guest",
+            "skip",
+            "undo",
+            "not_mine"
+          ]
+        },
+        "record": {
+          "type": "object"
+        }
+      }
+    },
+    "cover_option": {
+      "type": "object",
+      "required": [
+        "id",
+        "source",
+        "label",
+        "url",
+        "thumb"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9-]{1,40}$"
+        },
+        "source": {
+          "enum": [
+            "current",
+            "coverartarchive",
+            "discogs",
+            "photo"
+          ]
+        },
+        "label": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string",
+          "minLength": 1
+        },
+        "thumb": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "cover_options": {
+      "type": "object",
+      "required": [
+        "record_id",
+        "options"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "record_id": {
+          "$ref": "event.schema.json#/$defs/record_id"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/cover_option"
+          }
+        }
+      }
+    },
+    "set_cover": {
+      "type": "object",
+      "required": [
+        "option"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "option": {
+          "type": "string",
+          "pattern": "^[a-z0-9-]{1,40}$"
+        }
+      }
+    },
+    "intake_side": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "item",
+        "photo",
+        "type",
+        "status",
+        "rotation"
+      ],
+      "description": "One label or sleeve found in a photo (an item), and what was read from it.",
+      "properties": {
+        "item": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "photo": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "type": {
+          "enum": [
+            "label",
+            "cover"
+          ]
+        },
+        "status": {
+          "enum": [
+            "reading",
+            "read",
+            "failed"
+          ]
+        },
+        "rotation": {
+          "enum": [
+            0,
+            90,
+            180,
+            270
+          ]
+        },
+        "side": {
+          "type": "string",
+          "pattern": "^[A-H]$"
+        },
+        "title": {
+          "type": "string"
+        },
+        "crop": {
+          "type": "string",
+          "pattern": "^[0-9]+-r[0-9]{1,3}\\.jpg$"
+        },
+        "error": {
+          "type": "string"
+        },
+        "read": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "intake_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "record_id",
+        "status",
+        "artist",
+        "title",
+        "matched"
+      ],
+      "description": "Where a filed record went: a candidate waiting in Review, a record you already own, or (a photo taken for a Review item) confirmed as that item's answer.",
+      "properties": {
+        "record_id": {
+          "$ref": "event.schema.json#/$defs/record_id"
+        },
+        "status": {
+          "enum": [
+            "candidate",
+            "owned",
+            "confirmed"
+          ]
+        },
+        "artist": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "matched": {
+          "type": "boolean"
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "review": {
+          "type": "string"
+        }
+      }
+    },
+    "intake_record": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "status",
+        "kind",
+        "at",
+        "sides"
+      ],
+      "description": "A record being taken in: its sides (labels) or sleeve, and what you've said it is.",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "status": {
+          "enum": [
+            "reading",
+            "open",
+            "filed",
+            "dismissed"
+          ]
+        },
+        "kind": {
+          "enum": [
+            "7\"",
+            "10\"",
+            "12\"",
+            "LP"
+          ]
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "artist": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "catno": {
+          "type": "string"
+        },
+        "shelf": {
+          "type": "string"
+        },
+        "error": {
+          "type": "string"
+        },
+        "filed_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "sides": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/intake_side"
+          }
+        },
+        "result": {
+          "$ref": "#/$defs/intake_result"
+        },
+        "review": {
+          "type": "string",
+          "description": "The Review item this photo was taken for."
+        }
+      }
+    },
+    "intake_photo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "at",
+        "status"
+      ],
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "status": {
+          "enum": [
+            "queued",
+            "reading",
+            "read",
+            "failed"
+          ]
+        },
+        "found": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "error": {
+          "type": "string"
+        },
+        "review": {
+          "type": "string",
+          "description": "The Review item this photo was taken for."
+        }
+      }
+    },
+    "intake_page": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reader",
+        "photos",
+        "records"
+      ],
+      "description": "Photos still being read (and today's), records to check (oldest first), then this week's filed ones.",
+      "properties": {
+        "reader": {
+          "type": "string"
+        },
+        "photos": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/intake_photo"
+          }
+        },
+        "records": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/intake_record"
+          }
+        }
+      }
+    },
+    "intake_accepted": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "photo_id",
+        "status",
+        "reader"
+      ],
+      "properties": {
+        "photo_id": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "status": {
+          "const": "queued"
+        },
+        "reader": {
+          "type": "string"
+        }
+      }
+    },
+    "intake_update": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "What a record is (only what you send changes; null or empty clears). sides: per item, its side letter and song.",
+      "properties": {
+        "artist": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 300
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 300
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 300
+        },
+        "catno": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 300
+        },
+        "shelf": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 300
+        },
+        "kind": {
+          "enum": [
+            "7\"",
+            "10\"",
+            "12\"",
+            "LP"
+          ]
+        },
+        "sides": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "item"
+            ],
+            "properties": {
+              "item": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "side": {
+                "type": "string",
+                "pattern": "^[A-H]$"
+              },
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 300
+              }
+            }
+          }
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 300,
+          "description": "fileIntake: what it is, picked from its lookup (or a link), or 'printed'."
+        },
+        "played_side": {
+          "$ref": "event.schema.json#/$defs/side",
+          "description": "fileIntake for a Review item: the side that was played."
+        }
+      }
+    },
+    "intake_rotate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "by"
+      ],
+      "properties": {
+        "by": {
+          "enum": [
+            90,
+            180,
+            270
+          ]
+        }
+      }
+    },
+    "intake_merge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "with"
+      ],
+      "description": "Another intake record that is the same record (the other side of a single): its sides join this one.",
+      "properties": {
+        "with": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "proposal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "sides"
+      ],
+      "description": "A record you own, as read from a photo: the catalog finds it at a source or makes it from what's printed.",
+      "properties": {
+        "artist": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "kind": {
+          "enum": [
+            "7\"",
+            "10\"",
+            "12\"",
+            "LP"
+          ]
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "sides": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "title"
+            ],
+            "properties": {
+              "side": {
+                "type": "string",
+                "pattern": "^[A-H]$"
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              }
+            }
+          }
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "catno": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "shelf": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "photo": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "file"
+          ],
+          "description": "A crop on the intake component (urls.intake): fetched as a cover option.",
+          "properties": {
+            "file": {
+              "type": "string",
+              "pattern": "^[0-9]+-r[0-9]{1,3}\\.jpg$"
+            }
+          }
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 300,
+          "description": "What it is, picked from a lookup (a source ref or link, or a catalog record id), or 'printed': make it from what's printed. Absent: the catalog looks it up itself and takes the first match."
+        },
+        "review": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "A review item the photo was taken for: it is answered with this record."
+        },
+        "side": {
+          "$ref": "event.schema.json#/$defs/side",
+          "description": "The side played (with review)."
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "ref"
+          ]
+        },
+        {
+          "required": [
+            "artist",
+            "title"
+          ]
+        },
+        {
+          "required": [
+            "artist"
+          ],
+          "properties": {
+            "sides": {
+              "minItems": 1
+            }
+          }
+        }
+      ]
+    },
+    "component_state": {
+      "enum": [
+        "green",
+        "yellow",
+        "red"
+      ],
+      "description": "green = doing what it was told (including off, when told to be off); yellow = working, but idle or only partly; red = told to do something it can't: needs you."
+    },
+    "component_active": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "reason"
+      ],
+      "properties": {
+        "state": {
+          "$ref": "#/$defs/component_state"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "component_detail": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "label",
+        "value"
+      ],
+      "properties": {
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "value": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/component_state"
+        }
+      }
+    },
+    "component_action": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "label"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,39}$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "confirm": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Ask this before running it."
+        }
+      }
+    },
+    "component_status": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "component",
+        "version",
+        "started_at",
+        "uptime_s",
+        "active",
+        "details",
+        "actions"
+      ],
+      "description": "What a component says about itself. Heartbeat is not here: the caller measures it (an answer, in time, matching this).",
+      "properties": {
+        "component": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string"
+        },
+        "started_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "uptime_s": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "active": {
+          "$ref": "#/$defs/component_active"
+        },
+        "details": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/component_detail"
+          }
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/component_action"
+          },
+          "description": "What it accepts; every component accepts restart."
+        }
+      }
+    },
+    "component_action_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action",
+        "ok",
+        "message",
+        "restarting"
+      ],
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "message": {
+          "type": "string"
+        },
+        "restarting": {
+          "type": "boolean",
+          "description": "It answered and is about to exit; its service manager starts it again."
+        }
+      }
+    },
+    "source_option": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ref",
+        "source",
+        "artist",
+        "title",
+        "year",
+        "type",
+        "url",
+        "thumb",
+        "record_id"
+      ],
+      "properties": {
+        "ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source": {
+          "type": "string"
+        },
+        "artist": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "year": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "type": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "thumb": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "record_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Already in your catalog as this record."
+        }
+      }
+    },
+    "source_search": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "artist",
+        "title",
+        "options",
+        "notes"
+      ],
+      "description": "Records you own by the artist first (source catalog), then each lookup source's matches.",
+      "properties": {
+        "artist": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/source_option"
+          }
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "length_option": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "label",
+        "lengths"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "enum": [
+            "observed",
+            "public"
+          ],
+          "description": "observed = from your plays (approximate); public = a pressing's published lengths."
+        },
+        "label": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lengths": {
+          "type": "object",
+          "propertyNames": {
+            "minLength": 1,
+            "maxLength": 16
+          },
+          "additionalProperties": {
+            "type": "number",
+            "minimum": 10,
+            "maximum": 3600
+          }
+        },
+        "counts": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "description": "observed: how many plays each length comes from."
+        }
+      }
+    },
+    "length_options": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "record_id",
+        "artist",
+        "title",
+        "tracks",
+        "options"
+      ],
+      "properties": {
+        "record_id": {
+          "type": "string"
+        },
+        "artist": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "tracks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "n",
+              "title",
+              "len",
+              "measured"
+            ],
+            "properties": {
+              "n": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "len": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "measured": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/length_option"
+          }
+        }
+      }
+    },
+    "set_lengths": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "option"
+      ],
+      "properties": {
+        "option": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "mode": {
+          "enum": [
+            "fill",
+            "replace"
+          ],
+          "default": "fill",
+          "description": "fill = only tracks with no length; replace = every track the option has."
+        }
+      }
+    },
+    "lengths_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "record_id",
+        "option",
+        "mode",
+        "changed",
+        "record"
+      ],
+      "properties": {
+        "record_id": {
+          "type": "string"
+        },
+        "option": {
+          "type": "string"
+        },
+        "mode": {
+          "enum": [
+            "fill",
+            "replace"
+          ]
+        },
+        "changed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "record": {
+          "$ref": "catalog.schema.json#/$defs/album"
+        }
+      }
+    },
+    "raw_print": {
+      "type": "array",
+      "minItems": 6,
+      "maxItems": 6,
+      "items": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "description": "One print before hashing: three event points [t1, f1, t2, f2, t3, f3], t in engine time steps on the play's clock (olaf: 128 samples at 16 kHz = 8 ms), f in frequency bins. The store hashes them, so a lookup can re-hash over a speed grid (a turntable running off speed)."
+    },
+    "print_engine": {
+      "type": "object",
+      "required": [
+        "name",
+        "version"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "x-open-enum": true,
+          "enum": [
+            "olaf"
+          ]
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "description": "What extracted the prints. A store indexes one engine; prints from another are refused (409)."
+    },
+    "play_open": {
+      "type": "object",
+      "required": [
+        "key",
+        "started",
+        "engine"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+          "description": "The caller's id for this play: opening the same key again returns the same play (a retry after a restart doesn't make a second one)."
+        },
+        "started": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Wall time of t = 0."
+        },
+        "engine": {
+          "$ref": "#/$defs/print_engine"
+        }
+      }
+    },
+    "play_opened": {
+      "type": "object",
+      "required": [
+        "play_id",
+        "created",
+        "fp_count",
+        "next_seq"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "play_id": {
+          "$ref": "event.schema.json#/$defs/play_id"
+        },
+        "created": {
+          "type": "boolean"
+        },
+        "fp_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "next_seq": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The first batch not stored yet."
+        }
+      }
+    },
+    "play_prints": {
+      "type": "object",
+      "required": [
+        "seq",
+        "prints"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "seq": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Batch number from 0; a batch already stored is acknowledged, not added twice."
+        },
+        "prints": {
+          "type": "array",
+          "maxItems": 20000,
+          "items": {
+            "$ref": "#/$defs/raw_print"
+          }
+        }
+      }
+    },
+    "prints_added": {
+      "type": "object",
+      "required": [
+        "play_id",
+        "fp_count",
+        "next_seq"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "play_id": {
+          "$ref": "event.schema.json#/$defs/play_id"
+        },
+        "fp_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "next_seq": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "play_mark": {
+      "type": "object",
+      "required": [
+        "start_t",
+        "source"
+      ],
+      "additionalProperties": false,
+      "description": "Where a track starts on the play's clock, how that is known, and what was heard there.",
+      "properties": {
+        "start_t": {
+          "type": "number",
+          "description": "Negative = the play began inside this track."
+        },
+        "end_t": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "source": {
+          "enum": [
+            "gap",
+            "local",
+            "recognizer",
+            "length",
+            "manual"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "artist": {
+          "type": "string"
+        },
+        "shazam_key": {
+          "type": "string"
+        },
+        "isrc": {
+          "type": "string"
+        }
+      }
+    },
+    "play_close": {
+      "type": "object",
+      "required": [
+        "duration_s",
+        "marks"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "duration_s": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Without the silence that ended it."
+        },
+        "record_id": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "event.schema.json#/$defs/record_id"
+            }
+          ],
+          "description": "The record the identifier settled on; absent / null = unknown (pending)."
+        },
+        "side": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "event.schema.json#/$defs/side"
+            }
+          ]
+        },
+        "how": {
+          "x-open-enum": true,
+          "enum": [
+            "local",
+            "announced",
+            "recognizer"
+          ]
+        },
+        "marks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/play_mark"
+          }
+        },
+        "reason": {
+          "type": "string",
+          "description": "Set to reject the play outright (e.g. too short to keep)."
+        }
+      }
+    },
+    "play_closed": {
+      "type": "object",
+      "required": [
+        "play_id",
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "play_id": {
+          "$ref": "event.schema.json#/$defs/play_id"
+        },
+        "status": {
+          "x-open-enum": true,
+          "enum": [
+            "labelled",
+            "provisional",
+            "pending",
+            "rejected"
+          ]
+        },
+        "quality": {
+          "enum": [
+            "clean",
+            "partial",
+            "suspect"
+          ]
+        },
+        "coverage": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "qscore": {
+          "type": "number",
+          "minimum": 0
+        },
+        "record_id": {
+          "$ref": "event.schema.json#/$defs/record_id"
+        },
+        "side": {
+          "$ref": "event.schema.json#/$defs/side"
+        },
+        "tracks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "start_t",
+              "verdict"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "pos": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "start_t": {
+                "type": "number"
+              },
+              "verdict": {
+                "enum": [
+                  "ok",
+                  "partial",
+                  "shifted",
+                  "inferred",
+                  "split",
+                  "assumed",
+                  "unknown",
+                  "short",
+                  "long",
+                  "cut"
+                ]
+              }
+            }
+          }
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "superseded": {
+          "type": "array",
+          "items": {
+            "$ref": "event.schema.json#/$defs/play_id"
+          },
+          "description": "Plays of the same side retired to keep the best keep_per_side."
+        }
+      }
+    },
+    "record_detach": {
+      "type": "object",
+      "required": [
+        "record_id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "record_id": {
+          "$ref": "event.schema.json#/$defs/record_id"
+        },
+        "reason": {
+          "type": "string"
+        }
+      }
+    },
+    "prints_query": {
+      "type": "object",
+      "required": [
+        "prints"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "prints": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 5000,
+          "items": {
+            "$ref": "#/$defs/raw_print"
+          },
+          "description": "A clip's prints (t on the clip's own clock)."
+        },
+        "record_id": {
+          "$ref": "event.schema.json#/$defs/record_id",
+          "description": "Try this record's sides first (the one playing)."
+        },
+        "exclude_play": {
+          "$ref": "event.schema.json#/$defs/play_id",
+          "description": "The play being built (never match yourself)."
+        },
+        "learn": {
+          "type": "boolean",
+          "default": true,
+          "description": "false = answer without learning from it (the speed prior, hit statistics): a shadow identifier's lookups."
+        },
+        "min_rare": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Distinctive prints the clip needs before it's looked up (default: the store's own, 40). The identifier lowers it through a long quiet intro (decision 71)."
+        }
+      }
+    },
+    "prints_match": {
+      "type": "object",
+      "required": [
+        "thin",
+        "match"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "thin": {
+          "type": "boolean",
+          "description": "Too few distinctive prints to look up: ask again with more audio."
+        },
+        "match": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "required": [
+                "play_id",
+                "t",
+                "speed",
+                "score",
+                "second",
+                "confident"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "play_id": {
+                  "$ref": "event.schema.json#/$defs/play_id"
+                },
+                "t": {
+                  "type": "number",
+                  "description": "Where on that play the clip's end lines up (s)."
+                },
+                "speed": {
+                  "type": "number",
+                  "description": "This turntable relative to that play (+0.005 = 0.5% fast)."
+                },
+                "score": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "second": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "confident": {
+                  "type": "boolean"
+                },
+                "track": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "record_id",
+                        "side",
+                        "pos",
+                        "title",
+                        "start_t"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "record_id": {
+                          "$ref": "event.schema.json#/$defs/record_id"
+                        },
+                        "side": {
+                          "$ref": "event.schema.json#/$defs/side"
+                        },
+                        "pos": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "n": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "artist": {
+                          "type": "string"
+                        },
+                        "start_t": {
+                          "type": "number"
+                        },
+                        "end_t": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "isrc": {
+                          "type": "string"
+                        },
+                        "shazam_key": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "rare": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How many distinctive prints the clip had."
+        }
+      }
+    },
+    "play_split": {
+      "type": "object",
+      "required": [
+        "at_s"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "at_s": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Where on the play's clock the other record starts."
+        }
+      }
+    },
+    "play_split_result": {
+      "type": "object",
+      "required": [
+        "play_id",
+        "rest",
+        "fp_count"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "play_id": {
+          "$ref": "event.schema.json#/$defs/play_id",
+          "description": "The new play: everything before at_s (close it next)."
+        },
+        "rest": {
+          "$ref": "event.schema.json#/$defs/play_id",
+          "description": "The play still building (from at_s on)."
+        },
+        "fp_count": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "stored_sides": {
+      "type": "object",
+      "required": [
+        "record_id",
+        "sides"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "record_id": {
+          "$ref": "event.schema.json#/$defs/record_id"
+        },
+        "sides": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "side",
+              "labelled"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "side": {
+                "$ref": "event.schema.json#/$defs/side"
+              },
+              "labelled": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "first": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Letterless records: the first catalog track (1-based) heard on this side."
+              },
+              "last": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    "id_log": {
+      "type": "object",
+      "required": [
+        "entries"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "entries": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 500,
+          "items": {
+            "type": "object",
+            "required": [
+              "source",
+              "result"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "source": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                "description": "local, or a recognizer."
+              },
+              "play_id": {
+                "$ref": "event.schema.json#/$defs/play_id"
+              },
+              "t": {
+                "type": "number"
+              },
+              "match_play": {
+                "$ref": "event.schema.json#/$defs/play_id"
+              },
+              "match_t": {
+                "type": "number"
+              },
+              "speed": {
+                "type": "number"
+              },
+              "score": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "second": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "ms": {
+                "type": "number",
+                "minimum": 0
+              },
+              "result": {
+                "type": "string",
+                "maxLength": 300,
+                "description": "What it said: a title, none, thin, held..."
+              }
+            }
+          }
+        }
+      }
+    },
+    "id_logged": {
+      "type": "object",
+      "required": [
+        "logged"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "logged": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "lookup_request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "for"
+      ],
+      "description": "What to look a record up by (decision 73). item = a review item: its play's songs, the other side's when the record was turned over, and the play's length count. The rest is what's printed on a label or sleeve. intake + photo = the intake record (and crop) it was read from: picking an option files that record.",
+      "properties": {
+        "for": {
+          "type": "string",
+          "pattern": "^(review|intake):[A-Za-z0-9:._-]{1,200}$",
+          "description": "What the lookup is for: review:<item id> or intake:<intake record id>. A new lookup for the same one replaces the last."
+        },
+        "item": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "artist": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "catno": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "kind": {
+          "enum": [
+            "7\"",
+            "10\"",
+            "12\"",
+            "LP"
+          ]
+        },
+        "songs": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "description": "Songs printed on its labels."
+        },
+        "intake": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "photo": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "file"
+          ],
+          "description": "A crop on the intake component (urls.intake): fetched as a cover option.",
+          "properties": {
+            "file": {
+              "type": "string",
+              "pattern": "^[0-9]+-r[0-9]{1,3}\\.jpg$"
+            }
+          }
+        }
+      }
+    },
+    "lookup_option": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ref",
+        "source",
+        "artist",
+        "title",
+        "score",
+        "reasons"
+      ],
+      "description": "A record a lookup found, scored like a Review candidate. ref answers a review item (record: {ref}) or files an intake record (fileIntake ref); record_id = already in the catalog as this record.",
+      "properties": {
+        "ref": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 300
+        },
+        "source": {
+          "type": "string"
+        },
+        "artist": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "year": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "thumb": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "record_id": {
+          "$ref": "event.schema.json#/$defs/record_id"
+        },
+        "side": {
+          "$ref": "event.schema.json#/$defs/side"
+        },
+        "score": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "lookup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "for",
+        "status",
+        "started",
+        "evidence",
+        "options",
+        "notes"
+      ],
+      "description": "A lookup: running, then done (options best first; best = one clearly ahead) or failed (error).",
+      "properties": {
+        "for": {
+          "type": "string",
+          "pattern": "^(review|intake):[A-Za-z0-9:._-]{1,200}$",
+          "description": "What the lookup is for: review:<item id> or intake:<intake record id>. A new lookup for the same one replaces the last."
+        },
+        "status": {
+          "enum": [
+            "running",
+            "done",
+            "failed"
+          ]
+        },
+        "started": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "finished": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "error": {
+          "type": "string"
+        },
+        "item": {
+          "type": "string"
+        },
+        "intake": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "photo": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "file"
+          ],
+          "description": "A crop on the intake component (urls.intake): fetched as a cover option.",
+          "properties": {
+            "file": {
+              "type": "string",
+              "pattern": "^[0-9]+-r[0-9]{1,3}\\.jpg$"
+            }
+          }
+        },
+        "evidence": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "What it was looked up by.",
+          "properties": {
+            "songs": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "flip": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "secs": {
+              "type": "number",
+              "minimum": 0
             },
             "artist": {
-             "type": "string"
+              "type": "string"
             },
-            "start_t": {
-             "type": "number"
+            "title": {
+              "type": "string"
             },
-            "end_t": {
-             "type": [
-              "number",
-              "null"
-             ]
+            "label": {
+              "type": "string"
             },
-            "isrc": {
-             "type": "string"
+            "catno": {
+              "type": "string"
             },
-            "shazam_key": {
-             "type": "string"
+            "kind": {
+              "enum": [
+                "7\"",
+                "10\"",
+                "12\"",
+                "LP"
+              ]
+            },
+            "printed_songs": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
             }
-           }
           }
-         ]
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/lookup_option"
+          }
+        },
+        "best": {
+          "type": "string"
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
-       }
       }
-     ]
     },
-    "rare": {
-     "type": "integer",
-     "minimum": 0,
-     "description": "How many distinctive prints the clip had."
-    }
-   }
-  },
-  "play_split": {
-   "type": "object",
-   "required": [
-    "at_s"
-   ],
-   "additionalProperties": false,
-   "properties": {
-    "at_s": {
-     "type": "number",
-     "exclusiveMinimum": 0,
-     "description": "Where on the play's clock the other record starts."
-    }
-   }
-  },
-  "play_split_result": {
-   "type": "object",
-   "required": [
-    "play_id",
-    "rest",
-    "fp_count"
-   ],
-   "additionalProperties": false,
-   "properties": {
-    "play_id": {
-     "$ref": "event.schema.json#/$defs/play_id",
-     "description": "The new play: everything before at_s (close it next)."
-    },
-    "rest": {
-     "$ref": "event.schema.json#/$defs/play_id",
-     "description": "The play still building (from at_s on)."
-    },
-    "fp_count": {
-     "type": "integer",
-     "minimum": 0
-    }
-   }
-  },
-  "stored_sides": {
-   "type": "object",
-   "required": [
-    "record_id",
-    "sides"
-   ],
-   "additionalProperties": false,
-   "properties": {
-    "record_id": {
-     "$ref": "event.schema.json#/$defs/record_id"
-    },
-    "sides": {
-     "type": "array",
-     "items": {
-      "type": "object",
-      "required": [
-       "side",
-       "labelled"
-      ],
-      "additionalProperties": false,
-      "properties": {
-       "side": {
-        "$ref": "event.schema.json#/$defs/side"
-       },
-       "labelled": {
-        "type": "integer",
-        "minimum": 1
-       },
-       "first": {
-        "type": "integer",
-        "minimum": 1,
-        "description": "Letterless records: the first catalog track (1-based) heard on this side."
-       },
-       "last": {
-        "type": "integer",
-        "minimum": 1
-       }
-      }
-     }
-    }
-   }
-  },
-  "id_log": {
-   "type": "object",
-   "required": [
-    "entries"
-   ],
-   "additionalProperties": false,
-   "properties": {
-    "entries": {
-     "type": "array",
-     "minItems": 1,
-     "maxItems": 500,
-     "items": {
-      "type": "object",
-      "required": [
-       "source",
-       "result"
-      ],
-      "additionalProperties": false,
-      "properties": {
-       "at": {
-        "type": "string",
-        "format": "date-time"
-       },
-       "source": {
-        "type": "string",
-        "pattern": "^[a-z][a-z0-9_-]{0,31}$",
-        "description": "local, or a recognizer."
-       },
-       "play_id": {
-        "$ref": "event.schema.json#/$defs/play_id"
-       },
-       "t": {
-        "type": "number"
-       },
-       "match_play": {
-        "$ref": "event.schema.json#/$defs/play_id"
-       },
-       "match_t": {
-        "type": "number"
-       },
-       "speed": {
-        "type": "number"
-       },
-       "score": {
-        "type": "integer",
-        "minimum": 0
-       },
-       "second": {
-        "type": "integer",
-        "minimum": 0
-       },
-       "ms": {
-        "type": "number",
-        "minimum": 0
-       },
-       "result": {
-        "type": "string",
-        "maxLength": 300,
-        "description": "What it said: a title, none, thin, held..."
-       }
-      }
-     }
-    }
-   }
-  },
-  "id_logged": {
-   "type": "object",
-   "required": [
-    "logged"
-   ],
-   "additionalProperties": false,
-   "properties": {
-    "logged": {
-     "type": "integer",
-     "minimum": 0
-    }
-   }
-  },
-  "lookup_request": {
-   "type": "object",
-   "additionalProperties": false,
-   "required": [
-    "for"
-   ],
-   "description": "What to look a record up by (decision 73). item = a review item: its play's songs, the other side's when the record was turned over, and the play's length count. The rest is what's printed on a label or sleeve. intake + photo = the intake record (and crop) it was read from: picking an option files that record.",
-   "properties": {
-    "for": {
-     "type": "string",
-     "pattern": "^(review|intake):[A-Za-z0-9:._-]{1,200}$",
-     "description": "What the lookup is for: review:<item id> or intake:<intake record id>. A new lookup for the same one replaces the last."
-    },
-    "item": {
-     "type": "string",
-     "minLength": 1,
-     "maxLength": 200
-    },
-    "artist": {
-     "type": "string",
-     "maxLength": 300
-    },
-    "title": {
-     "type": "string",
-     "maxLength": 300
-    },
-    "label": {
-     "type": "string",
-     "maxLength": 300
-    },
-    "catno": {
-     "type": "string",
-     "maxLength": 100
-    },
-    "kind": {
-     "enum": [
-      "7\"",
-      "10\"",
-      "12\"",
-      "LP"
-     ]
-    },
-    "songs": {
-     "type": "array",
-     "maxItems": 8,
-     "items": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 300
-     },
-     "description": "Songs printed on its labels."
-    },
-    "intake": {
-     "type": "integer",
-     "minimum": 1
-    },
-    "photo": {
-     "type": "object",
-     "additionalProperties": false,
-     "required": [
-      "file"
-     ],
-     "description": "A crop on the intake component (urls.intake): fetched as a cover option.",
-     "properties": {
-      "file": {
-       "type": "string",
-       "pattern": "^[0-9]+-r[0-9]{1,3}\\.jpg$"
-      }
-     }
-    }
-   }
-  },
-  "lookup_option": {
-   "type": "object",
-   "additionalProperties": false,
-   "required": [
-    "ref",
-    "source",
-    "artist",
-    "title",
-    "score",
-    "reasons"
-   ],
-   "description": "A record a lookup found, scored like a Review candidate. ref answers a review item (record: {ref}) or files an intake record (fileIntake ref); record_id = already in the catalog as this record.",
-   "properties": {
-    "ref": {
-     "type": "string",
-     "minLength": 3,
-     "maxLength": 300
-    },
-    "source": {
-     "type": "string"
-    },
-    "artist": {
-     "type": "string"
-    },
-    "title": {
-     "type": "string"
-    },
-    "year": {
-     "type": "string"
-    },
-    "kind": {
-     "type": "string"
-    },
-    "thumb": {
-     "type": "string"
-    },
-    "url": {
-     "type": "string"
-    },
-    "record_id": {
-     "$ref": "event.schema.json#/$defs/record_id"
-    },
-    "side": {
-     "$ref": "event.schema.json#/$defs/side"
-    },
-    "score": {
-     "type": "number",
-     "minimum": 0,
-     "maximum": 1
-    },
-    "reasons": {
-     "type": "array",
-     "items": {
-      "type": "string",
-      "minLength": 1
-     }
-    }
-   }
-  },
-  "lookup": {
-   "type": "object",
-   "additionalProperties": false,
-   "required": [
-    "for",
-    "status",
-    "started",
-    "evidence",
-    "options",
-    "notes"
-   ],
-   "description": "A lookup: running, then done (options best first; best = one clearly ahead) or failed (error).",
-   "properties": {
-    "for": {
-     "type": "string",
-     "pattern": "^(review|intake):[A-Za-z0-9:._-]{1,200}$",
-     "description": "What the lookup is for: review:<item id> or intake:<intake record id>. A new lookup for the same one replaces the last."
-    },
-    "status": {
-     "enum": [
-      "running",
-      "done",
-      "failed"
-     ]
-    },
-    "started": {
-     "type": "string",
-     "format": "date-time"
-    },
-    "finished": {
-     "type": "string",
-     "format": "date-time"
-    },
-    "error": {
-     "type": "string"
-    },
-    "item": {
-     "type": "string"
-    },
-    "intake": {
-     "type": "integer",
-     "minimum": 1
-    },
-    "photo": {
-     "type": "object",
-     "additionalProperties": false,
-     "required": [
-      "file"
-     ],
-     "description": "A crop on the intake component (urls.intake): fetched as a cover option.",
-     "properties": {
-      "file": {
-       "type": "string",
-       "pattern": "^[0-9]+-r[0-9]{1,3}\\.jpg$"
-      }
-     }
-    },
-    "evidence": {
-     "type": "object",
-     "additionalProperties": false,
-     "description": "What it was looked up by.",
-     "properties": {
-      "songs": {
-       "type": "array",
-       "items": {
-        "type": "string"
-       }
-      },
-      "flip": {
-       "type": "array",
-       "items": {
-        "type": "string"
-       }
-      },
-      "secs": {
-       "type": "number",
-       "minimum": 0
-      },
-      "artist": {
-       "type": "string"
-      },
-      "title": {
-       "type": "string"
-      },
-      "label": {
-       "type": "string"
-      },
-      "catno": {
-       "type": "string"
-      },
-      "kind": {
-       "enum": [
-        "7\"",
-        "10\"",
-        "12\"",
-        "LP"
-       ]
-      },
-      "printed_songs": {
-       "type": "array",
-       "items": {
-        "type": "string"
-       }
-      }
-     }
-    },
-    "options": {
-     "type": "array",
-     "items": {
-      "$ref": "#/$defs/lookup_option"
-     }
-    },
-    "best": {
-     "type": "string"
-    },
-    "notes": {
-     "type": "array",
-     "items": {
-      "type": "string"
-     }
-    }
-   }
-  },
-  "lookup_page": {
-   "type": "object",
-   "additionalProperties": false,
-   "required": [
-    "lookups"
-   ],
-   "properties": {
-    "lookups": {
-     "type": "array",
-     "items": {
-      "$ref": "#/$defs/lookup"
-     }
-    }
-   }
-  },
-  "take_summary": {
-   "type": "object",
-   "additionalProperties": false,
-   "required": [
-    "take",
-    "kept",
-    "recorded",
-    "seconds",
-    "pinned",
-    "songs"
-   ],
-   "description": "One archived take of a side (decision 74). kept = best (the side's master), fill (holds songs the master lacks), spare (pruned after prune_after), null (not ranked yet).",
-   "properties": {
-    "take": {
-     "type": "string",
-     "pattern": "^[A-Za-z0-9_-]{1,64}$"
-    },
-    "kept": {
-     "enum": [
-      "best",
-      "fill",
-      "spare",
-      null
-     ]
-    },
-    "recorded": {
-     "type": "string",
-     "format": "date-time"
-    },
-    "seconds": {
-     "type": "number",
-     "minimum": 0
-    },
-    "music_s": {
-     "type": "number",
-     "minimum": 0,
-     "description": "Between the lead-in and the run-out."
-    },
-    "clipped": {
-     "type": "integer",
-     "minimum": 0
-    },
-    "peak_db": {
-     "type": "number"
-    },
-    "floor_db": {
-     "type": "number"
-    },
-    "quality": {
-     "type": "number"
-    },
-    "bytes": {
-     "type": "integer",
-     "minimum": 0
-    },
-    "pinned": {
-     "type": "boolean",
-     "description": "Chosen by hand as the side's master (pinTake)."
-    },
-    "prune_after": {
-     "type": "string",
-     "format": "date-time"
-    },
-    "songs": {
-     "type": "array",
-     "items": {
-      "type": "string"
-     },
-     "description": "Songs the recognizer heard in it."
-    }
-   }
-  },
-  "takes_page": {
-   "type": "object",
-   "additionalProperties": false,
-   "required": [
-    "record_id",
-    "sides",
-    "waiting"
-   ],
-   "properties": {
-    "record_id": {
-     "$ref": "event.schema.json#/$defs/record_id"
-    },
-    "sides": {
-     "type": "array",
-     "items": {
+    "lookup_page": {
       "type": "object",
       "additionalProperties": false,
       "required": [
-       "takes"
+        "lookups"
       ],
       "properties": {
-       "side": {
-        "$ref": "event.schema.json#/$defs/side"
-       },
-       "pinned": {
-        "type": "string",
-        "pattern": "^[A-Za-z0-9_-]{1,64}$"
-       },
-       "takes": {
-        "type": "array",
-        "items": {
-         "$ref": "#/$defs/take_summary"
+        "lookups": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/lookup"
+          }
         }
-       }
       }
-     }
     },
-    "waiting": {
-     "type": "integer",
-     "minimum": 0,
-     "description": "Takes in incoming/ already labelled with this record."
+    "take_summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "take",
+        "kept",
+        "recorded",
+        "seconds",
+        "pinned",
+        "songs"
+      ],
+      "description": "One archived take of a side (decision 74). kept = best (the side's master), fill (holds songs the master lacks), spare (pruned after prune_after), null (not ranked yet).",
+      "properties": {
+        "take": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "kept": {
+          "enum": [
+            "best",
+            "fill",
+            "spare",
+            null
+          ]
+        },
+        "recorded": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "seconds": {
+          "type": "number",
+          "minimum": 0
+        },
+        "music_s": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Between the lead-in and the run-out."
+        },
+        "clipped": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "peak_db": {
+          "type": "number"
+        },
+        "floor_db": {
+          "type": "number"
+        },
+        "quality": {
+          "type": "number"
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "pinned": {
+          "type": "boolean",
+          "description": "Chosen by hand as the side's master (pinTake)."
+        },
+        "prune_after": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "songs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Songs the recognizer heard in it."
+        }
+      }
     },
-    "grace_days": {
-     "type": "number",
-     "minimum": 0
+    "takes_page": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "record_id",
+        "sides",
+        "waiting"
+      ],
+      "properties": {
+        "record_id": {
+          "$ref": "event.schema.json#/$defs/record_id"
+        },
+        "sides": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "takes"
+            ],
+            "properties": {
+              "side": {
+                "$ref": "event.schema.json#/$defs/side"
+              },
+              "pinned": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,64}$"
+              },
+              "takes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/take_summary"
+                }
+              }
+            }
+          }
+        },
+        "waiting": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Takes in incoming/ already labelled with this record."
+        },
+        "grace_days": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "take_changed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "take",
+        "record_id",
+        "side"
+      ],
+      "properties": {
+        "take": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "record_id": {
+          "$ref": "event.schema.json#/$defs/record_id"
+        },
+        "side": {
+          "$ref": "event.schema.json#/$defs/side"
+        },
+        "kept": {
+          "enum": [
+            "best",
+            "fill",
+            "spare",
+            null
+          ]
+        },
+        "pinned": {
+          "type": "boolean"
+        },
+        "deleted": {
+          "type": "boolean"
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "play_reject": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Why (kept as the play's note)."
+        }
+      }
+    },
+    "public_now": {
+      "description": "GET /api/now (public): GET /now less play_id and prep.",
+      "allOf": [
+        {
+          "$ref": "now.schema.json"
+        }
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "play_id"
+            ]
+          },
+          {
+            "required": [
+              "prep"
+            ]
+          }
+        ]
+      }
     }
-   }
-  },
-  "take_changed": {
-   "type": "object",
-   "additionalProperties": false,
-   "required": [
-    "take",
-    "record_id",
-    "side"
-   ],
-   "properties": {
-    "take": {
-     "type": "string",
-     "pattern": "^[A-Za-z0-9_-]{1,64}$"
-    },
-    "record_id": {
-     "$ref": "event.schema.json#/$defs/record_id"
-    },
-    "side": {
-     "$ref": "event.schema.json#/$defs/side"
-    },
-    "kept": {
-     "enum": [
-      "best",
-      "fill",
-      "spare",
-      null
-     ]
-    },
-    "pinned": {
-     "type": "boolean"
-    },
-    "deleted": {
-     "type": "boolean"
-    },
-    "bytes": {
-     "type": "integer",
-     "minimum": 0
-    }
-   }
-  },
-  "play_reject": {
-   "type": "object",
-   "additionalProperties": false,
-   "properties": {
-    "reason": {
-     "type": "string",
-     "minLength": 1,
-     "maxLength": 200,
-     "description": "Why (kept as the play's note)."
-    }
-   }
   }
- }
 }

@@ -573,11 +573,6 @@
           "default": false,
           "description": "Party requests (off by default)."
         },
-        "presence": {
-          "type": "boolean",
-          "default": false,
-          "description": "Listener places (off by default)."
-        },
         "party_idle_minutes": {
           "type": "integer",
           "minimum": 1,
@@ -590,6 +585,90 @@
           "default": 300,
           "description": "How long after the last music the stream still counts as live."
         },
+        "on_deck_minutes": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 45,
+          "description": "An on-deck request lapses (back in the queue) after this long without its record playing."
+        },
+        "trusted_proxies": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "127.0.0.1/32",
+            "::1/128"
+          ],
+          "description": "Addresses whose X-Forwarded-For is believed besides the public component (which proves itself with NEEDLESTACK_PUBLIC_TOKEN). The default is enough when only the public component forwards."
+        }
+      }
+    },
+    "public": {
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "description": "The public component (docs/public.md): the only one meant to face the internet.",
+      "properties": {
+        "site_dir": {
+          "type": "string",
+          "default": "",
+          "description": "The site bundle this component serves at / (the served model, docs/public.md). Empty = the page is published elsewhere (GitHub Pages) and this serves only the live API, stream and feed."
+        },
+        "data": {
+          "type": "string",
+          "default": "/data/public",
+          "description": "Where the purge manifest is kept."
+        },
+        "base_url": {
+          "type": "string",
+          "default": "",
+          "description": "The page's public URL (the RSS feed's link). Empty = '/'."
+        },
+        "browser_ttl_s": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 60,
+          "description": "Cache-Control max-age for site files: how long a browser keeps one without asking."
+        },
+        "surrogate_ttl_s": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 86400,
+          "description": "Surrogate-Control max-age: how long a CDN keeps a site file (until purged sooner)."
+        },
+        "purge": {
+          "type": "object",
+          "additionalProperties": false,
+          "default": {},
+          "description": "Purge a CDN's copies when site files change (by Surrogate-Key).",
+          "properties": {
+            "kind": {
+              "x-open-enum": true,
+              "enum": [
+                "none",
+                "fastly"
+              ],
+              "default": "none"
+            },
+            "service_id": {
+              "type": "string",
+              "default": "",
+              "description": "fastly: the service in front of this component. Token: NEEDLESTACK_PURGE_TOKEN (an API token limited to purging this service)."
+            },
+            "scan_s": {
+              "type": "number",
+              "minimum": 1,
+              "default": 10,
+              "description": "How often site_dir is checked for changes."
+            }
+          }
+        },
+        "presence": {
+          "type": "boolean",
+          "default": false,
+          "description": "Listener heartbeats and places (off by default)."
+        },
         "presence_level": {
           "enum": [
             "city",
@@ -599,17 +678,26 @@
           "default": "region",
           "description": "Granularity of listener places when presence is on (shown publicly)."
         },
-        "on_deck_minutes": {
-          "type": "integer",
-          "minimum": 1,
-          "default": 45,
-          "description": "An on-deck request lapses (back in the queue) after this long without its record playing."
-        },
         "max_streams": {
           "type": "integer",
           "minimum": 1,
           "default": 50,
           "description": "Concurrent relayed /live.mp3 listeners (your upload budget)."
+        },
+        "geoip_db": {
+          "type": "string",
+          "default": "",
+          "description": "A MaxMind-format city database (e.g. DB-IP lite) for listener places; empty = no places (needs the optional maxminddb module)."
+        },
+        "asn_db": {
+          "type": "string",
+          "default": "",
+          "description": "A MaxMind-format ASN database, for the private listen log only."
+        },
+        "listen_log": {
+          "type": "boolean",
+          "default": false,
+          "description": "One PRIVATE JSON line per relayed stream (address, GeoIP, network, user agent) in the service log, for your own logs. Never served."
         },
         "internal_agents": {
           "type": "array",
@@ -630,22 +718,7 @@
             "127.0.0.1/32",
             "::1/128"
           ],
-          "description": "Addresses whose X-Forwarded-For is believed (the Funnel / reverse proxy in front): the listener's network for rate limits, votes and places."
-        },
-        "geoip_db": {
-          "type": "string",
-          "default": "",
-          "description": "A MaxMind-format city database (e.g. DB-IP lite) for listener places; empty = no places (needs the optional maxminddb module)."
-        },
-        "asn_db": {
-          "type": "string",
-          "default": "",
-          "description": "A MaxMind-format ASN database, for the private listen log only."
-        },
-        "listen_log": {
-          "type": "boolean",
-          "default": false,
-          "description": "One PRIVATE JSON line per relayed stream (address, GeoIP, network, user agent) in the service log, for your own logs. Never served."
+          "description": "Addresses whose X-Forwarded-For is believed: the proxy in front of this component (Tailscale Funnel on the same host = loopback; a CDN or a container network = its addresses)."
         }
       }
     },
@@ -666,27 +739,27 @@
           "type": "array",
           "uniqueItems": true,
           "default": [
-            "getNow",
-            "getEvents",
-            "getStream",
-            "getRecent",
-            "getPlays",
-            "addRequest",
-            "voteRequest",
+            "getSite",
+            "getPublicNow",
+            "getPublicEvents",
+            "postPublicRequest",
+            "postPublicVote",
             "postPresence",
-            "getCover"
+            "getStream",
+            "getRecent"
           ],
           "items": {
             "type": "string"
           },
-          "description": "operationIds reachable from the internet. Must be a subset of x-access=public in openapi.json (tested). Admin operations can never be listed."
+          "description": "operationIds reachable from the internet: the public component's (x-access=public, tested). Every other component is LAN or admin only."
         },
         "cors_origins": {
           "type": "array",
           "items": {
             "type": "string"
           },
-          "default": []
+          "default": [],
+          "description": "Origins allowed to call the public component's API from a browser (the GitHub Pages model). The served model is same-origin and needs none."
         }
       }
     },

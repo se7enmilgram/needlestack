@@ -125,8 +125,8 @@ def config_from_state(st, data_dir):
                     "lookups": st.get("lookups", ["musicbrainz"]), "artwork": st.get("artwork", ["musicbrainz"]),
                     "commit_rule": st.get("commit_rule", "never")},
         "prints": {"data": str(d / "prints")},
-        "web_api": {"db": str(d / "events.sqlite3"), "requests": bool(st.get("requests", False)),
-                    "presence": bool(st.get("presence", False))},
+        "web_api": {"db": str(d / "events.sqlite3"), "requests": bool(st.get("requests", False))},
+        "public": {"presence": bool(st.get("presence", False)), "data": str(d / "public")},
     }
     if st.get("contact"):
         cfg["catalog"]["contact"] = st["contact"]

@@ -1,0 +1,328 @@
+"""The public component (decision 77): the internet's only door. Real HTTP: a web-api and a public in front of it."""
+import io
+import json
+import os
+import threading
+import time
+import urllib.error
+import urllib.request
+
+import pytest
+
+import needlestack.contracts as vc
+from needlestack.contracts.rss import rss_errors
+from needlestack.public import listeners as L
+from needlestack.public import site as S
+from needlestack.public.server import Public, serve as serve_public
+from needlestack.webapi.server import WebApi, serve as serve_web
+
+ADMIN, PUBLIC = "admin-token", "public-token"
+JD = "rg:0d78f9b4-0000-4000-8000-000000000001"
+CAT = [{"id": JD, "artist": "Joy Division", "title": "Unknown Pleasures", "cover": "covers/jd.jpg"}]
+
+
+def wait(cond, s=5.0):
+    end = time.time() + s
+    while time.time() < end:
+        if cond():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def call(base, method, path, body=None, headers=None):
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(base + path, data=data, method=method,
+                                 headers={"Content-Type": "application/json", **(headers or {})})
+    try:
+        with urllib.request.urlopen(req, timeout=5) as r:
+            raw = r.read()
+            return r.status, dict(r.headers), raw
+    except urllib.error.HTTPError as e:
+        return e.code, dict(e.headers), e.read()
+
+
+@pytest.fixture
+def pair(tmp_path):
+    """web-api (LAN) + public following it; the site bundle in tmp/site."""
+    servers = []
+    wcfg = vc.load_config({"web_api": {"db": str(tmp_path / "e.sqlite3"), "requests": True}})
+    web = WebApi(wcfg, token=ADMIN, public_token=PUBLIC, catalog=lambda: CAT, log=lambda *a: None)
+    ws = serve_web(web, "127.0.0.1:0")
+    servers.append(ws)
+    threading.Thread(target=ws.serve_forever, daemon=True).start()
+    site = tmp_path / "site"
+    (site / "covers").mkdir(parents=True)
+    (site / "index.html").write_text("<h1>records</h1>")
+    (site / "catalog.json").write_text('{"albums": []}')
+    (site / "covers" / "jd.jpg").write_bytes(b"\xff\xd8jpeg")
+    (site / ".git").mkdir()
+    (site / ".git" / "config").write_text("secret")
+    pcfg = vc.load_config({"urls": {"web_api": f"http://127.0.0.1:{ws.server_address[1]}"},
+                           "public": {"site_dir": str(site), "data": str(tmp_path / "pubdata"), "presence": True,
+                                      "base_url": "https://records.example/"},
+                           "exposure": {"cors_origins": ["https://example.github.io"]}})
+    pub = Public(pcfg, public_token=PUBLIC, log=lambda *a: None)
+    threading.Thread(target=pub.follow, daemon=True).start()
+    ps = serve_public(pub, "127.0.0.1:0")
+    servers.append(ps)
+    threading.Thread(target=ps.serve_forever, daemon=True).start()
+    assert wait(lambda: pub.now is not None)
+    yield web, pub, f"http://127.0.0.1:{ps.server_address[1]}", site
+    for s in servers:
+        s.shutdown()
+        s.server_close()
+
+
+def play(web):
+    web.publish({"v": 1, "type": "stream.changed", "source": "identifier", "data": {"live": True}})
+    web.publish({"v": 1, "type": "play.started", "source": "identifier", "data": {"play_id": 7}})
+    web.publish({"v": 1, "type": "track.identified", "source": "identifier",
+                 "data": {"play_id": 7, "index": 0, "method": "local", "evidence": ["local"],
+                          "track": {"title": "Disorder", "artist": "Joy Division", "album": "Unknown Pleasures",
+                                    "record_id": JD, "side": "A", "n": "A1"}}})
+
+
+def test_public_now_is_web_apis_without_the_private_fields(pair):
+    web, pub, base, _ = pair
+    play(web)
+    assert wait(lambda: (pub.now or {}).get("playing"))
+    code, h, raw = call(base, "GET", "/api/now")
+    doc = json.loads(raw)
+    assert code == 200 and h["Cache-Control"] == "no-store"
+    assert not vc.errors("api#/$defs/public_now", doc) and "play_id" in web.snapshot() and "play_id" not in doc
+    assert doc["playing"]["title"] == "Disorder"
+
+
+def test_the_public_feed_is_state_never_the_log(pair):
+    web, _, base, _ = pair
+    req = urllib.request.Request(base + "/api/events", headers={"Accept": "text/event-stream"})
+    got = []
+    with urllib.request.urlopen(req, timeout=5) as r:
+        threading.Timer(0.3, lambda: play(web)).start()
+        ev = None
+        while not any((g.get("playing") or {}).get("title") == "Disorder" for g in got):
+            line = r.readline().decode().strip()
+            if line.startswith("event:"):
+                ev = line[6:].strip()
+            elif line.startswith("data:"):
+                assert ev == "now"
+                got.append(json.loads(line[5:]))
+    assert all(not vc.errors("api#/$defs/public_now", g) for g in got)
+
+
+def test_requests_and_votes_go_through_to_web_api(pair):
+    web, _, base, _ = pair
+    play(web)
+    assert wait(lambda: web.snapshot()["party"])
+    code, _, raw = call(base, "POST", "/api/requests", {"record_id": JD, "artist": "Joy Division", "title": "Unknown Pleasures"},
+                        {"X-Listener": "listener-0001"})
+    assert code == 201 and json.loads(raw)["votes"] == 1
+    code, _, raw = call(base, "POST", f"/api/requests/{JD}/vote", None, {"X-Listener": "listener-0002"})
+    assert code == 200 and json.loads(raw) == {"id": JD, "votes": 2}
+    assert call(base, "POST", "/api/requests", {"title": 5})[0] == 422          # checked before it leaves
+    voters = {r[0] for r in web.party.db.execute("SELECT voter FROM party_votes")}
+    assert voters == {"listener-0001", "listener-0002"}
+
+
+def test_presence_reaches_web_api_with_the_public_token_only(pair):
+    web, pub, base, _ = pair
+    assert call(base, "POST", "/api/presence", {"sid": "abcd1234-0001", "ev": "start", "t": "hls"})[0] == 204
+    assert wait(lambda: web.snapshot()["listeners"] == 1)
+    assert wait(lambda: (pub.now or {}).get("listeners") == 1)
+    web_base = pub.web
+    bad = {"v": 1, "type": "play.started", "source": "public", "data": {"play_id": 9}}
+    assert call(web_base, "POST", "/events", bad, {"Authorization": f"Bearer {PUBLIC}"})[0] == 403
+    ok = {"v": 1, "type": "listeners.changed", "source": "public", "data": {"count": 3, "where": []}}
+    assert call(web_base, "POST", "/events", ok, {"Authorization": "Bearer wrong"})[0] == 401
+    assert call(web_base, "POST", "/events", ok, {"Authorization": f"Bearer {PUBLIC}"})[0] == 202
+
+
+def test_only_public_operations_answer_here(pair):
+    _, _, base, _ = pair
+    for path in ("/api/../events", "/events", "/now", "/component/status", "/health", "/api/party"):
+        assert call(base, "GET", path)[0] == 404, path
+    assert call(base, "POST", "/events", {"v": 1})[0] == 404
+    assert call(base, "POST", "/party", {"mode": "open"})[0] == 404
+    assert call(base, "DELETE", f"/api/requests/{JD}")[0] in (404, 501)
+
+
+def test_recent_rss_links_to_the_public_page(pair):
+    web, pub, base, _ = pair
+    play(web)
+    assert wait(lambda: pub.tracks)
+    code, h, raw = call(base, "GET", "/recent.rss")
+    assert code == 200 and rss_errors(raw) == [] and b"https://records.example/" in raw and b"127.0.0.1" not in raw
+
+
+def test_cors_only_for_configured_origins(pair):
+    _, _, base, _ = pair
+    assert call(base, "GET", "/api/now", headers={"Origin": "https://example.github.io"})[1].get("Access-Control-Allow-Origin") == "https://example.github.io"
+    assert "Access-Control-Allow-Origin" not in call(base, "GET", "/api/now", headers={"Origin": "https://evil.example"})[1]
+
+
+# ---------- the site bundle ----------
+
+def test_site_files_carry_surrogate_keys_and_revalidate(pair):
+    _, _, base, _ = pair
+    code, h, raw = call(base, "GET", "/")
+    assert code == 200 and raw == b"<h1>records</h1>" and h["Content-Type"].startswith("text/html")
+    assert h["Surrogate-Key"].split() == ["site", "page", S.file_key("index.html")]
+    assert h["Surrogate-Control"] == "max-age=86400" and h["Cache-Control"] == "public, max-age=60"
+    assert call(base, "GET", "/", headers={"If-None-Match": h["ETag"]})[0] == 304
+    assert call(base, "GET", "/covers/jd.jpg")[1]["Surrogate-Key"].split()[:2] == ["site", "covers"]
+    assert call(base, "GET", "/catalog.json")[1]["Surrogate-Key"].split()[:2] == ["site", "data"]
+
+
+def test_the_bundle_never_leaks_what_is_beside_it(pair):
+    _, _, base, _ = pair
+    for path in ("/.git/config", "/../e.sqlite3", "/%2e%2e/e.sqlite3", "/nope.html"):
+        assert call(base, "GET", path)[0] == 404, path
+
+
+class Purger:
+    def __init__(self, fail=False):
+        self.calls, self.fail = [], fail
+
+    def purge(self, keys):
+        if self.fail:
+            raise RuntimeError("503")
+        self.calls.append(list(keys))
+
+
+def test_a_changed_file_purges_just_its_key(tmp_path):
+    root = tmp_path / "site"
+    root.mkdir()
+    (root / "a.js").write_text("1")
+    (root / "b.css").write_text("1")
+    p = Purger()
+    s = S.Site(str(root), str(tmp_path / "data"), purger=p, log=lambda *a: None)
+    assert s.check() == [] and p.calls == []                       # first scan: the baseline
+    (root / "a.js").write_text("22")
+    os.remove(root / "b.css")
+    assert sorted(s.check()) == sorted([S.file_key("a.js"), S.file_key("b.css")]) and len(p.calls) == 1
+    assert s.check() == []
+    s2 = S.Site(str(root), str(tmp_path / "data"), purger=p, log=lambda *a: None)   # a restart remembers
+    (root / "c.html").write_text("new")
+    assert s2.check() == [S.file_key("c.html")]
+
+
+def test_a_failed_purge_is_retried(tmp_path):
+    root = tmp_path / "site"
+    root.mkdir()
+    (root / "a.js").write_text("1")
+    p = Purger(fail=True)
+    s = S.Site(str(root), str(tmp_path / "data"), purger=p, log=lambda *a: None)
+    s.check()
+    (root / "a.js").write_text("2")
+    assert s.check() == [] and s.purge_error
+    p.fail = False
+    assert s.check() == [S.file_key("a.js")] and s.purge_error is None
+
+
+def test_many_changes_purge_the_whole_site(tmp_path):
+    root = tmp_path / "site"
+    root.mkdir()
+    p = Purger()
+    s = S.Site(str(root), str(tmp_path / "data"), purger=p, log=lambda *a: None)
+    s.check()
+    for i in range(S.MAX_KEYS + 1):
+        (root / f"{i}.json").write_text("x")
+    assert s.check() == ["site"]
+
+
+def test_fastly_purge_is_one_call_naming_the_keys():
+    seen = []
+
+    class R:
+        status = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def opener(req, timeout):
+        seen.append(req)
+        return R()
+    S.FastlyPurger("SERVICE", "tok", opener=opener).purge(["f-1", "f-2"])
+    (req,) = seen
+    assert req.full_url == "https://api.fastly.com/service/SERVICE/purge" and req.get_method() == "POST"
+    assert req.get_header("Surrogate-key") == "f-1 f-2" and req.get_header("Fastly-key") == "tok"
+    with pytest.raises(SystemExit):
+        S.purger_from({"kind": "fastly", "service_id": "SERVICE", "scan_s": 10}, {})      # no token
+
+
+def test_pages_model_serves_no_files(tmp_path):
+    cfg = vc.load_config({"urls": {"web_api": "http://127.0.0.1:9"}})
+    pub = Public(cfg, log=lambda *a: None)
+    pub.now = vc.empty_now()
+    srv = serve_public(pub, "127.0.0.1:0")
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+    try:
+        assert call(base, "GET", "/")[0] == 404 and call(base, "GET", "/api/now")[0] == 200
+        code, _, raw = call(base, "POST", "/api/requests", {"record_id": JD, "title": "x"})
+        assert code == 503 and json.loads(raw)["error"]                       # web-api down: said plainly
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+# ---------- listeners (moved from web-api) ----------
+
+class Host:
+    """What Listeners needs of the public component."""
+    def __init__(self, **public):
+        self.cfg = vc.load_config({"public": {"presence": True, **public}})
+        self.events, self._now = [], {"listeners": 0, "where": []}
+
+    def snapshot(self):
+        return dict(self._now)
+
+    def publish(self, ev):
+        self.events.append(ev)
+        self._now = {"listeners": ev["data"]["count"], "where": ev["data"]["where"]}
+
+
+class FakeUp(io.BytesIO):
+    headers = {"Content-Type": "audio/mpeg", "icy-name": "turntable", "Server": "Icecast"}
+
+    def read1(self, n):
+        return self.read(n)
+
+
+def test_presence_and_relay_count_each_listener_once():
+    h = Host()
+    lis = L.Listeners(h, geo={"93.184.216.34": {"country": {"iso_code": "US", "names": {"en": "United States"}},
+                                                "subdivisions": [{"names": {"en": "New Mexico"}}]}}, asn={},
+                      icecast_password="")
+    assert lis.beat("93.184.216.34", {"sid": "abcd1234-0001", "ev": "start", "t": "hls"}) == 204
+    assert lis.beat("fd00::7", {"sid": "abcd1234-0002", "ev": "hb", "t": "mp3"}) == 204
+    assert h.snapshot() == {"listeners": 2, "where": [{"place": "New Mexico", "n": 1}, {"place": "home", "n": 1}]}
+    with lis.lock:
+        lis.streams[1] = ("abcd1234-0002", "home")
+    assert lis.recount() == 2
+    lis.beat("93.184.216.34", {"sid": "abcd1234-0001", "ev": "stop", "t": "hls"})
+    assert h.snapshot()["listeners"] == 1
+    assert all(e["source"] == "public" for e in h.events) and "93.184.216.34" not in json.dumps(h.events)
+
+
+def test_presence_off_by_default():
+    h = Host(presence=False)
+    assert L.Listeners(h, geo={}, asn={}, icecast_password="").beat("93.184.216.34", {"sid": "abcd1234", "ev": "hb", "t": "mp3"}) == 404
+
+
+def test_relay_answers_a_probe_and_streams(pair):
+    _, pub, base, _ = pair
+    pub.listeners.opener = lambda req, timeout: FakeUp(b"ID3" + b"x" * 5000)
+    with urllib.request.urlopen(urllib.request.Request(base + "/live.mp3", headers={"Range": "bytes=0-1"}), timeout=5) as r:
+        assert r.status == 206 and r.read() == b"ID"
+    with urllib.request.urlopen(base + "/live.mp3?sid=abcd1234-0009", timeout=5) as r:
+        assert r.headers["icy-name"] == "turntable" and "Icecast" not in (r.headers.get("Server") or "")
+        assert len(r.read()) == 5003
+
+
+def test_home_and_places():
+    assert L.home("127.0.0.1") and L.home("fd7a:115c:a1e0::5") and L.home("fd00::5") and not L.home("93.184.216.34")

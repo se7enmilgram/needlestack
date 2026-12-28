@@ -7,7 +7,6 @@ import urllib.request
 import pytest
 
 import needlestack.contracts as vc
-from needlestack.contracts.rss import rss_errors
 from needlestack.testkit import scenario
 from needlestack.webapi.server import WebApi, serve
 
@@ -113,25 +112,17 @@ def test_restart_keeps_state(server, tmp_path):
     assert json.loads(call(base2, "/events", {"v": 1, "type": "listeners.changed", "source": "x", "data": {"count": 1}})[2])["seq"] == before["seq"] + 1
 
 
-def test_recent_rss(server):
-    _, base = server()
-    publish_evening(base)
-    code, h, raw = call(base, "/recent.rss")
-    assert code == 200 and h["Content-Type"].startswith("application/rss+xml")
-    assert rss_errors(raw) == [] and raw.count(b"<item>") == 9
-
-
 def test_health_unknown_and_not_built(server):
     _, base = server()
     code, _, raw = call(base, "/health")
     assert code == 200 and vc.is_valid("api#/$defs/health", json.loads(raw))
     code, _, raw = call(base, "/nope")
     assert code == 404 and vc.is_valid("api#/$defs/error", json.loads(raw))
-    assert call(base, "/presence", {"sid": "abcdefgh", "ev": "hb", "t": "mp3"})[0] == 404     # presence off by default
-    assert call(base, "/")[0] == 501
+    for path in ("/presence", "/live.mp3", "/recent.rss", "/"):                         # the public component's
+        assert call(base, path, {"sid": "abcdefgh", "ev": "hb", "t": "mp3"} if path == "/presence" else None)[0] == 404
 
 
-def test_cors_only_for_configured_origins(server):
+def test_web_api_never_answers_a_browser_cross_origin(server):
+    """LAN only (decision 77): browsers reach the public component; web-api sends no CORS headers at all."""
     _, base = server()
-    assert call(base, "/now", headers={"Origin": "https://example.github.io"})[1].get("Access-Control-Allow-Origin") == "https://example.github.io"
-    assert "Access-Control-Allow-Origin" not in call(base, "/now", headers={"Origin": "https://evil.example"})[1]
+    assert "Access-Control-Allow-Origin" not in call(base, "/now", headers={"Origin": "https://example.github.io"})[1]

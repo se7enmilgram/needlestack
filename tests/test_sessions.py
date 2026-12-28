@@ -47,7 +47,7 @@ def test_every_session_operation_is_admin_but_share_links_and_can_never_be_expos
     assert all(o["access"] == ("public" if o["id"] in SHARED else "admin") for o in SESSION_OPS)
     assert all(o["path"].startswith("/s/{token}") for o in SESSION_OPS if o["id"] in SHARED)
     with pytest.raises(vc.ContractError):
-        vc.load_config({"exposure": {"public_operations": ["getNow", "listSessions"]}})
+        vc.load_config({"exposure": {"public_operations": ["getPublicNow", "listSessions"]}})
 
 
 def test_a_session_never_publishes_an_event():

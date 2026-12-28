@@ -31,6 +31,14 @@ services:
     ports:
       - "${NEEDLESTACK_WEB_API_PORT:-8080}:8080"
 
+  public:                       # the only internet-facing component (docs/public.md): expose this one, nothing else
+    <<: *component
+    profiles: [server]
+    command: ["python", "-m", "needlestack.public.server", "--listen", "0.0.0.0:8094", "--status-listen", "0.0.0.0:8095"]
+    ports:
+      - "${NEEDLESTACK_PUBLIC_PORT:-8094}:8094"
+      - "${NEEDLESTACK_PUBLIC_STATUS_PORT:-8095}:8095"     # component status: bind this one to a LAN address
+
   catalog:
     <<: *component
     profiles: [server]

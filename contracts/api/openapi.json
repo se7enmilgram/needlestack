@@ -7,7 +7,7 @@
    "name": "AGPL-3.0-or-later",
    "identifier": "AGPL-3.0-or-later"
   },
-  "description": "One document for all components; x-component says which serves a path, x-access is lan (open on the LAN, never exposed), public (may be exposed, see config exposure.public_operations) or admin (bearer token, never exposed). Paths are relative to that component's URL from [urls] in needlestack.toml. x-component \"any\": every component serves the operation (component status and actions, decision 60); its path is relative to each component's URL."
+  "description": "One document for all components; x-component says which serves a path, x-access is lan (open on the LAN, never exposed), public (the public component only; may be exposed, see config exposure.public_operations) or admin (bearer token, never exposed). Paths are relative to that component's URL from [urls] in needlestack.toml. x-component \"any\": every component serves the operation (component status and actions, decision 60); its path is relative to each component's URL."
  },
  "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
  "components": {
@@ -24,7 +24,7 @@
     "operationId": "getNow",
     "summary": "Live state (fold of the event feed)",
     "x-component": "web-api",
-    "x-access": "public",
+    "x-access": "lan",
     "responses": {
      "200": {
       "description": "OK",
@@ -44,7 +44,7 @@
     "operationId": "getEvents",
     "summary": "Event feed: JSON page after ?since=N, or SSE when Accept: text/event-stream (id = seq; Last-Event-ID resumes)",
     "x-component": "web-api",
-    "x-access": "public",
+    "x-access": "lan",
     "responses": {
      "200": {
       "description": "OK",
@@ -142,7 +142,7 @@
    "get": {
     "operationId": "getStream",
     "summary": "Stream relay",
-    "x-component": "web-api",
+    "x-component": "public",
     "x-access": "public",
     "responses": {
      "200": {
@@ -162,9 +162,9 @@
   "/": {
    "get": {
     "operationId": "getSite",
-    "summary": "The site bundle (LAN mode)",
-    "x-component": "web-api",
-    "x-access": "lan",
+    "summary": "The site bundle ([public] site_dir), with Surrogate-Key headers",
+    "x-component": "public",
+    "x-access": "public",
     "responses": {
      "200": {
       "description": "html",
@@ -182,9 +182,9 @@
   "/requests": {
    "post": {
     "operationId": "addRequest",
-    "summary": "Request a record (party mode only)",
+    "summary": "Request a record (party mode only); the internet reaches it through the public component",
     "x-component": "web-api",
-    "x-access": "public",
+    "x-access": "lan",
     "responses": {
      "201": {
       "description": "Created",
@@ -242,9 +242,9 @@
   "/requests/{id}/vote": {
    "post": {
     "operationId": "voteRequest",
-    "summary": "+1 a request (once per listener)",
+    "summary": "+1 a request (once per listener); the internet reaches it through the public component",
     "x-component": "web-api",
-    "x-access": "public",
+    "x-access": "lan",
     "responses": {
      "200": {
       "description": "OK",
@@ -1092,7 +1092,7 @@
    "get": {
     "operationId": "getRecent",
     "summary": "Recently identified tracks as RSS 2.0 (contract: needlestack.contracts.rss)",
-    "x-component": "web-api",
+    "x-component": "public",
     "x-access": "public",
     "responses": {
      "200": {
@@ -1113,7 +1113,7 @@
     "operationId": "getPlays",
     "summary": "Per-record play statistics",
     "x-component": "catalog",
-    "x-access": "public",
+    "x-access": "lan",
     "responses": {
      "200": {
       "description": "OK",
@@ -1121,49 +1121,6 @@
        "application/json": {
         "schema": {
          "$ref": "../schemas/plays.schema.json"
-        }
-       }
-      }
-     }
-    }
-   }
-  },
-  "/presence": {
-   "post": {
-    "operationId": "postPresence",
-    "summary": "Listener heartbeat (only when presence is on)",
-    "x-component": "web-api",
-    "x-access": "public",
-    "requestBody": {
-     "required": true,
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "../schemas/api.schema.json#/$defs/presence_beat"
-       }
-      }
-     }
-    },
-    "responses": {
-     "204": {
-      "description": "Accepted (also when rate-limited: heartbeats are fire-and-forget)"
-     },
-     "404": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
-        }
-       }
-      }
-     },
-     "422": {
-      "description": "Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "../schemas/api.schema.json#/$defs/error"
         }
        }
       }
@@ -1587,7 +1544,7 @@
     "operationId": "getCover",
     "summary": "Cover art served by the catalog",
     "x-component": "catalog",
-    "x-access": "public",
+    "x-access": "lan",
     "parameters": [
      {
       "name": "file",
@@ -4704,6 +4661,239 @@
       "bearer": []
      }
     ]
+   }
+  },
+  "/api/now": {
+   "get": {
+    "operationId": "getPublicNow",
+    "summary": "Live state for the page: web-api's /now without private fields",
+    "x-component": "public",
+    "x-access": "public",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/public_now"
+        }
+       }
+      }
+     },
+     "503": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/events": {
+   "get": {
+    "operationId": "getPublicEvents",
+    "summary": "SSE: event 'now' (the public state) on connect and on every change, 'ping' every 15 s",
+    "x-component": "public",
+    "x-access": "public",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "text/event-stream": {
+        "schema": {
+         "type": "string"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/requests": {
+   "post": {
+    "operationId": "postPublicRequest",
+    "summary": "Request a record: forwarded to web-api's addRequest",
+    "x-component": "public",
+    "x-access": "public",
+    "responses": {
+     "201": {
+      "description": "Created",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/event.schema.json#/$defs/request"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "503": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "../schemas/api.schema.json#/$defs/add_request"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/requests/{id}/vote": {
+   "post": {
+    "operationId": "postPublicVote",
+    "summary": "+1 a request: forwarded to web-api's voteRequest",
+    "x-component": "public",
+    "x-access": "public",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/event.schema.json#/$defs/request_voted"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "503": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   }
+  },
+  "/api/presence": {
+   "post": {
+    "operationId": "postPresence",
+    "summary": "Listener heartbeat (only when presence is on)",
+    "x-component": "public",
+    "x-access": "public",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "../schemas/api.schema.json#/$defs/presence_beat"
+       }
+      }
+     }
+    },
+    "responses": {
+     "204": {
+      "description": "Accepted (also when rate-limited: heartbeats are fire-and-forget)"
+     },
+     "404": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     }
+    }
    }
   }
  }

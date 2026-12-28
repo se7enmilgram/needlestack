@@ -8,7 +8,7 @@ import needlestack.contracts as vc
 ROOT = Path(__file__).resolve().parents[2]
 OPS = vc.operations()
 BY_ID = {o["id"]: o for o in OPS}
-COMPONENTS = {"web-api", "identifier", "catalog", "sessions", "capture", "intake", "prints", "archive", "any"}
+COMPONENTS = {"public", "web-api", "identifier", "catalog", "sessions", "capture", "intake", "prints", "archive", "any"}
 
 
 def fixtures(op_id, prefix, valid=True):
@@ -65,9 +65,18 @@ def test_default_exposure_is_public_operations_only():
     assert pub and all(BY_ID[i]["access"] == "public" for i in pub)
 
 
+def test_only_the_public_component_faces_the_internet():
+    """Decision 77: public and private live on different components."""
+    shared = {"getSharedSession", "getSharedAudio"}     # session share links: token-gated, move behind public next
+    assert {o["component"] for o in OPS if o["access"] == "public" and o["id"] not in shared} == {"public"}
+    assert all(o["access"] == "public" for o in OPS if o["component"] == "public")
+    with pytest.raises(vc.ContractError):
+        vc.load_config({"exposure": {"public_operations": ["getEvents"]}})     # web-api's full log stays home
+
+
 def test_admin_operation_can_never_be_exposed():
     with pytest.raises(vc.ContractError):
-        vc.load_config({"exposure": {"public_operations": ["getNow", "labelPlay"]}})
+        vc.load_config({"exposure": {"public_operations": ["getPublicNow", "labelPlay"]}})
 
 
 def test_zero_setup_path_labels_by_name():

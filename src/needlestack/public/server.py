@@ -1,0 +1,402 @@
+"""public: the one component meant to face the internet (decision 77).
+
+    python -m needlestack.public.server --config needlestack.toml [--listen 0.0.0.0:8094] [--status-listen 0.0.0.0:8095]
+
+Everything else (web-api, catalog, console...) stays on the LAN. This component holds no state of its own beyond
+listeners: it follows web-api's private event feed and gives the internet a trimmed copy.
+
+- ``GET /api/now`` (getPublicNow): web-api's /now without private fields (``PRIVATE``).
+- ``GET /api/events`` (getPublicEvents): SSE of that document: ``event: now`` on every change (and on connect),
+  ``event: ping`` every 15 s. Never the event log itself.
+- ``POST /api/requests``, ``POST /api/requests/{id}/vote`` (postPublicRequest, postPublicVote): forwarded to
+  web-api's LAN operations with the listener's address (X-Forwarded-For) and ``X-Listener``; the party rules are
+  web-api's.
+- ``POST /api/presence`` (postPresence), ``GET /live.mp3`` (getStream): listeners.py; the count and coarse places
+  go to web-api as ``listeners.changed``.
+- ``GET /recent.rss`` (getRecent): recently identified tracks.
+- ``GET /...`` (getSite): the site bundle from ``[public] site_dir`` with Surrogate-Key / Surrogate-Control
+  (site.py). Empty ``site_dir`` = the page lives elsewhere (GitHub Pages): 404 here.
+
+Component status (/component/...) is answered on ``--status-listen`` only, never on the public port.
+Tokens: NEEDLESTACK_PUBLIC_TOKEN (web-api trusts this component's X-Forwarded-For and its listeners.changed with it;
+it is not an admin token). NEEDLESTACK_PURGE_TOKEN for [public.purge]."""
+from __future__ import annotations
+
+import argparse
+import ipaddress
+import json
+import os
+import queue
+import re
+import threading
+import time
+import urllib.error
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlsplit
+
+import needlestack.contracts as vc
+from needlestack.webapi import feeds
+
+from .listeners import Listeners
+from .site import Site
+
+MAX_BODY = 16 * 1024
+PING_S = 15
+PRIVATE = ("play_id", "prep")
+KEEP_TRACKS = 2000
+VOTE = re.compile(r"^/api/requests/([^/]{1,300})/vote$")
+
+
+def project(now):
+    """web-api's /now -> what the internet sees."""
+    return {k: v for k, v in now.items() if k not in PRIVATE}
+
+
+def http_call(base, method, path, body=None, headers=None, timeout=10):
+    """-> (status, parsed JSON or None)."""
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(base + path, data=data, method=method,
+                                 headers={**({"Content-Type": "application/json"} if data else {}), **(headers or {})})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            raw = r.read()
+            return r.status, (json.loads(raw) if raw else None)
+    except urllib.error.HTTPError as e:
+        raw = e.read()
+        try:
+            return e.code, json.loads(raw) if raw else None
+        except ValueError:
+            return e.code, None
+
+
+class Public:
+    def __init__(self, cfg, public_token=None, call=http_call, clock=time.time, opener=None, purger=None, log=print):
+        self.cfg, self.call, self.clock, self.log = cfg, call, clock, log
+        self.web = cfg["urls"]["web_api"].rstrip("/")
+        self.token = public_token
+        self.now, self.seq, self.tracks = None, None, []
+        self.feed_error, self.feed_at = None, None
+        self._lock = threading.Lock()
+        self._clients = set()
+        self._dirty = threading.Event()
+        self.listeners = Listeners(self, log=log, **({"opener": opener} if opener else {}))
+        p = cfg["public"]
+        self.site = Site(p["site_dir"], p["data"], p["browser_ttl_s"], p["surrogate_ttl_s"], purger=purger,
+                         scan_s=p["purge"]["scan_s"], log=log) if p["site_dir"] else None
+
+    # ---------- what Listeners needs of its host ----------
+    def snapshot(self):
+        with self._lock:
+            n = self.now or vc.empty_now()
+            return {"listeners": n.get("listeners", 0), "where": n.get("where", [])}
+
+    def publish(self, event):
+        """listeners.changed -> web-api (the public token; it accepts nothing else from us)."""
+        if not self.token:
+            self.log("public: no NEEDLESTACK_PUBLIC_TOKEN: listener counts stay here")
+            return
+        st, out = self.call(self.web, "POST", "/events", event, {"Authorization": f"Bearer {self.token}"})
+        if st >= 300:
+            self.log(f"public: listeners.changed refused: {st} {out}")
+
+    # ---------- following web-api ----------
+    def refresh(self):
+        st, out = self.call(self.web, "GET", "/now")
+        if st != 200 or not isinstance(out, dict):
+            raise RuntimeError(f"web-api /now answered {st}")
+        doc = project(out)
+        with self._lock:
+            changed = doc != self.now
+            self.now, self.feed_at, self.feed_error = doc, self.clock(), None
+            clients = list(self._clients) if changed else []
+        for q in clients:
+            try:
+                q.put_nowait(doc)
+            except queue.Full:
+                q.dead = True
+        return changed
+
+    def take(self, events):
+        """Keep identified tracks for the RSS feed; remember the position."""
+        for ev in events:
+            self.seq = max(self.seq or 0, ev["seq"])
+            if ev["type"] == "track.identified":
+                self.tracks.append(ev)
+        del self.tracks[:-KEEP_TRACKS]
+
+    def backfill(self):
+        since = self.seq or 0
+        while True:
+            st, out = self.call(self.web, "GET", f"/events?since={since}&limit=1000")
+            if st != 200:
+                raise RuntimeError(f"web-api /events answered {st}")
+            evs = out["events"]
+            self.take(evs)
+            if len(evs) < 1000:
+                self.seq = max(self.seq or 0, out.get("last_seq") or 0)
+                return
+            since = evs[-1]["seq"]
+
+    def follow(self, sse_open=None):
+        """Forever: backfill, then web-api's SSE; any event -> refresh /now (coalesced)."""
+        sse_open = sse_open or (lambda url: urllib.request.urlopen(
+            urllib.request.Request(url, headers={"Accept": "text/event-stream"}), timeout=60))
+        threading.Thread(target=self._refresher, daemon=True).start()
+        while True:
+            try:
+                self.backfill()
+                self.refresh()
+                with sse_open(f"{self.web}/events?since={self.seq or 0}") as r:
+                    data = []
+                    for raw in r:
+                        line = raw.decode("utf-8", "replace").rstrip("\r\n")
+                        if line.startswith("data:"):
+                            data.append(line[5:].lstrip())
+                        elif not line and data:
+                            self.take([json.loads("\n".join(data))])
+                            data = []
+                            self._dirty.set()
+            except Exception as e:
+                with self._lock:
+                    self.feed_error = f"{type(e).__name__}: {e}"
+                time.sleep(3)
+
+    def _refresher(self):
+        while True:
+            self._dirty.wait()
+            time.sleep(0.2)                       # a burst of events -> one /now
+            self._dirty.clear()
+            try:
+                self.refresh()
+            except Exception as e:
+                with self._lock:
+                    self.feed_error = f"{type(e).__name__}: {e}"
+
+    def public_now(self):
+        with self._lock:
+            return json.loads(json.dumps(self.now)) if self.now is not None else None
+
+    def subscribe(self):
+        q = queue.Queue(maxsize=100)
+        q.dead = False
+        with self._lock:
+            self._clients.add(q)
+        return q
+
+    def unsubscribe(self, q):
+        with self._lock:
+            self._clients.discard(q)
+
+    def recent_rss(self):
+        base = self.cfg["public"]["base_url"] or "/"
+        return feeds.render_rss(feeds.recent_tracks(list(self.tracks)), self.cfg["site"]["title"], base)
+
+    # ---------- forwarded requests ----------
+    def forward(self, path, body, ip, listener):
+        hdrs = {"X-Forwarded-For": ip}
+        if listener:
+            hdrs["X-Listener"] = listener
+        if self.token:
+            hdrs["Authorization"] = f"Bearer {self.token}"
+        try:
+            st, out = self.call(self.web, "POST", path, body, hdrs)
+            return st, out if out is not None else {}
+        except Exception:
+            return 503, {"error": "The turntable can't take requests right now."}
+
+
+def component(pub):
+    from needlestack.component import Component
+
+    def active():
+        det = [("following", pub.web), ("event", pub.seq), ("live clients", len(pub._clients)),
+               ("site", pub.site.root if pub.site else "elsewhere (pages)")]
+        if pub.feed_error:
+            return "red", f"web-api's feed can't be read ({pub.feed_error})", det
+        if pub.now is None:
+            return "yellow", "starting: no state from web-api yet", det
+        if pub.site and pub.site.purge_error:
+            return "yellow", f"cache purge failing: {pub.site.purge_error}", det
+        return "green", f"serving; {len(pub._clients)} following live", det
+    return Component("public", active)
+
+
+def make_handler(pub: Public):
+    cors = set(pub.cfg["exposure"]["cors_origins"])
+    proxies = [ipaddress.ip_network(n, strict=False) for n in pub.cfg["public"]["trusted_proxies"]]
+    ops = {(o["method"], o["path"]): o for o in vc.operations() if o["component"] == "public"}
+
+    class H(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+        server_version = "needlestack-public/0"
+
+        def log_message(self, fmt, *args):
+            pass
+
+        def _cors(self):
+            o = self.headers.get("Origin")
+            if o and o in cors:
+                self.send_header("Access-Control-Allow-Origin", o)
+            if cors:
+                self.send_header("Vary", "Origin")
+
+        def _send(self, code, body=b"", ctype="application/json", extra=()):
+            if isinstance(body, (dict, list)):
+                body = json.dumps(body).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            if not any(k == "Cache-Control" for k, _ in extra):
+                self.send_header("Cache-Control", "no-store")
+            self._cors()
+            for k, v in extra:
+                self.send_header(k, v)
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(body)
+
+        def _err(self, code, msg):
+            self._send(code, {"error": msg})
+
+        def _ip(self):
+            peer = self.client_address[0]
+            try:
+                trusted = any(ipaddress.ip_address(peer) in n for n in proxies)
+            except ValueError:
+                trusted = False
+            fwd = (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+            return fwd if trusted and fwd else peer
+
+        def _listener(self):
+            from needlestack.webapi.party import LISTENER
+            x = self.headers.get("X-Listener") or ""
+            return x if LISTENER.match(x) else None
+
+        def _body(self, kind):
+            n = int(self.headers.get("Content-Length") or 0)
+            if n > MAX_BODY:
+                self._err(413, "body too large")
+                return None
+            try:
+                body = json.loads(self.rfile.read(n) or b"null")
+            except ValueError:
+                self._err(400, "body is not JSON")
+                return None
+            if kind and vc.errors(kind, body):
+                self._err(422, "request doesn't match the contract")
+                return None
+            return body
+
+        def do_OPTIONS(self):
+            self.send_response(204)
+            self._cors()
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Listener")
+            self.send_header("Access-Control-Max-Age", "86400")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def do_HEAD(self):
+            self.do_GET()
+
+        def do_GET(self):
+            path = urlsplit(self.path).path
+            if path == "/api/now":
+                n = pub.public_now()
+                return self._send(200, n) if n is not None else self._err(503, "starting")
+            if path == "/api/events":
+                return self._sse()
+            if path == "/live.mp3":
+                return pub.listeners.relay(self, self._ip(), self._cors)
+            if path == "/recent.rss":
+                return self._send(200, pub.recent_rss(), "application/rss+xml; charset=utf-8",
+                                  (("Cache-Control", "public, max-age=60"),))
+            if path.startswith("/api/") or path.startswith("/component/"):
+                return self._err(404, "no such operation")
+            if not pub.site:
+                return self._err(404, "the page is published elsewhere")
+            return pub.site.answer(self, path)
+
+        def do_POST(self):
+            path = urlsplit(self.path).path
+            if path == "/api/requests":
+                b = self._body(ops[("POST", "/api/requests")]["request"])
+                return b is None or self._send(*pub.forward("/requests", b, self._ip(), self._listener()))
+            m = VOTE.match(path)
+            if m:
+                self._body(None)
+                return self._send(*pub.forward(f"/requests/{m.group(1)}/vote", None, self._ip(), self._listener()))
+            if path == "/api/presence":
+                b = self._body(ops[("POST", "/api/presence")]["request"])
+                if b is not None:
+                    code = pub.listeners.beat(self._ip(), b)
+                    self._send(code, b"" if code == 204 else {"error": "presence is off"})
+                return
+            self._err(404, "no such operation")
+
+        def _sse(self):
+            q = pub.subscribe()
+            try:
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Accel-Buffering", "no")
+                self._cors()
+                self.end_headers()
+                self.close_connection = True
+                self.wfile.write(b"retry: 3000\n\n")
+                n = pub.public_now()
+                if n is not None:
+                    self._now(n)
+                self.wfile.flush()
+                while not q.dead:
+                    try:
+                        self._now(q.get(timeout=PING_S))
+                    except queue.Empty:
+                        self.wfile.write(b"event: ping\ndata: {}\n\n")
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, TimeoutError):
+                pass
+            finally:
+                pub.unsubscribe(q)
+
+        def _now(self, doc):
+            self.wfile.write(f"id: {doc.get('seq', 0)}\nevent: now\ndata: {json.dumps(doc)}\n\n".encode())
+
+    return H
+
+
+def serve(pub, listen="0.0.0.0:8094"):
+    host, _, port = listen.rpartition(":")
+    srv = ThreadingHTTPServer((host or "0.0.0.0", int(port)), make_handler(pub))
+    srv.daemon_threads = True
+    return srv
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Needlestack public: the only internet-facing component")
+    ap.add_argument("--config", default=os.environ.get("NEEDLESTACK_CONFIG"))
+    ap.add_argument("--listen", default=os.environ.get("NEEDLESTACK_LISTEN", "0.0.0.0:8094"))
+    ap.add_argument("--status-listen", default=os.environ.get("NEEDLESTACK_STATUS_LISTEN", "0.0.0.0:8095"))
+    a = ap.parse_args()
+    cfg = vc.load_config(a.config)
+    from .site import purger_from
+    pub = Public(cfg, public_token=os.environ.get("NEEDLESTACK_PUBLIC_TOKEN") or None,
+                 purger=purger_from(cfg["public"]["purge"], os.environ), log=lambda m: print(m, flush=True))
+    threading.Thread(target=pub.follow, daemon=True).start()
+    threading.Thread(target=pub.listeners.run, daemon=True).start()
+    if pub.site:
+        threading.Thread(target=pub.site.watch, daemon=True).start()
+    if a.status_listen:
+        from needlestack.component import serve as serve_status
+        st = serve_status(component(pub), a.status_listen, os.environ.get("NEEDLESTACK_ADMIN_TOKEN") or None)
+        threading.Thread(target=st.serve_forever, daemon=True).start()
+    srv = serve(pub, a.listen)
+    print(f"public on {a.listen} (status {a.status_listen}), following {pub.web}, "
+          f"site {cfg['public']['site_dir'] or 'elsewhere'}", flush=True)
+    srv.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

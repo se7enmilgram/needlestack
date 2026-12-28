@@ -1,4 +1,4 @@
-"""web-api requests, party, on deck, presence and the relay (decision 76)."""
+"""web-api requests, party and on deck (decision 76). Presence and the relay: tests/test_public.py."""
 import io
 import json
 import threading
@@ -8,7 +8,6 @@ import urllib.request
 import pytest
 
 import needlestack.contracts as vc
-from needlestack.webapi import listeners as L
 from needlestack.webapi.server import WebApi, serve
 
 TOKEN = "test-token"
@@ -31,8 +30,7 @@ class Clock:
 @pytest.fixture
 def rig(tmp_path):
     clock, told = Clock(), []
-    cfg = vc.load_config({"web_api": {"db": str(tmp_path / "e.sqlite3"), "requests": True, "presence": True},
-                          "exposure": {"cors_origins": ["https://example.github.io"]}})
+    cfg = vc.load_config({"web_api": {"db": str(tmp_path / "e.sqlite3"), "requests": True}})
     api = WebApi(cfg, token=TOKEN, clock=clock, catalog=lambda: CAT, announce=told.append, log=lambda *a: None)
     api.told = told
     return api, clock
@@ -168,59 +166,6 @@ def test_rate_limits_new_requests_per_network(rig):
     assert codes[:6] == [201] * 6 and codes[6] == 429
 
 
-# ---------- listeners ----------
-
-class FakeUp(io.BytesIO):
-    headers = {"Content-Type": "audio/mpeg", "icy-name": "turntable", "Server": "Icecast"}
-
-    def read1(self, n):
-        return self.read(n)
-
-
-def test_presence_and_relay_count_each_listener_once(rig):
-    api, _ = rig
-    lis = api.listeners
-    lis.geo = {"93.184.216.34": {"country": {"iso_code": "US", "names": {"en": "United States"}},
-                               "subdivisions": [{"names": {"en": "New Mexico"}}]}}
-    assert lis.beat("93.184.216.34", {"sid": "abcd1234-0001", "ev": "start", "t": "hls"}) == 204
-    assert lis.beat("fd00::7", {"sid": "abcd1234-0002", "ev": "hb", "t": "mp3"}) == 204
-    now = api.snapshot()
-    assert now["listeners"] == 2 and now["where"] == [{"place": "New Mexico", "n": 1}, {"place": "home", "n": 1}]
-    with lis.lock:
-        lis.streams[1] = ("abcd1234-0002", "home")                                         # that mp3 player's relayed stream
-    assert lis.recount() == 2
-    lis.beat("93.184.216.34", {"sid": "abcd1234-0001", "ev": "stop", "t": "hls"})
-    assert api.snapshot()["listeners"] == 1
-    ev = [e for e in api.all_events() if e["type"] == "listeners.changed"]
-    assert all(not vc.errors("event", e) for e in ev) and "93.184.216.34" not in json.dumps(ev)
-
-
-def test_icecast_direct_listeners_less_our_relays(rig):
-    api, _ = rig
-    lis = api.listeners
-    lis.opener = lambda url, timeout: io.BytesIO(json.dumps({"icestats": {"source": {
-        "listenurl": "http://icecast:8000/live.mp3", "listeners": 3}}}).encode())
-    with lis.lock:
-        lis.streams[1] = ("k", "Ohio")
-    assert lis.poll_icecast() == 2 and lis.recount() == 3
-
-
-def test_relay_answers_a_probe_and_streams(rig):
-    api, _ = rig
-    api.listeners.opener = lambda req, timeout: FakeUp(b"ID3" + b"x" * 5000)
-    srv = serve(api, "127.0.0.1:0")
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-    base = f"http://127.0.0.1:{srv.server_address[1]}"
-    try:
-        with urllib.request.urlopen(urllib.request.Request(base + "/live.mp3", headers={"Range": "bytes=0-1"}), timeout=5) as r:
-            assert r.status == 206 and r.read() == b"ID"
-        with urllib.request.urlopen(base + "/live.mp3?sid=abcd1234-0009", timeout=5) as r:
-            assert r.headers["icy-name"] == "turntable" and "Icecast" not in (r.headers.get("Server") or "")
-            assert len(r.read()) == 5003
-    finally:
-        srv.shutdown()
-
-
 def test_http_access_and_contract(rig):
     api, _ = rig
     srv = serve(api, "127.0.0.1:0")
@@ -252,14 +197,9 @@ def test_http_access_and_contract(rig):
         assert code == 200 and not vc.errors(BY["fillRequest"]["response"], f)
         assert call("DELETE", f"/requests/{JD}", token=TOKEN)[0] == 200
         assert call("POST", "/party/requests", {"record_id": GY}, TOKEN)[0] == 201
-        assert call("POST", "/presence", {"sid": "abcd1234-0001", "ev": "start", "t": "hls"}) == (204, None)
-        assert call("POST", "/presence", {"sid": "x", "ev": "start", "t": "hls"})[0] == 422
-        assert call("GET", "/")[0] == 501
+        assert call("POST", "/presence", {"sid": "abcd1234-0001", "ev": "start", "t": "hls"})[0] == 404   # public's
+        assert call("GET", "/")[0] == 404
         now = call("GET", "/now")[1]
-        assert not vc.errors("now", now) and now["listeners"] == 1 and now["requests"][0]["id"] == GY
+        assert not vc.errors("now", now) and now["requests"][0]["id"] == GY
     finally:
         srv.shutdown()
-
-
-def test_home_and_places():
-    assert L.home("127.0.0.1") and L.home("fd7a:115c:a1e0::5") and L.home("fd00::5") and not L.home("93.184.216.34")

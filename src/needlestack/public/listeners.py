@@ -1,4 +1,4 @@
-"""Listeners (docs/api.md "web-api"): the /live.mp3 relay, the page player's presence heartbeats, and the count +
+"""Listeners (docs/public.md): the /live.mp3 relay, the page player's presence heartbeats, and the count +
 coarse places published as `listeners.changed`.
 
 - getStream relays `urls.stream` (Icecast). A small byte-range request is a player probing the resource (Safari
@@ -49,14 +49,14 @@ def open_mmdb(path):
         import maxminddb
         return maxminddb.open_database(path)
     except Exception as e:                                   # no module, no file: places stay unknown
-        print(f"web-api: no GeoIP ({path}: {e})", flush=True)
+        print(f"public: no GeoIP ({path}: {e})", flush=True)
         return None
 
 
 class Listeners:
     def __init__(self, api, clock=time.monotonic, opener=urllib.request.urlopen, geo=None, asn=None, log=print,
                  icecast_password=None):
-        w = api.cfg["web_api"]
+        w = api.cfg["public"]
         self.api, self.clock, self.opener, self.log = api, clock, opener, log
         self.presence_on, self.level, self.max_streams = w["presence"], w["presence_level"], w["max_streams"]
         self.listen_log = w["listen_log"]
@@ -112,7 +112,7 @@ class Listeners:
         where = [{"place": k, "n": v} for k, v in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))]
         if (n, where) != self.last:
             self.last = (n, where)
-            self.api.publish({"v": 1, "type": "listeners.changed", "source": "web-api", "data": {"count": n, "where": where}})
+            self.api.publish({"v": 1, "type": "listeners.changed", "source": "public", "data": {"count": n, "where": where}})
         return n
 
     def poll_icecast(self):

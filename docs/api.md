@@ -7,8 +7,10 @@ Contract: [`contracts/api/openapi.json`](../contracts/api/openapi.json) (OpenAPI
 ## Access
 
 - **lan** - open on the LAN, never exposed.
-- **public** - open, and *may* be exposed; what is actually exposed is `exposure.public_operations` in `needlestack.toml`
-  (default: `getNow`, `getEvents`, `getStream`, `getRecent`, `getPlays`, `getCover`, `addRequest`, `voteRequest`, `postPresence`). Rate-limited; CORS from `exposure.cors_origins`.
+- **public** - open, and *may* be exposed. Only the **public** component has public operations (decision 77): it is the
+  one thing an exposure adapter or a CDN points at, and every other component stays on the LAN. What is exposed is
+  `exposure.public_operations` (default: all of the public component's). Rate-limited; CORS from `exposure.cors_origins`.
+  Exception, until it moves behind the public component: the sessions component's share links (token-gated).
 - **admin** - `Authorization: Bearer $NEEDLESTACK_ADMIN_TOKEN`; can never be listed in `public_operations` (load-time error).
 
 Errors are `{"error": "...", "details": [...]}` with the status codes listed per operation. No path prefix:
@@ -43,19 +45,15 @@ The reason line always says which (two greens read differently: "off" and "3 lis
 
 | operationId | call | access | purpose |
 |---|---|---|---|
-| `getNow` | `GET /now` | public | Live state (fold of the event feed) |
-| `getEvents` | `GET /events` | public | Event feed: JSON page after ?since=N, or SSE when Accept: text/event-stream (id = seq; Last-Event-ID resumes) |
+| `getNow` | `GET /now` | lan | Live state (fold of the event feed) |
+| `getEvents` | `GET /events` | lan | Event feed: JSON page after ?since=N, or SSE when Accept: text/event-stream (id = seq; Last-Event-ID resumes) |
 | `postEvent` | `POST /events` | admin | Publish an event (components, CLI, overlays) |
-| `getStream` | `GET /live.mp3` | public | Stream relay |
-| `getSite` | `GET /` | lan | The site bundle (LAN mode) |
-| `addRequest` | `POST /requests` | public | Request a record (party mode only) |
-| `voteRequest` | `POST /requests/{id}/vote` | public | +1 a request (once per listener) |
+| `addRequest` | `POST /requests` | lan | Request a record (party mode only); the internet reaches it through `postPublicRequest` |
+| `voteRequest` | `POST /requests/{id}/vote` | lan | +1 a request (once per listener); the internet reaches it through `postPublicVote` |
 | `dropRequest` | `DELETE /requests/{id}` | admin | Drop a request |
 | `hostRequest` | `POST /party/requests` | admin | Add a catalog record to the queue as the host (party mode only): a fresh request with one vote, e.g. to re-add one that closed |
 | `setParty` | `POST /party` | admin | Hold requests open / closed / automatic; `prep` = prep mode (plays don't fill requests; on deck still does) |
 | `fillRequest` | `POST /requests/{id}/fill` | admin | Fill a request: `turntable` (you're putting it on) or `archive` (your archived recording; only on this explicit request) |
-| `getRecent` | `GET /recent.rss` | public | Recently identified tracks as RSS 2.0 (contract: `needlestack.contracts.rss`) |
-| `postPresence` | `POST /presence` | public | Listener heartbeat `{sid, ev, t}` (only when presence is on) |
 | `getHealth` | `GET /health` | lan | Liveness + feed position |
 
 Requests and the party (decision 76; rules in `webapi/party.py`): a party is on while a record plays and
@@ -67,9 +65,29 @@ the body); without one, one vote per network. Limits per network: 60 actions / 1
 (`request.on_deck`; `/now` `on_deck`) and calls the identifier's `announce`; its record recognised closes it
 `played`, otherwise it lapses after `on_deck_minutes` back into the queue with its votes. A recognised record closes
 its open request `played`, except in prep mode. `fillRequest` `archive` answers 409 while archive playback is on hold.
+web-api is LAN only (decision 77): no CORS, no stream, no presence. The public component forwards requests and votes
+with the listener's address, believed because it carries `NEEDLESTACK_PUBLIC_TOKEN` (or comes from `trusted_proxies`);
+with that token `postEvent` accepts `listeners.changed` and nothing else (403).
+
+## public
+
+The only internet-facing component ([public.md](public.md)). It follows web-api's feed and holds no state but listeners.
+
+| operationId | call | access | purpose |
+|---|---|---|---|
+| `getSite` | `GET /` | public | The site bundle (`[public] site_dir`) with `Surrogate-Key` / `Surrogate-Control` / `ETag`; 404 when the page is published elsewhere |
+| `getPublicNow` | `GET /api/now` | public | `GET /now` without private fields (`play_id`, `prep`) |
+| `getPublicEvents` | `GET /api/events` | public | SSE: `now` (that document) on connect and on every change, `ping` every 15 s. Never the event log |
+| `postPublicRequest` | `POST /api/requests` | public | Request a record: forwarded to `addRequest` |
+| `postPublicVote` | `POST /api/requests/{id}/vote` | public | +1 a request: forwarded to `voteRequest` |
+| `postPresence` | `POST /api/presence` | public | Listener heartbeat `{sid, ev, t}` (only when `[public] presence` is on) |
+| `getStream` | `GET /live.mp3` | public | Stream relay (`urls.stream`), at most `max_streams` |
+| `getRecent` | `GET /recent.rss` | public | Recently identified tracks as RSS 2.0 (contract: `needlestack.contracts.rss`); links to `base_url` |
+
 The relay counts each listener once with the page player's presence heartbeats (`?sid=` on `/live.mp3` = the
-heartbeat's `sid`) and Icecast's own LAN listeners, and publishes `listeners.changed` (coarse places from
-`geoip_db` at `presence_level`; LAN and tailnet = "home"). Addresses only reach the private `listen_log`.
+heartbeat's `sid`) and Icecast's own LAN listeners, and publishes `listeners.changed` to web-api (coarse places from
+`geoip_db` at `presence_level`; LAN and tailnet = "home"). Addresses only reach the private `listen_log`. Component
+status answers on its own `--status-listen` port, never on the public one.
 
 ## identifier
 
@@ -112,7 +130,7 @@ The fingerprint store (decision 65): plays and their prints, labelling, retentio
 | `listQuestions` | `GET /questions` | lan | Open questions |
 | `answerQuestion` | `POST /questions/{id}/answer` | admin | Answer a question |
 | `undoRecord` | `POST /records/{id}/undo` | admin | Reverse an automatic commit |
-| `getPlays` | `GET /plays.json` | public | Per-record play statistics (kept out of catalog.json) |
+| `getPlays` | `GET /plays.json` | lan | Per-record play statistics (kept out of catalog.json) |
 | `getRecord` | `GET /records/{id}` | lan | One record with its track list |
 | `updateRecord` | `PATCH /records/{id}` | admin | Change shelf, format, speed, guest flag, names, or the pressing you own |
 | `deleteRecord` | `DELETE /records/{id}` | admin | Remove a record (its plays are detached, kept, re-attributable) |
@@ -129,7 +147,7 @@ The fingerprint store (decision 65): plays and their prints, labelling, retentio
 | `lookupRecord` | `POST /lookups` | admin | Look a record up (decision 73) from a review item's songs (and the other side's, when the record was turned over) and the play's length, and/or what's printed on a label or sleeve (artist, title, label, catalog number, kind). 202 at once; it runs in the background. Every record the searches find is scored like a Review candidate, with reasons; `best` is set when one is clearly ahead. A review item's lookup is shown on its card (`listReview` `lookup`) |
 | `listLookups` | `GET /lookups` | lan | Running lookups and this week's finished ones; a review item's goes when the item is answered |
 | `proposeRecord` | `POST /proposals` | admin | File a record you own as read from a photo (intake): found at a source, or made from what's printed; kept as a candidate, so it waits in Review. Your photo becomes a cover option (and the cover when the source has none). `ref` = what you picked from its lookup (a source ref or link, a catalog id) or `printed` (make it from the labels); `review` = the Review item the photo was taken for, answered with the record (status `confirmed`) |
-| `getCover` | `GET /covers/{file}` | public | Cover art served by the catalog |
+| `getCover` | `GET /covers/{file}` | lan | Cover art served by the catalog |
 
 <a id="feed"></a>
 ## Answer flow
