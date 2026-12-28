@@ -701,7 +701,7 @@ class Live:
         self.after_gap = None
         self.current, self.current_title = song["key"], song["title"]
         before = m.state("before")
-        st = m.heard(source, song["title"], song.get("artist") or "", album=album, record_id=record_id)
+        st = m.heard(source, song["title"], song.get("artist") or "", album=album, record_id=record_id, at=mark_t)
         rid = st["record_id"]
         if before["record_id"] and rid and rid != before["record_id"]:
             self._record_changed(before, song["title"])

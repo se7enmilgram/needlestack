@@ -1,0 +1,184 @@
+{
+ "v": 1,
+ "kind": "record_resolution",
+ "section": "resolution",
+ "case": "record-tie-broken-by-where-the-song-starts",
+ "summary": "A song on two owned records, heard opening the play: the record where it opens a side wins, when the other record's lengths put it minutes in.",
+ "origin": "2026-12-25: Pom Pom side 1 opened with Sugar Water and was named Viva! La Woman (A3, 6:24 into its side)",
+ "given": {
+  "catalog": [
+   {
+    "id": "rg:19866bdd-fcdc-34dd-9031-64e50dc482a9",
+    "artist": "Cibo Matto",
+    "title": "Viva! La Woman",
+    "tracks": [
+     {
+      "n": "A1",
+      "title": "Apple",
+      "len": 239.0
+     },
+     {
+      "n": "A2",
+      "title": "Beef Jerky",
+      "len": 145.0
+     },
+     {
+      "n": "A3",
+      "title": "Sugar Water",
+      "len": 269.0
+     },
+     {
+      "n": "A4",
+      "title": "White Pepper Ice Cream",
+      "len": 310.0
+     },
+     {
+      "n": "A5",
+      "title": "Theme",
+      "len": 650.0
+     },
+     {
+      "n": "B1",
+      "title": "Birthday Cake",
+      "len": 195.0
+     },
+     {
+      "n": "B2",
+      "title": "Know Your Chicken",
+      "len": 261.0
+     },
+     {
+      "n": "B3",
+      "title": "The Candy Man",
+      "len": 192.0
+     },
+     {
+      "n": "B4",
+      "title": "Le Pain Perdu",
+      "len": 207.0
+     },
+     {
+      "n": "B5",
+      "title": "Artichoke",
+      "len": 398.0
+     }
+    ]
+   },
+   {
+    "id": "rg:ba9f0605-1e5b-3852-a784-4941775a6710",
+    "artist": "Cibo Matto",
+    "title": "Pom Pom: The Essential Cibo Matto",
+    "tracks": [
+     {
+      "n": "1",
+      "title": "Sugar Water",
+      "len": 270.0
+     },
+     {
+      "n": "2",
+      "title": "Spoon",
+      "len": 246.6
+     },
+     {
+      "n": "3",
+      "title": "Sci-Fi Wasabi",
+      "len": 223.0
+     },
+     {
+      "n": "4",
+      "title": "Clouds",
+      "len": 206.3
+     },
+     {
+      "n": "5",
+      "title": "King of Silence (Dan the Automator remix)",
+      "len": 300.1
+     },
+     {
+      "n": "6",
+      "title": "Moonchild",
+      "len": 311.6
+     },
+     {
+      "n": "7",
+      "title": "Flowers",
+      "len": 178.2
+     },
+     {
+      "n": "8",
+      "title": "Stone",
+      "len": 195.5
+     },
+     {
+      "n": "9",
+      "title": "White Pepper Ice Cream",
+      "len": 311.5
+     },
+     {
+      "n": "10",
+      "title": "Know Your Chicken",
+      "len": 261.7
+     },
+     {
+      "n": "11",
+      "title": "Birthday Cake",
+      "len": 196.9
+     },
+     {
+      "n": "12",
+      "title": "Beef Jerky",
+      "len": 147.3
+     },
+     {
+      "n": "13",
+      "title": "Working for Vacation",
+      "len": 200.1
+     },
+     {
+      "n": "14",
+      "title": "Le Pain Perdu",
+      "len": 208.9
+     },
+     {
+      "n": "15",
+      "title": "Artichoke",
+      "len": 396.4
+     },
+     {
+      "n": "16",
+      "title": "Swords and a Paintbrush",
+      "len": 225.7
+     },
+     {
+      "n": "17",
+      "title": "Backseat",
+      "len": 290.1
+     },
+     {
+      "n": "18",
+      "title": "Vamos a La Playa",
+      "len": 202.5
+     },
+     {
+      "n": "19",
+      "title": "Apple",
+      "len": 240.1
+     }
+    ]
+   }
+  ],
+  "heard": {
+   "artist": "Cibo Matto",
+   "titles": [
+    "Sugar Water"
+   ],
+   "first_at": 9.5
+  },
+  "announced": null,
+  "previous_side": null
+ },
+ "expect": {
+  "record_id": "rg:ba9f0605-1e5b-3852-a784-4941775a6710",
+  "side": "?1"
+ }
+}

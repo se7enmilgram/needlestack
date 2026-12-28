@@ -277,6 +277,10 @@
         "type": "string"
        },
        "description": "Songs heard so far on this side, in order."
+      },
+      "first_at": {
+       "$ref": "#/$defs/secs",
+       "description": "Where the first song started, seconds into the play (a tie-break)."
       }
      }
     },
@@ -760,6 +764,10 @@
          }
         ],
         "description": "local: the record of the labelled play the prints matched (null: an unlabelled play)."
+       },
+       "at": {
+        "$ref": "#/$defs/secs",
+        "description": "Where the song started, seconds into the play."
        }
       }
      }

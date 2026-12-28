@@ -6,6 +6,8 @@ import re
 from .titles import artist_key, hit, key, keys
 
 FLIP_SECS = 600
+START_TOL_S = 30          # where the first song started vs the side's lengths before it: lead-in, gaps, speed
+START_TOL_FRAC = 0.05
 
 
 def side_letter(n):
@@ -59,12 +61,44 @@ def fits(catalog, artist, titles, exclude=()):
     return out
 
 
-def which(catalog, artist, titles, prefer=(), exclude=()):
-    """(record, positions) the songs fit, or (None, []): one fit wins; a tie goes to the first of `prefer` that
-    fits (announced, then the flip), else stays undecided. A preference never overrides the songs."""
+def starts_at(rec, p, at):
+    """Could track p of rec start `at` seconds into a play? Lettered: the side's tracks before it add up to `at`.
+    Letterless (sides unknown): any earlier track might open the side. None when a length that matters is unknown."""
+    tracks = rec.get("tracks") or []
+    lens = [t.get("len") for t in tracks]
+    letter = side_letter(tracks[p].get("n"))
+    starts = [next(i for i, t in enumerate(tracks) if side_letter(t.get("n")) == letter)] if letter else range(p + 1)
+    unknown = False
+    for s in starts:
+        seg = lens[s:p]
+        if any(x is None for x in seg):
+            unknown = True
+            continue
+        exp = sum(seg)
+        if abs(at - exp) <= START_TOL_S + START_TOL_FRAC * exp:
+            return True
+    return None if unknown else False
+
+
+def which(catalog, artist, titles, prefer=(), exclude=(), at=None, announced=None):
+    """(record, positions) the songs fit, or (None, []): one fit wins. A tie (records sharing recordings) goes to
+    the announced record; else the only one where the songs are adjacent tracks; else the only one where the first
+    song starts `at` seconds into the play (every other one known not to); else the first of `prefer` that fits
+    (the flip, the labelled play the prints matched); else stays undecided. Nothing overrides the songs."""
     found = fits(catalog, artist, titles, exclude)
     if len(found) == 1:
         return next(iter(found.values()))
+    if announced and str(announced) in found:
+        return found[str(announced)]
+    if len(found) > 1 and len(titles) > 1:
+        adj = [rid for rid, (_, pos) in found.items() if all(b == a + 1 for a, b in zip(pos, pos[1:]))]
+        if len(adj) == 1:
+            return found[adj[0]]
+    if len(found) > 1 and at is not None:
+        fit = {rid: starts_at(rec, pos[0], at) for rid, (rec, pos) in found.items()}
+        yes = [rid for rid, v in fit.items() if v]
+        if len(yes) == 1 and all(v is False for rid, v in fit.items() if rid != yes[0]):
+            return found[yes[0]]
     for rid in prefer:
         if rid and str(rid) in found:
             return found[str(rid)]

@@ -175,9 +175,19 @@ artist is cut at the first `&`, `and`, `feat.`, `ft.`, `featuring`, `x`, `with` 
   record on the same play: see record changes below).
 - **Several fit** (the same song on an LP and on a compilation you also own): prefer, in order,
   1. the **announced** record ([announcements](#announce)), then
-  2. the record whose previous side ended less than `FLIP_SECS` (600 s) ago: a side starting soon after one ended is
+  2. the only record where the songs heard back to back are **adjacent tracks** (A3 then A4, not 1 then 9;
+     `record-tie-broken-by-adjacent-tracks`);
+  3. the only record where the first song **starts where it was heard** (decision 75): the side's published lengths
+     before it add up to how far into the play it started, within 30 s + 5 %. A lettered record's side starts at its
+     first track; a letterless one's sides are unknown, so any earlier track may open the side. It decides only when
+     every other record is known not to fit (a missing length keeps the tie). 2026-12-25: *Pom Pom* side 1 opened
+     with "Sugar Water" and was named *Viva! La Woman*, where it is A3, 6:24 into the side
+     (`record-tie-broken-by-where-the-song-starts`, `record-tie-start-mid-side-fits-the-lp`,
+     `record-tie-start-unknown-lengths-stays-undecided`);
+  4. the record whose previous side ended less than `FLIP_SECS` (600 s) ago: a side starting soon after one ended is
      almost always the other side of the same record;
-  3. otherwise **no record yet**: wait for a song that tells them apart.
+  5. the record of the labelled play whose prints matched (local only);
+  6. otherwise **no record yet**: wait for a song that tells them apart.
 
   A preference is used only if it fits; it never overrides the songs (`record-announcement-that-does-not-fit-is-ignored`).
   2026-12-20: "Country Death Song" is on both *Add It Up (1981–1993)* and *Hallowed Ground*; side B of *Add It Up*
@@ -463,6 +473,10 @@ lengths are the catalog's.
 | `title-digits-must-agree` | [titles](#resolution) | different digits never match |
 | `record-tie-is-undecided` | [records](#resolution) | a song on two owned records names neither |
 | `record-tie-broken-by-the-flip` | [records](#resolution) | the record whose side just ended wins a tie |
+| `record-tie-broken-by-adjacent-tracks` | [records](#resolution) | back-to-back songs that are adjacent tracks pick that record |
+| `record-tie-broken-by-where-the-song-starts` | [records](#resolution) | a song opening the play picks the record where it opens a side |
+| `record-tie-start-mid-side-fits-the-lp` | [records](#resolution) | a song minutes in picks the record whose side puts it there |
+| `record-tie-start-unknown-lengths-stays-undecided` | [records](#resolution) | start time decides only when every other record is known not to fit |
 | `record-tie-broken-by-an-announcement` | [records](#resolution), [announce](#announce) | the announced record wins a tie, before the flip |
 | `record-announcement-that-does-not-fit-is-ignored` | [announce](#announce) | songs beat announcements |
 | `record-stale-flip-is-no-preference` | [records](#resolution) | a side that ended over `FLIP_SECS` ago doesn't count |

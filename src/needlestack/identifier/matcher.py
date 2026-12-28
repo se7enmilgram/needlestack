@@ -5,7 +5,7 @@ are enabled; a song from any other source is ignored. With no recognizers (the d
 a play you labelled: a song is named only when its audio matched a labelled play of a record you own, so nothing is
 attributed to a record you don't own and an unlabelled record stays unknown. Two owned records that share a
 recording are the same audio: one song can't tell them apart; songs in order, the announced record or a quick flip
-can.
+can, and so can where on the side the first song started (decision 75).
 
 A record is *provisional* until `settled_fit` songs of the side fit it in order. A song on none of your records
 drops a provisional record; a settled one survives `keep_misfits - 1` of them (a sample or a misidentification:
@@ -33,7 +33,8 @@ class SideMatcher:
         self.sources = {"local", *recognizers}
         self.settled_fit, self.keep_misfits, self.keep_album_votes = settled_fit, keep_misfits, keep_album_votes
         self.prefer = preferences(announced, previous_side, flip_secs)
-        self.titles, self.record, self.pos = [], None, []
+        self.announced = announced
+        self.titles, self.record, self.pos, self.starts = [], None, [], []
         self.misfits, self.albums, self.not_this = 0, Counter(), set()
 
     @classmethod
@@ -51,9 +52,10 @@ class SideMatcher:
         return {"record_id": str(rec["id"]) if rec else None, "side": side_of(rec, self.pos),
                 "settled": bool(rec) and self.fit >= self.settled_fit, "why": why}
 
-    def heard(self, source, title, artist="", album=None, record_id=None):
+    def heard(self, source, title, artist="", album=None, record_id=None, at=None):
         """One song identified. local: record_id = the labelled play its prints matched. A recognizer: album =
-        the album it credits (its own words, not ours). Returns state() after the song."""
+        the album it credits (its own words, not ours). at = where the song started, seconds into the play (breaks
+        a tie between records sharing it). Returns state() after the song."""
         if source not in self.sources:
             return self.state(f"{source} is not an enabled source: ignored")
         prefer = self.prefer
@@ -73,10 +75,11 @@ class SideMatcher:
 
         if not self.titles or key(self.titles[-1]) != key(title):
             self.titles.append(title)
-        rec, pos = which(self.catalog, artist, self.titles, prefer, self.not_this)
+            self.starts.append(at)
+        rec, pos = which(self.catalog, artist, self.titles, prefer, self.not_this, at=self.starts[0], announced=self.announced)
         if rec is None and len(self.titles) > 1:            # skipped ahead, or another record: restart the side
-            self.titles = [title]
-            rec, pos = which(self.catalog, artist, self.titles, prefer, self.not_this)
+            self.titles, self.starts = [title], [at]
+            rec, pos = which(self.catalog, artist, self.titles, prefer, self.not_this, at=at, announced=self.announced)
         self.record, self.pos = rec, pos
         if rec:
             self.misfits = 0 if prev is None or str(prev["id"]) != str(rec["id"]) else self.misfits
@@ -100,5 +103,5 @@ class SideMatcher:
         else:
             return self.state(f"{artist} - {title} is on none of your records: keeping {prev['title']}")
         self.not_this.add(str(prev["id"]))
-        self.titles, self.record, self.pos, self.misfits = [title], None, [], 0
+        self.titles, self.record, self.pos, self.misfits, self.starts = [title], None, [], 0, [None]
         return self.state(f"dropped {prev['title']} ({why})")

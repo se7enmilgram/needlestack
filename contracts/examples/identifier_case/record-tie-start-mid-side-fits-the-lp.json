@@ -1,0 +1,139 @@
+{
+ "v": 1,
+ "kind": "record_resolution",
+ "section": "resolution",
+ "case": "record-tie-start-mid-side-fits-the-lp",
+ "summary": "The same song heard 6:30 into the play: it fits the LP's side, and the compilation's opener doesn't (that far in, its side would hold other songs first).",
+ "origin": "synthetic, from the 2026-12-25 pair",
+ "given": {
+  "catalog": [
+   {
+    "id": "rg:19866bdd-fcdc-34dd-9031-64e50dc482a9",
+    "artist": "Cibo Matto",
+    "title": "Viva! La Woman",
+    "tracks": [
+     {
+      "n": "A1",
+      "title": "Apple",
+      "len": 239.0
+     },
+     {
+      "n": "A2",
+      "title": "Beef Jerky",
+      "len": 145.0
+     },
+     {
+      "n": "A3",
+      "title": "Sugar Water",
+      "len": 269.0
+     },
+     {
+      "n": "A4",
+      "title": "White Pepper Ice Cream",
+      "len": 310.0
+     },
+     {
+      "n": "A5",
+      "title": "Theme",
+      "len": 650.0
+     },
+     {
+      "n": "B1",
+      "title": "Birthday Cake",
+      "len": 195.0
+     },
+     {
+      "n": "B2",
+      "title": "Know Your Chicken",
+      "len": 261.0
+     },
+     {
+      "n": "B3",
+      "title": "The Candy Man",
+      "len": 192.0
+     },
+     {
+      "n": "B4",
+      "title": "Le Pain Perdu",
+      "len": 207.0
+     },
+     {
+      "n": "B5",
+      "title": "Artichoke",
+      "len": 398.0
+     }
+    ]
+   },
+   {
+    "id": "rg:ba9f0605-1e5b-3852-a784-4941775a6710",
+    "artist": "Cibo Matto",
+    "title": "Pom Pom: The Essential Cibo Matto",
+    "tracks": [
+     {
+      "n": "A1",
+      "title": "Sugar Water",
+      "len": 270.0
+     },
+     {
+      "n": "A2",
+      "title": "Spoon",
+      "len": 246.6
+     },
+     {
+      "n": "A3",
+      "title": "Sci-Fi Wasabi",
+      "len": 223.0
+     },
+     {
+      "n": "A4",
+      "title": "Clouds",
+      "len": 206.3
+     },
+     {
+      "n": "A5",
+      "title": "King of Silence (Dan the Automator remix)",
+      "len": 300.1
+     },
+     {
+      "n": "B1",
+      "title": "Moonchild",
+      "len": 311.6
+     },
+     {
+      "n": "B2",
+      "title": "Flowers",
+      "len": 178.2
+     },
+     {
+      "n": "B3",
+      "title": "Stone",
+      "len": 195.5
+     },
+     {
+      "n": "B4",
+      "title": "White Pepper Ice Cream",
+      "len": 311.5
+     },
+     {
+      "n": "B5",
+      "title": "Know Your Chicken",
+      "len": 261.7
+     }
+    ]
+   }
+  ],
+  "heard": {
+   "artist": "Cibo Matto",
+   "titles": [
+    "Sugar Water"
+   ],
+   "first_at": 392.0
+  },
+  "announced": null,
+  "previous_side": null
+ },
+ "expect": {
+  "record_id": "rg:19866bdd-fcdc-34dd-9031-64e50dc482a9",
+  "side": "A"
+ }
+}

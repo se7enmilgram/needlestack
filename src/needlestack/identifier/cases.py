@@ -13,7 +13,7 @@ def title_match(given):
 def record_resolution(given):
     h = given["heard"]
     rec, pos = which(given["catalog"], h["artist"], h["titles"],
-                     preferences(given["announced"], given["previous_side"]))
+                     preferences(given["announced"], given["previous_side"]), at=h.get("first_at"), announced=given["announced"])
     return {"record_id": str(rec["id"]) if rec else None, "side": side_of(rec, pos)}
 
 
@@ -22,7 +22,7 @@ def side_sequence(given):
                                 previous_side=given["previous_side"])
     steps = []
     for ev in given["songs"]:
-        s = m.heard(ev["source"], ev["title"], ev.get("artist", ""), ev.get("album"), ev.get("record_id"))
+        s = m.heard(ev["source"], ev["title"], ev.get("artist", ""), ev.get("album"), ev.get("record_id"), ev.get("at"))
         steps.append({k: s[k] for k in ("record_id", "side", "settled")})
     return {"steps": steps}
 
