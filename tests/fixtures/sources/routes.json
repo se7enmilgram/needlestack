@@ -1,5 +1,17 @@
 [
  [
+  "musicbrainz\\.org/ws/2/release\\?query=catno%3A%22DJLPD",
+  "mb-search-release-catno-gybr.json"
+ ],
+ [
+  "musicbrainz\\.org/ws/2/release\\?query=",
+  "mb-search-release-empty.json"
+ ],
+ [
+  "api\\.discogs\\.com/database/search\\?.*catno=DJLPD",
+  "discogs-search-catno-gybr.json"
+ ],
+ [
   "musicbrainz\\.org/ws/2/release-group\\?query=releasegroup%3A%22Goodbye",
   "mb-search-gybr.json"
  ],

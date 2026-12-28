@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import urllib.parse
 
+from . import lookup as L
 from .pages import _act, _btn, e
 
 KINDS = ('7"', '10"', '12"', "LP")
@@ -46,7 +47,7 @@ def _side_row(s, kind):
             + (f'<span class="muted" title="{e(s.get("error"))}">couldn\'t read it</span>' if s["status"] == "failed" else "") + "</div>")
 
 
-def record_card(r, csrf, others, shelves_id="shelves"):
+def record_card(r, csrf, others, shelves_id="shelves", lk=None):
     rid = r["id"]
     busy = r["status"] == "reading" or any(s["status"] == "reading" for s in r["sides"])
     act = _act("intake", rid)
@@ -68,7 +69,10 @@ def record_card(r, csrf, others, shelves_id="shelves"):
             f'<label>Shelf<input name="shelf" list="{shelves_id}" value="{e(r.get("shelf") or "")}" placeholder="not shelved"></label></div>'
             + "".join(_side_row(s, r["kind"]) for s in r["sides"])
             + '<div class="row"><button>Save</button>'
-            f'<button class="go" formaction="{e(_act("intake", rid, "file"))}"{" disabled" if busy else ""}>File it → Review</button></div></form>')
+            + (f'<button class="go" formaction="{e(_act("intake", rid, "file"))}"{" disabled" if busy else ""}>File it → Review</button>'
+               if not lk or lk["status"] == "failed" else "") + '</div></form>')
+    if lk:                                                   # what the catalog found for it: pick one to file it (decision 73)
+        form += L.options(lk, csrf, None, printed_ok=r["kind"] != "LP" and any(s.get("title") for s in r["sides"]))
     merge = ""
     if others:
         merge = (f'<form method="post" class="dyn" action="{e(_act("intake", rid, "merge"))}"><input type="hidden" name="csrf" value="{e(csrf)}">'
@@ -87,15 +91,20 @@ def _name(r):
 
 def filed_row(r):
     res = r.get("result") or {}
-    where = ("already yours: nothing added" if res.get("status") == "owned" else
+    where = ("already yours: nothing added" if res.get("status") == "owned" and not res.get("review") else
+             f'answered Review item {res.get("review")}' if res.get("review") else
              f'waiting in <a href="/review">Review</a>' + ("" if res.get("matched") else " (made from the labels: no source had it)"))
     face = next((s.get("crop") for s in r["sides"] if s.get("crop")), None)
     return (f'<div class="filed">{_crop(face)}<span><b>{e(res.get("artist") or r.get("artist"))}</b> – {e(res.get("title") or _name(r))}'
             f' <span class="muted">· {where}</span></span></div>')
 
 
-def intake_live(page, csrf):
+def intake_live(page, csrf, lookups=None):
+    """lookups = {intake record id: its lookup}. Photos taken for a Review item are on Review's card, not here."""
+    lookups = lookups or {}
     out = []
+    page = {**page, "photos": [p for p in page["photos"] if not p.get("review")],
+            "records": [r for r in page["records"] if not (r.get("review") and r["status"] in ("open", "reading"))]}
     busy = [p for p in page["photos"] if p["status"] in ("queued", "reading")]
     failed = [p for p in page["photos"] if p["status"] == "failed"]
     if busy:
@@ -106,7 +115,7 @@ def intake_live(page, csrf):
     open_ = [r for r in page["records"] if r["status"] in ("open", "reading")]
     filed = [r for r in page["records"] if r["status"] == "filed"]
     if open_:
-        out.append(f'<h3>To check ({len(open_)})</h3>' + "".join(record_card(r, csrf, open_) for r in open_))
+        out.append(f'<h3>To check ({len(open_)})</h3>' + "".join(record_card(r, csrf, open_, lk=lookups.get(r["id"])) for r in open_))
     elif not busy:
         out.append('<p class="muted">Nothing to check. Take a photo above.</p>')
     if filed:
@@ -115,7 +124,7 @@ def intake_live(page, csrf):
     return "".join(out)
 
 
-def intake_page(page, csrf, shelves):
+def intake_page(page, csrf, shelves, lookups=None):
     reader = page.get("reader")
     how = ("Nothing is read automatically (reader: manual): each photo becomes one record for you to fill in." if reader == "manual"
            else "Labels and sleeves are found and read for you; check each record, then file it.")
@@ -127,4 +136,4 @@ def intake_page(page, csrf, shelves):
           '<label style="cursor:pointer"><input id="ipick" type="file" accept="image/*" multiple hidden><span class="button">Choose photos…</span></label>'
           '<span id="iupst" class="muted"></span></div></div>')
     dl = '<datalist id="shelves">' + "".join(f'<option value="{e(s)}">' for s in shelves) + "</datalist>"
-    return CSS + up + dl + f'<div id="live">{intake_live(page, csrf)}</div>' + JS
+    return CSS + L.CSS + up + dl + f'<div id="live">{intake_live(page, csrf, lookups)}</div>' + JS

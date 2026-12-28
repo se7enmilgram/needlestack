@@ -12,6 +12,7 @@ serves them and fails loudly on any URL with no route, so a test can never reach
 The real-world cases they cover:
 
 - **Goodbye Yellow Brick Road:** the 1973 original numbers each disc 1..n, while other pressings print side letters.
+  The catalog-number searches (DJLPD 1001, synthetic) find the original on MusicBrainz and the Discogs release.
 - **Twin Peaks:** sides C and D are a single track each, printed as `C` and `D`.
 - **Unknown Pleasures (Discogs, Japanese pressing):** the credit is "Joy Division = ジョイ・ディヴィジョン", the title
   is "X = Y", there are side headings ("Outside" / "Inside"), and the master's main release is this one.

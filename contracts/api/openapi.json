@@ -2777,6 +2777,16 @@
        }
       }
      },
+     "409": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
      "422": {
       "description": "Error",
       "content": {
@@ -2879,6 +2889,18 @@
     "security": [
      {
       "bearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "review",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "maxLength": 200
+      },
+      "description": "A Review item the photo is for: its labels and sleeve become one record, looked up with the item's songs"
      }
     ]
    }
@@ -4232,6 +4254,99 @@
       }
      },
      "401": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     }
+    ]
+   }
+  },
+  "/lookups": {
+   "get": {
+    "operationId": "listLookups",
+    "summary": "Running lookups and this week's finished ones (a review item's goes with the item)",
+    "x-component": "catalog",
+    "x-access": "lan",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/lookup_page"
+        }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "operationId": "lookupRecord",
+    "summary": "Look a record up from a review item's songs and/or what's printed on it; runs in the background",
+    "x-component": "catalog",
+    "x-access": "admin",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "../schemas/api.schema.json#/$defs/lookup_request"
+       }
+      }
+     }
+    },
+    "responses": {
+     "202": {
+      "description": "Accepted",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/lookup"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "409": {
       "description": "Error",
       "content": {
        "application/json": {

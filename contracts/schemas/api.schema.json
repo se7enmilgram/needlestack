@@ -1016,6 +1016,9 @@
      "items": {
       "$ref": "#/$defs/review_candidate"
      }
+    },
+    "lookup": {
+     "$ref": "#/$defs/lookup"
     }
    }
   },
@@ -1234,7 +1237,7 @@
     "title",
     "matched"
    ],
-   "description": "Where a filed record went: a candidate waiting in Review, or a record you already own.",
+   "description": "Where a filed record went: a candidate waiting in Review, a record you already own, or (a photo taken for a Review item) confirmed as that item's answer.",
    "properties": {
     "record_id": {
      "$ref": "event.schema.json#/$defs/record_id"
@@ -1242,7 +1245,8 @@
     "status": {
      "enum": [
       "candidate",
-      "owned"
+      "owned",
+      "confirmed"
      ]
     },
     "artist": {
@@ -1259,6 +1263,9 @@
      "items": {
       "type": "string"
      }
+    },
+    "review": {
+     "type": "string"
     }
    }
   },
@@ -1328,6 +1335,10 @@
     },
     "result": {
      "$ref": "#/$defs/intake_result"
+    },
+    "review": {
+     "type": "string",
+     "description": "The Review item this photo was taken for."
     }
    }
   },
@@ -1362,6 +1373,10 @@
     },
     "error": {
      "type": "string"
+    },
+    "review": {
+     "type": "string",
+     "description": "The Review item this photo was taken for."
     }
    }
   },
@@ -1488,6 +1503,16 @@
        }
       }
      }
+    },
+    "ref": {
+     "type": "string",
+     "minLength": 3,
+     "maxLength": 300,
+     "description": "fileIntake: what it is, picked from its lookup (or a link), or 'printed'."
+    },
+    "played_side": {
+     "$ref": "event.schema.json#/$defs/side",
+     "description": "fileIntake for a Review item: the side that was played."
     }
    }
   },
@@ -1525,7 +1550,6 @@
    "type": "object",
    "additionalProperties": false,
    "required": [
-    "artist",
     "kind",
     "sides"
    ],
@@ -1595,15 +1619,40 @@
        "pattern": "^[0-9]+-r[0-9]{1,3}\\.jpg$"
       }
      }
+    },
+    "ref": {
+     "type": "string",
+     "minLength": 3,
+     "maxLength": 300,
+     "description": "What it is, picked from a lookup (a source ref or link, or a catalog record id), or 'printed': make it from what's printed. Absent: the catalog looks it up itself and takes the first match."
+    },
+    "review": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200,
+     "description": "A review item the photo was taken for: it is answered with this record."
+    },
+    "side": {
+     "$ref": "event.schema.json#/$defs/side",
+     "description": "The side played (with review)."
     }
    },
    "anyOf": [
     {
      "required": [
+      "ref"
+     ]
+    },
+    {
+     "required": [
+      "artist",
       "title"
      ]
     },
     {
+     "required": [
+      "artist"
+     ],
      "properties": {
       "sides": {
        "minItems": 1
@@ -2649,6 +2698,275 @@
     "logged": {
      "type": "integer",
      "minimum": 0
+    }
+   }
+  },
+  "lookup_request": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "for"
+   ],
+   "description": "What to look a record up by (decision 73). item = a review item: its play's songs, the other side's when the record was turned over, and the play's length count. The rest is what's printed on a label or sleeve. intake + photo = the intake record (and crop) it was read from: picking an option files that record.",
+   "properties": {
+    "for": {
+     "type": "string",
+     "pattern": "^(review|intake):[A-Za-z0-9:._-]{1,200}$",
+     "description": "What the lookup is for: review:<item id> or intake:<intake record id>. A new lookup for the same one replaces the last."
+    },
+    "item": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    },
+    "artist": {
+     "type": "string",
+     "maxLength": 300
+    },
+    "title": {
+     "type": "string",
+     "maxLength": 300
+    },
+    "label": {
+     "type": "string",
+     "maxLength": 300
+    },
+    "catno": {
+     "type": "string",
+     "maxLength": 100
+    },
+    "kind": {
+     "enum": [
+      "7\"",
+      "10\"",
+      "12\"",
+      "LP"
+     ]
+    },
+    "songs": {
+     "type": "array",
+     "maxItems": 8,
+     "items": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300
+     },
+     "description": "Songs printed on its labels."
+    },
+    "intake": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "photo": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "file"
+     ],
+     "description": "A crop on the intake component (urls.intake): fetched as a cover option.",
+     "properties": {
+      "file": {
+       "type": "string",
+       "pattern": "^[0-9]+-r[0-9]{1,3}\\.jpg$"
+      }
+     }
+    }
+   }
+  },
+  "lookup_option": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "ref",
+    "source",
+    "artist",
+    "title",
+    "score",
+    "reasons"
+   ],
+   "description": "A record a lookup found, scored like a Review candidate. ref answers a review item (record: {ref}) or files an intake record (fileIntake ref); record_id = already in the catalog as this record.",
+   "properties": {
+    "ref": {
+     "type": "string",
+     "minLength": 3,
+     "maxLength": 300
+    },
+    "source": {
+     "type": "string"
+    },
+    "artist": {
+     "type": "string"
+    },
+    "title": {
+     "type": "string"
+    },
+    "year": {
+     "type": "string"
+    },
+    "kind": {
+     "type": "string"
+    },
+    "thumb": {
+     "type": "string"
+    },
+    "url": {
+     "type": "string"
+    },
+    "record_id": {
+     "$ref": "event.schema.json#/$defs/record_id"
+    },
+    "side": {
+     "$ref": "event.schema.json#/$defs/side"
+    },
+    "score": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "reasons": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "minLength": 1
+     }
+    }
+   }
+  },
+  "lookup": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "for",
+    "status",
+    "started",
+    "evidence",
+    "options",
+    "notes"
+   ],
+   "description": "A lookup: running, then done (options best first; best = one clearly ahead) or failed (error).",
+   "properties": {
+    "for": {
+     "type": "string",
+     "pattern": "^(review|intake):[A-Za-z0-9:._-]{1,200}$",
+     "description": "What the lookup is for: review:<item id> or intake:<intake record id>. A new lookup for the same one replaces the last."
+    },
+    "status": {
+     "enum": [
+      "running",
+      "done",
+      "failed"
+     ]
+    },
+    "started": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "finished": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "error": {
+     "type": "string"
+    },
+    "item": {
+     "type": "string"
+    },
+    "intake": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "photo": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "file"
+     ],
+     "description": "A crop on the intake component (urls.intake): fetched as a cover option.",
+     "properties": {
+      "file": {
+       "type": "string",
+       "pattern": "^[0-9]+-r[0-9]{1,3}\\.jpg$"
+      }
+     }
+    },
+    "evidence": {
+     "type": "object",
+     "additionalProperties": false,
+     "description": "What it was looked up by.",
+     "properties": {
+      "songs": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "flip": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "secs": {
+       "type": "number",
+       "minimum": 0
+      },
+      "artist": {
+       "type": "string"
+      },
+      "title": {
+       "type": "string"
+      },
+      "label": {
+       "type": "string"
+      },
+      "catno": {
+       "type": "string"
+      },
+      "kind": {
+       "enum": [
+        "7\"",
+        "10\"",
+        "12\"",
+        "LP"
+       ]
+      },
+      "printed_songs": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      }
+     }
+    },
+    "options": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/lookup_option"
+     }
+    },
+    "best": {
+     "type": "string"
+    },
+    "notes": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  "lookup_page": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "lookups"
+   ],
+   "properties": {
+    "lookups": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/lookup"
+     }
     }
    }
   }

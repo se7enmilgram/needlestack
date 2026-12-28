@@ -41,5 +41,38 @@ field edited.
   labels;
 - an LP: found by artist and title, or refused with a pointer to `needlestack add URL`.
 
+Filing from the Intake page is a pick: when a record has been read (and again each time you save a change) the intake
+component asks the catalog to **look it up** (below), and the card lists what was found, best first, each with its
+reasons. One click on the right one files it; "None of these: make it from what's printed" makes a local 7" from the
+labels; a pasted link files that. Only when there's no lookup (nothing read yet to look up by, or the catalog didn't
+answer) is the old **File it** button there, which takes the first match.
+
 It is kept as a **candidate** with the evidence "from your photo: …". The photo of the A side (or the sleeve)
 becomes a cover option (`listCoverOptions`, "your photo of it"), and the cover when the source has none.
+
+## Looking a record up (decision 73)
+
+`lookupRecord` finds the records something could be, from whatever is known about it, and ranks them:
+
+- **heard:** a Review item's songs in play order and the play's length. When the play just before or after (within
+  20 minutes) was by the same artist, its songs count too: the record was turned over.
+- **printed:** artist, title, label, catalog number, kind, and the songs on the labels (from a photo, or typed).
+
+The searches are the automatic path's (the album the recognizer named, Discogs by track, the artist's MusicBrainz
+albums carrying the songs in order) plus the printed title and a **catalog-number search** (Discogs, then
+MusicBrainz releases: the pressing itself). Unlike the automatic path, nothing stops at the first hit: up to ten
+records are fetched and each is scored with Review's own scoring (songs on one side, in order, side length against
+the play), plus the catalog number (+0.25), the title as printed (+0.15), the artist as printed (+0.1), songs on the
+labels (up to +0.3), the other side's songs (up to +0.15), and a kind that doesn't fit (a 7" photo, an LP record:
+-0.1), and no vinyl pressing listed (-0.25: never `best`, this is a vinyl library). One catalog number is often a
+dozen reissues of the same record: two are fetched per title, and pressings that read alike are listed once ("N other
+pressings like it"). `best` marks an option at 0.45 or more and 0.12 ahead of the next. The automatic adds keep their own, cheaper
+order (they run on every recognized song); a lookup costs a few seconds to a minute (MusicBrainz allows one request a
+second), so it runs in the background and the card refreshes when it's done.
+
+On **Review**, each card (but "which side") has **🔎 Look it up** (when songs were heard) and **📷 Photo of it**. A
+photo is sent to the intake component tagged with the item (`uploadIntakePhoto?review=`): whatever is in it becomes
+one record, which isn't listed on Intake; Review's card shows the crop and what was read, which you can turn, read
+again or put right (saving looks it up again), and the lookup runs with what's printed and the item's songs
+together. Picking an option files the photo's record (`fileIntake` with the pick) and answers the item with it; the
+photo becomes a cover option. Without a photo, picking answers the item directly (`answerReview` with the ref).

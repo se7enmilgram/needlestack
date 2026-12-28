@@ -5,6 +5,7 @@ The transport is injectable: tests pass a fixture transport, so nothing in the t
 from __future__ import annotations
 
 import json
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -43,14 +44,16 @@ class Http:
         self.sleep, self.monotonic, self.attempts, self.cache_s, self.timeout = sleep, monotonic, attempts, cache_s, timeout
         self._last = {}
         self.requests = 0                 # network requests made (cache hits don't count)
+        self._gate = threading.Lock()
 
     def _wait(self, host):
-        gap = self.gaps.get(host, 1.0)
-        if host in self._last:
-            left = gap - (self.monotonic() - self._last[host])
-            if left > 0:
-                self.sleep(left)
-        self._last[host] = self.monotonic()
+        with self._gate:                  # the feed follower and a lookup can ask at once: the gap holds across threads
+            gap = self.gaps.get(host, 1.0)
+            if host in self._last:
+                left = gap - (self.monotonic() - self._last[host])
+                if left > 0:
+                    self.sleep(left)
+            self._last[host] = self.monotonic()
 
     def get(self, url, headers=None, cache=True):
         """-> bytes, or None for 404. Raises SourceError when the source can't answer."""

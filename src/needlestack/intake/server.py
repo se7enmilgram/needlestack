@@ -13,7 +13,7 @@ import os
 import re
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 import needlestack.contracts as vc
 
@@ -71,12 +71,12 @@ def make_handler(svc: IntakeService, token=None, comp=None):
                     continue
                 allowed.append(method)
                 if method == self.command or (method == "GET" and self.command == "HEAD"):
-                    return self._run(op, {k: unquote(v) for k, v in m.groupdict().items()})
+                    return self._run(op, {k: unquote(v) for k, v in m.groupdict().items()}, u)
             if allowed:
                 return self._send(405, {"error": f"use {', '.join(sorted(set(allowed)))}"})
             return self._send(404, {"error": "no such operation"})
 
-        def _run(self, op, params):
+        def _run(self, op, params, u=None):
             if op["access"] == "admin":
                 auth = self.headers.get("Authorization") or ""
                 if not token or not hmac.compare_digest(auth, f"Bearer {token}"):
@@ -87,6 +87,9 @@ def make_handler(svc: IntakeService, token=None, comp=None):
                 if n > max_raw:
                     return self._send(413, {"error": f"photos up to {svc.cfg['intake']['max_photo_mb']} MB"})
                 kw["data"], kw["ctype"] = self.rfile.read(n), self.headers.get("Content-Type")
+                review = (parse_qs(u.query).get("review") or [None])[-1] if u else None
+                if review:
+                    kw["review"] = review[:200]
             elif op["request"] or (op["method"] == "POST" and n):
                 if n > MAX_JSON:
                     return self._send(413, {"error": "body too large"})
@@ -175,6 +178,18 @@ def http_proposer(catalog, token):
     return propose
 
 
+def http_lookup(catalog, token):
+    """Ask the catalog to look a record up: lookupRecord over HTTP (it answers at once; the lookup runs there)."""
+    from needlestack import cli
+
+    def lookup(body):
+        try:
+            return cli.call(catalog, "POST", "/lookups", body, token, timeout=20)
+        except cli.Unreachable as e:
+            return 502, {"error": f"the catalog is unreachable: {e}"}
+    return lookup
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Needlestack intake: photos of records -> read -> filed with the catalog")
     ap.add_argument("--config", default=os.environ.get("NEEDLESTACK_CONFIG"))
@@ -184,7 +199,8 @@ def main(argv=None):
     token = os.environ.get("NEEDLESTACK_ADMIN_TOKEN") or None
     if not token:
         print("intake: no NEEDLESTACK_ADMIN_TOKEN: uploads and filing are refused", file=sys.stderr)
-    svc = IntakeService(cfg, readers.make(cfg), http_proposer(cfg["urls"]["catalog"], token))
+    svc = IntakeService(cfg, readers.make(cfg), http_proposer(cfg["urls"]["catalog"], token),
+                        lookup=http_lookup(cfg["urls"]["catalog"], token) if token else None)
     worker = svc.start()
     srv = serve(svc, a.listen, token, component(svc, worker))
     print(f"intake on {a.listen}, reader {svc.reader.name}", flush=True)

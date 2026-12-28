@@ -37,6 +37,11 @@ class Retry(Exception):
     """A delivery that failed for now (component down): keep it queued."""
 
 
+FLIP_GAP_S = 20 * 60          # the other side of a record: the play just before or after, this close (decision 73)
+LOOKUP_KEEP_S = 7 * 86400     # finished lookups are listed this long
+PRINTED = "printed"           # proposeRecord ref: make it from what's printed, don't look it up
+
+
 def err(code, msg, details=None):
     return code, {"error": msg, **({"details": [str(d) for d in details]} if details else {})}
 
@@ -106,6 +111,11 @@ class CatalogService:
         self.label_send = label_send           # (play_id, record_choice) -> None; raises Retry to try again later
         self._lock = threading.RLock()
         self._doc = None
+        self._lookup_threads, self._lookup_gen = [], {}
+        for k, v in self.store.kv_prefix("lookup:"):            # running when the catalog stopped: it never finished
+            d = json.loads(v)
+            if d.get("status") == "running":
+                self.store.kv_set(k, json.dumps({**d, "status": "failed", "error": "interrupted (the catalog restarted): look it up again"}))
 
     # ---------- derived documents ----------
     def plays(self):
@@ -1000,12 +1010,22 @@ class CatalogService:
             items.append({"id": f"cand-{c['id']}", "kind": "candidate", "prompt": f"Is {c['artist']} - {c['title']} yours?",
                           **({"when": c["first_heard"]} if c.get("first_heard") else {}), "heard": c.get("heard") or [],
                           "evidence": c.get("evidence") or ["no evidence recorded"], "candidates": cands})
-        return items
+        return [self._with_lookup(it) for it in items]
+
+    def _with_lookup(self, it):
+        lk = self._lookup("review:" + it["id"])
+        return {**it, "lookup": lk} if lk else it
 
     def listReview(self, **_):
         return 200, {"items": self.review_items()}
 
     def answerReview(self, id, body, **_):
+        code, out = self._answer_review(id, body)
+        if code == 200 and body.get("answer") != "skip":
+            self.store.kv_del("lookup:review:" + id)              # answered: its lookup is done with
+        return code, out
+
+    def _answer_review(self, id, body):
         """Answer a review item. Questions keep their own rules (answerQuestion); picking a record that isn't in the
         catalog yet (a candidate) adds it first. A candidate item: pick it (it's yours), another record (it was that
         one: the candidate goes), not_mine / guest (it goes), skip (stays)."""
@@ -1059,6 +1079,127 @@ class CatalogService:
         if code != 200:
             return code, out
         return 200, {"id": id, "answer": out.get("answer", a), **({"record": out["record"]} if out.get("record") else {})}
+
+    # ---------- lookups: a record from what was heard and what's printed (decision 73) ----------
+    def _flip(self, play_id, heard):
+        """The other side's songs when the record was turned over: the play just before or after this one (within
+        FLIP_GAP_S), by the same artist. -> (songs, played first?)."""
+        if play_id is None or not heard:
+            return [], False
+        artists = {norm(main_artist(h[1])) for h in heard if h[1]}
+        evs = self.store.feed_play(play_id)
+        start = next((e["ts"] for e in evs if e["type"] == "play.started"), None)
+        end = next((e["ts"] for e in evs if e["type"] == "play.ended"), None)
+        for other, first in ((self.store.prev_play(play_id), True), (self.store.next_play(play_id), False)):
+            if other is None:
+                continue
+            oe = self.store.feed_play(other)
+            o_start = next((e["ts"] for e in oe if e["type"] == "play.started"), None)
+            o_end = next((e["ts"] for e in oe if e["type"] == "play.ended"), None)
+            a, b = (o_end, start) if first else (end, o_start)
+            if not a or not b or not 0 <= _epoch(b) - _epoch(a) <= FLIP_GAP_S:
+                continue
+            songs = self.store.recognized(other)
+            if songs and artists & {norm(main_artist(h[1])) for h in songs if h[1]}:
+                return songs, first
+        return [], False
+
+    def _lookup_evidence(self, body):
+        printed = {k: body[k].strip() for k in ("artist", "title", "label", "catno") if (body.get(k) or "").strip()}
+        if body.get("kind"):
+            printed["kind"] = body["kind"]
+        ev = {"heard": [], "secs": None, "flip": [], "flip_first": False, "printed": printed,
+              "songs": [s.strip() for s in body.get("songs") or [] if s.strip()]}
+        item = body.get("item")
+        if item and item.startswith("cand-"):
+            r, e = self._candidate(item[5:])
+            if e:
+                return None, e
+            ev["heard"] = [(t, r["artist"], None, None) for t in r.get("heard") or []]
+        elif item:
+            try:
+                q = self.store.question(item)
+            except NotFound:
+                return None, err(404, f"no review item {item}")
+            if q["status"] != "open":
+                return None, err(409, f"{item} is answered already")
+            if q["kind"] == "which_side":
+                return None, err(409, "that play is named already: say which side")
+            ev["heard"], ev["secs"], _ = self._play_evidence(q["play_id"])
+            ev["flip"], ev["flip_first"] = self._flip(q["play_id"], ev["heard"])
+        if not (ev["heard"] or ev["songs"] or printed.get("artist") or printed.get("catno") or printed.get("title")):
+            return None, err(409, "nothing to look it up by: no song was heard and nothing is printed. Take a photo of it, or search by name")
+        return ev, None
+
+    @staticmethod
+    def _evidence_doc(ev):
+        out = {"songs": list(dict.fromkeys(h[0] for h in ev["heard"] if h[0]))}
+        if ev["flip"]:
+            out["flip"] = list(dict.fromkeys(h[0] for h in ev["flip"] if h[0]))
+        if ev["secs"]:
+            out["secs"] = ev["secs"]
+        out.update(ev["printed"])
+        if ev["songs"]:
+            out["printed_songs"] = ev["songs"]
+        return out
+
+    def lookupRecord(self, body, **_):
+        """Look a record up (in the background: a few seconds to a minute, MusicBrainz allows a request a second) from a
+        review item's play and/or what's printed. A new lookup for the same `for` replaces the last. -> 202 + the lookup."""
+        key = body["for"]
+        if key.startswith("review:") and key[7:] != (body.get("item") or key[7:]):
+            return err(422, "a review lookup is for its own item: for = review:<item>")
+        if key.startswith("review:") and not body.get("item"):
+            body = {**body, "item": key[7:]}
+        ev, e = self._lookup_evidence(body)
+        if e:
+            return e
+        doc = {"for": key, "status": "running", "started": _iso_of(self.clock()), "evidence": self._evidence_doc(ev),
+               "options": [], "notes": [], **{k: body[k] for k in ("item", "intake", "photo") if body.get(k) is not None}}
+        with self._lock:
+            self._lookup_gen[key] = gen = self._lookup_gen.get(key, 0) + 1
+            self.store.kv_set("lookup:" + key, json.dumps(doc))
+        t = threading.Thread(target=self._run_lookup, args=(key, gen, ev, doc), daemon=True, name=f"lookup {key}")
+        self._lookup_threads = [x for x in self._lookup_threads if x.is_alive()] + [t]
+        t.start()
+        return 202, doc
+
+    def _run_lookup(self, key, gen, ev, doc):
+        from . import lookup
+        known = {r["id"]: "candidate" for r in self.store.list("candidate")} | {r["id"]: "confirmed" for r in self.store.list()}
+        try:
+            opts, best, notes = lookup.run(self.resolver, ev, known)
+            done = {**doc, "status": "done", "options": opts, "notes": notes, **({"best": best} if best else {})}
+        except Exception as ex:                                 # never leave it running; say what went wrong
+            print(f"lookup {key}: {type(ex).__name__}: {ex}", flush=True)
+            done = {**doc, "status": "failed", "error": f"{type(ex).__name__}: {ex}"[:300]}
+        done["finished"] = _iso_of(self.clock())
+        with self._lock:
+            if self._lookup_gen.get(key) == gen and self.store.kv_get("lookup:" + key) is not None:
+                self.store.kv_set("lookup:" + key, json.dumps(done))
+
+    def lookups_wait(self, timeout=60):
+        """Wait for running lookups (tests, the CLI)."""
+        for t in list(self._lookup_threads):
+            t.join(timeout)
+
+    def _lookup(self, key):
+        raw = self.store.kv_get("lookup:" + key)
+        return json.loads(raw) if raw else None
+
+    def listLookups(self, **_):
+        """Running lookups and this week's finished ones; a review item's lookup goes when the item does."""
+        now, out = self.clock(), []
+        live = {q["id"] for q in self.store.questions("open")} | {"cand-" + r["id"] for r in self.store.list("candidate")}
+        for k, v in self.store.kv_prefix("lookup:"):
+            d = json.loads(v)
+            if d["status"] != "running" and ((d["for"].startswith("review:") and d["for"][7:] not in live)
+                                             or now - _epoch(d.get("finished") or d["started"]) > LOOKUP_KEEP_S):
+                self.store.kv_del(k)
+                continue
+            out.append(d)
+        out.sort(key=lambda d: d["started"], reverse=True)
+        return 200, {"lookups": out}
 
     # ---------- covers: choose a record's artwork ----------
     def _cover_options(self, r):
@@ -1126,7 +1267,8 @@ class CatalogService:
         """A record you own, read from a photo (intake, decision 59): found at a source when it can be, else made from
         what's printed; kept as a candidate, so it waits in Review like a record heard but not yet in the catalog.
         Your photo of it is a cover option, and becomes the cover when the source has none. -> where it went."""
-        artist = body["artist"].strip()
+        artist = (body.get("artist") or "").strip()
+        ref, review = (body.get("ref") or "").strip(), body.get("review")
         kind = body["kind"]
         sides = [x for x in body.get("sides", []) if (x.get("title") or "").strip()]
         songs = [x["title"].strip() for x in sides]
@@ -1136,17 +1278,37 @@ class CatalogService:
         if label and catno.lower().replace(" ", "").startswith(label.lower().replace(" ", "")):
             label = ""                                                 # "RAK 286", not "RAK RAK 286"
         printed_as = " ".join(x for x in (label, catno) if x)
-        evidence = [f"from your photo: {artist} – {printed}" + (f" ({printed_as})" if printed_as else "")]
+        evidence = [f"from your photo: {artist or '?'} – {printed or '?'}" + (f" ({printed_as})" if printed_as else "")]
         owned = self.store.list()
         single = kind in ('7"', '10"') and songs
-        fit = rules.owned_fit(owned, artist, songs) if songs else None
-        if fit is None and title and not single:
+        fit = rules.owned_fit(owned, artist, songs) if songs and not ref else None
+        if fit is None and title and not single and not ref:
             fit = next((r for r in owned if same(main_artist(r["artist"]), main_artist(artist)) and title_tier(r["title"], title) == 2), None)
         if fit is not None:
-            return 200, {"record_id": fit["id"], "status": "owned", "artist": fit["artist"], "title": fit["title"], "matched": True,
-                         "evidence": evidence}
-        d, res = None, None
-        if single:
+            return self._proposed(review, body, {"record_id": fit["id"], "status": "owned", "artist": fit["artist"], "title": fit["title"],
+                                                 "matched": True, "evidence": evidence})
+        d, res, mine = None, None, None
+        if ref and ref != PRINTED:
+            try:
+                mine = self.store.get(ref)                         # picked a record the catalog has (yours, or heard)
+            except NotFound:
+                mine = None
+        if mine is not None:
+            pass
+        elif ref == PRINTED:
+            if not songs:
+                return err(409, "an LP can't be made from its sleeve alone: pick what the lookup found, or paste a link")
+        elif ref:                                                  # picked from a lookup (or a pasted link)
+            try:
+                res = self.resolver.resolve({"ref": ref}, heard=songs)
+            except ValueError as e:
+                return err(422, str(e))
+            if res["status"] == "error":
+                return err(502, res.get("reason") or "the source didn't answer")
+            if res["status"] not in ("found", "review"):
+                return err(404, f"nothing at {ref}")
+            d = res["draft"]
+        elif single:
             twin = len(songs) > 1 and same(songs[0], songs[1])
             res = self.resolver.resolve({"artist": artist, "title": songs[0]}, heard=songs[:1] if twin else songs)
             d = res["draft"] if res["status"] in ("found", "review") else None
@@ -1159,9 +1321,11 @@ class CatalogService:
         else:
             res = self.resolver.resolve({"artist": artist, "title": title or songs[0]})
             d = res["draft"] if res["status"] in ("found", "review") else None
-        if d is None and not songs:
+        if d is None and not songs and mine is None:
             return err(404, f"couldn't find {artist} – {title} at the sources; add it by link (needlestack add URL)")
-        if d is not None:
+        if mine is not None:
+            rec = {"id": mine["id"]}
+        elif d is not None:
             rec = to_record(res)
         else:                                                          # made from what's printed on the labels
             ordered = sorted(sides, key=lambda x: x.get("side") or "Z")
@@ -1169,7 +1333,8 @@ class CatalogService:
             tb = ordered[1]["title"].strip() if len(ordered) > 1 else None
             rec = {"id": self.store.next_local_id(), "artist": artist, "title": ta if not tb or same(ta, tb) else f"{ta} / {tb}",
                    "tracks": [{"n": x.get("side") or "AB"[i], "title": x["title"].strip()} for i, x in enumerate(ordered[:8])]}
-        rec["kind"], rec["rpm"] = kind, 45 if kind == '7"' else rec.get("rpm") or 33
+        if not (ref and (d is not None or mine is not None)):    # a picked record says what it is itself
+            rec["kind"], rec["rpm"] = kind, 45 if kind == '7"' else rec.get("rpm") or 33
         if body.get("shelf"):
             rec["shelf"] = body["shelf"]
         try:
@@ -1177,8 +1342,8 @@ class CatalogService:
         except NotFound:
             existing = None
         if existing and existing["status"] == "confirmed":
-            return 200, {"record_id": existing["id"], "status": "owned", "artist": existing["artist"], "title": existing["title"],
-                         "matched": True, "evidence": evidence}
+            return self._proposed(review, body, {"record_id": existing["id"], "status": "owned", "artist": existing["artist"],
+                                                 "title": existing["title"], "matched": True, "evidence": evidence})
         photo = self._photo_cover(rec["id"], (body.get("photo") or {}).get("file"))
         if photo:
             self.store.kv_set(f"photo:{rec['id']}", photo)
@@ -1196,8 +1361,25 @@ class CatalogService:
                 r = self.store.add({**rec, "evidence": evidence, "heard": songs or [title], "first_heard": None}, status="candidate")
             except vc.ContractError as e:
                 return err(422, "that record doesn't fit the catalog", e.errors)
-        return 200, {"record_id": r["id"], "status": "candidate", "artist": r["artist"], "title": r["title"], "matched": d is not None,
-                     "evidence": evidence}
+        return self._proposed(review, body, {"record_id": r["id"], "status": "candidate", "artist": r["artist"], "title": r["title"],
+                                             "matched": d is not None or mine is not None, "evidence": evidence})
+
+    def _proposed(self, review, body, out):
+        """proposeRecord's answer. With a review item (a photo taken from Review), that item is answered with the record:
+        it was this one, and it's yours."""
+        if not review:
+            return 200, out
+        rid, side = out["record_id"], body.get("side")
+        if review.startswith("cand-") and review[5:] != rid and self.store.get(rid)["status"] == "candidate":
+            code, o = self.confirmCandidate(rid)                  # a heard record that was really this one
+            if code != 200:
+                return code, o
+        code, ans = self.answerReview(review, {"answer": "record", "record": {"record_id": rid, **({"side": side} if side else {})}})
+        if code != 200:
+            return code, {"error": f"filed, but Review item {review} wasn't answered: {(ans or {}).get('error', code)}"}
+        r = self.store.get(rid)
+        return 200, {**out, "status": "owned" if out["status"] == "owned" else "confirmed" if r["status"] == "confirmed" else out["status"],
+                     "review": review}
 
     def listCoverOptions(self, id, **_):
         """Artwork to choose from: the current cover, Cover Art Archive (this pressing and the album), Discogs images

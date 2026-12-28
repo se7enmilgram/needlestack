@@ -305,6 +305,13 @@ class CatalogStore:
     def kv_set(self, k, v):
         self.db.execute("INSERT OR REPLACE INTO kv(k, v) VALUES (?, ?)", (k, v))
 
+    def kv_prefix(self, prefix):
+        return [(r["k"], r["v"]) for r in self.db.execute("SELECT k, v FROM kv WHERE k >= ? AND k < ? ORDER BY k",
+                                                         (prefix, prefix + "\uffff"))]
+
+    def kv_del(self, k):
+        self.db.execute("DELETE FROM kv WHERE k = ?", (k,))
+
     def feed_put(self, ev):
         self.db.execute("INSERT OR IGNORE INTO feed(seq, type, play_id, body) VALUES (?,?,?,?)",
                         (ev["seq"], ev["type"], ev["data"].get("play_id"), json.dumps(ev)))
@@ -316,6 +323,13 @@ class CatalogStore:
         """The play that ended last before this one started (None if none)."""
         r = self.db.execute("SELECT play_id FROM feed WHERE type = 'play.ended' AND play_id != ? AND seq < "
                             "(SELECT MIN(seq) FROM feed WHERE play_id = ?) ORDER BY seq DESC LIMIT 1",
+                            (play_id, play_id)).fetchone()
+        return r["play_id"] if r else None
+
+    def next_play(self, play_id):
+        """The play that started first after this one ended (None if none)."""
+        r = self.db.execute("SELECT play_id FROM feed WHERE type = 'play.started' AND play_id != ? AND seq > "
+                            "(SELECT MAX(seq) FROM feed WHERE play_id = ?) ORDER BY seq LIMIT 1",
                             (play_id, play_id)).fetchone()
         return r["play_id"] if r else None
 

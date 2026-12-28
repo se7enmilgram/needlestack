@@ -432,7 +432,7 @@ def _cand(it, c, csrf, act):
             + "</div>")
 
 
-def review_card(it, csrf, tz="UTC"):
+def review_card(it, csrf, tz="UTC", ph=None):
     act = _act("review", it["id"], "answer")
     meta = [x for x in (_when(it.get("when"), tz), (_mmss(it["duration_s"]) + " played") if it.get("duration_s") else "",
                         ("heard: " + ", ".join(it["heard"])) if it["heard"] else "", "; ".join(it.get("evidence") or [])) if x]
@@ -445,6 +445,17 @@ def review_card(it, csrf, tz="UTC"):
         out += [_cand(it, c, csrf, act) for c in it["candidates"]]
         if not it["candidates"]:
             out.append('<p class="muted">No good guesses: name it below.</p>' if it["kind"] != "candidate" else "")
+    if it["kind"] != "which_side":                             # look it up: by its songs, by a photo of it (decision 73)
+        from . import lookup as L
+        lk, recs, pend = it.get("lookup"), (ph or {}).get("records") or [], (ph or {}).get("pending", 0)
+        out += [L.photo_read(r, csrf) for r in recs]
+        if lk:
+            mine = next((r for r in recs if r["id"] == lk.get("intake")), None)
+            printed = bool(mine and mine["kind"] != "LP" and any(s.get("title") for s in mine["sides"]))
+            out.append(L.options(lk, csrf, it["id"], printed_ok=printed))
+        tools = [L.look_button(it["id"], csrf)] if (it["heard"] or it["kind"] == "candidate") and not (lk and lk["status"] == "running") else []
+        out.append('<div class="row">' + "".join(tools) + L.camera(it["id"], csrf)
+                   + f'<span class="lkst muted"{" data-busy" if pend else ""}>{"Reading the photo…" if pend else ""}</span></div>')
     words = {"candidate": [("Not mine", "not_mine"), ("Skip", "skip")],
              "confirm_record": [("Wrong – undo it", "undo"), ("A guest's record", "guest"), ("Skip", "skip")],
              "which_side": [("Skip", "skip")]}.get(it["kind"], [("A guest's record", "guest"), ("Skip", "skip")])
@@ -461,17 +472,25 @@ def review_card(it, csrf, tz="UTC"):
     return "".join(out) + "</div>"
 
 
-def review(items, csrf, tz="UTC", albums=None):
-    """Everything waiting for a decision, best guesses first, and the records still missing a cover."""
-    body = ("".join(review_card(it, csrf, tz) for it in items) if items
+def review_live(items, csrf, tz="UTC", photos=None):
+    """The part of Review that refreshes while a photo is read or a lookup runs. photos = {item id: {"records": intake
+    records taken for it, "pending": photos not read yet}}."""
+    photos = photos or {}
+    return ("".join(review_card(it, csrf, tz, photos.get(it["id"])) for it in items) if items
             else '<p class="muted">Nothing to review: every play is named and every heard record decided.</p>')
+
+
+def review(items, csrf, tz="UTC", albums=None, photos=None):
+    """Everything waiting for a decision, best guesses first, and the records still missing a cover."""
+    from . import lookup as L
+    body = L.CSS + f'<div id="live">{review_live(items, csrf, tz, photos)}</div>'
     bare_ = bare(albums)
     if bare_:
         body += (f'<details class="card"><summary><b>Records without a cover</b> <span class="muted">({len(bare_)})</span></summary>'
                  f'<div class="row"><a href="/nocover/next">Work through them, one after another →</a></div><div>'
                  + "".join(f'<div><a href="{e(_act("records", a["id"], "covers"))}?from=nocover">{e(a["artist"])} – {e(a["title"])}</a></div>' for a in bare_)
                  + "</div></details>")
-    return body
+    return body + L.JS
 
 
 def bare_key(a):

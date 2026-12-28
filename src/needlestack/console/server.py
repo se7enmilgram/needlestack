@@ -64,6 +64,10 @@ def _intake_body(f):
             out[k] = f[k].strip() or None
     if f.get("kind"):
         out["kind"] = f["kind"]
+    if f.get("ref", "").strip():                             # fileIntake: picked from its lookup, a link, or "printed"
+        out["ref"] = f["ref"].strip()
+    if f.get("played_side", "").strip():
+        out["played_side"] = f["played_side"].strip().upper()
     sides = {}
     for k, v in f.items():
         what, _, item = k.partition("_")
@@ -76,6 +80,11 @@ def _intake_body(f):
     if sides:
         out["sides"] = [sides[i] for i in sorted(sides)]
     return out
+
+
+def _intake_back(m, f):
+    """Intake forms return to Intake, or to Review when the photo was taken from a Review card."""
+    return "/review" if f.get("from") == "review" else "/intake"
 
 
 def _lib_back(m, f):
@@ -103,6 +112,7 @@ def _record(f):
 
 # route pattern -> (operationId, path params from the match, body from the form, page to return to)
 ACTIONS = {
+    r"/lookups": ("lookupRecord", lambda m, f: {}, lambda f: {"for": "review:" + f.get("item", ""), "item": f.get("item", "")}, "/review"),
     r"/records": ("addRecord", lambda m, f: {}, lambda f: {"url": f.get("url", "").strip()}, "/find"),
     r"/party": ("setParty", lambda m, f: {}, lambda f: {"prep": f["prep"] == "on"} if "prep" in f else {"mode": f.get("mode", "")}, "/requests"),
     r"/requests/(?P<id>[^/]+)/fill": ("fillRequest", lambda m, f: {"id": m["id"]}, lambda f: {"how": f.get("how", "")}, "/requests"),
@@ -123,14 +133,14 @@ ACTIONS = {
                                         lambda f: {"option": f.get("option", ""), "mode": f.get("mode") or "fill"},
                                         lambda m, f: "/library/lengths?id=" + urllib.parse.quote(m["id"], safe="")),
     r"/records/(?P<id>[^/]+)/delete": ("deleteRecord", lambda m, f: {"id": m["id"]}, lambda f: None, "/library"),
-    r"/intake/(?P<id>[0-9]+)": ("updateIntake", lambda m, f: {"id": m["id"]}, _intake_body, "/intake"),
-    r"/intake/(?P<id>[0-9]+)/file": ("fileIntake", lambda m, f: {"id": m["id"]}, _intake_body, "/intake"),
+    r"/intake/(?P<id>[0-9]+)": ("updateIntake", lambda m, f: {"id": m["id"]}, _intake_body, _intake_back),
+    r"/intake/(?P<id>[0-9]+)/file": ("fileIntake", lambda m, f: {"id": m["id"]}, _intake_body, _intake_back),
     r"/intake/(?P<id>[0-9]+)/merge": ("mergeIntake", lambda m, f: {"id": m["id"]},
                                       lambda f: {"with": int(f["with"]) if f.get("with", "").isdigit() else f.get("with")}, "/intake"),
     r"/intake/(?P<id>[0-9]+)/dismiss": ("dismissIntake", lambda m, f: {"id": m["id"]}, lambda f: None, "/intake"),
     r"/intake/items/(?P<id>[0-9]+)/rotate": ("rotateIntakeItem", lambda m, f: {"id": m["id"]},
-                                             lambda f: {"by": int(f["by"]) if f.get("by", "").isdigit() else f.get("by")}, "/intake"),
-    r"/intake/items/(?P<id>[0-9]+)/read": ("readIntakeItem", lambda m, f: {"id": m["id"]}, lambda f: None, "/intake"),
+                                             lambda f: {"by": int(f["by"]) if f.get("by", "").isdigit() else f.get("by")}, _intake_back),
+    r"/intake/items/(?P<id>[0-9]+)/read": ("readIntakeItem", lambda m, f: {"id": m["id"]}, lambda f: None, _intake_back),
     r"/intake/items/(?P<id>[0-9]+)/split": ("splitIntakeItem", lambda m, f: {"id": m["id"]}, lambda f: None, "/intake"),
     r"/intake/photos/(?P<id>[0-9]+)/retry": ("retryIntakePhoto", lambda m, f: {"id": m["id"]}, lambda f: None, "/intake"),
     r"/sessions": ("startSession", lambda m, f: {}, lambda f: {"title": f["title"].strip()} if f.get("title", "").strip() else {}, "/sessions"),
@@ -143,7 +153,7 @@ ACTIONS = {
 COMPONENT_ACTION = (r"/components/(?P<name>[a-z][a-z0-9-]{0,39})/(?P<action>[a-z][a-z0-9-]{0,39})", "runComponentAction")
 # console-local routes (the set planner): private state, never an API operation -> (what, page to return to)
 LOCAL_ACTIONS = {r"/plan/add": "add", r"/plan/clear": "clear", r"/plan/order": "order", r"/plan/(?P<id>[^/]+)/(?P<op>up|down|remove)": "item"}
-VIEWS = {"/requests": "getNow", "/requests.live": "getNow", "/review": "listReview", "/library": "getCatalog", "/library/shelf": "getCatalog",
+VIEWS = {"/requests": "getNow", "/requests.live": "getNow", "/review": "listReview", "/review.live": "listReview", "/library": "getCatalog", "/library/shelf": "getCatalog",
          "/library/shelf.live": "getCatalog", "/library/record": "getCatalog", "/intake": "listIntake", "/intake.live": "listIntake", "/questions": "listQuestions", "/candidates": "listCandidates",
          "/sessions": "listSessions", "/sessions.live": "listSessions"}
 DOWNLOADS = {r"/sessions/(?P<id>[0-9]{8}-[0-9]{6})/audio": "getSessionAudio", r"/sessions/(?P<id>[0-9]{8}-[0-9]{6})/cue": "getSessionCue",
@@ -152,7 +162,7 @@ DOWNLOADS = {r"/sessions/(?P<id>[0-9]{8}-[0-9]{6})/audio": "getSessionAudio", r"
 PICKERS = {r"/records/(?P<id>[^/]+)/covers": "listCoverOptions"}
 DONE = {"setParty": "Requests are now {mode}.", "fillRequest": "On deck: the identifier will expect it.", "fillRequest:archive": "Playing it from the archive.", "dropRequest": "Request declined.", "hostRequest": "Added to the queue.",
         "answerQuestion": "Answered.", "confirmCandidate": "Added to the catalog.", "rejectCandidate": "Marked not yours.",
-        "answerReview": "Answered.", "setCover": "Cover changed.", "updateRecord": "Saved.", "deleteRecord": "Removed.", "setLengths": "Lengths set.", "addRecord": "Added.",
+        "answerReview": "Answered.", "lookupRecord": "Looking it up: what it finds appears on the card in a moment.", "setCover": "Cover changed.", "updateRecord": "Saved.", "deleteRecord": "Removed.", "setLengths": "Lengths set.", "addRecord": "Added.",
         "updateIntake": "Saved.", "fileIntake": "Filed.", "mergeIntake": "Joined: one record now.", "dismissIntake": "Set aside.",
         "rotateIntakeItem": "Turned.", "readIntakeItem": "Reading it again…", "splitIntakeItem": "Split into a record of its own.",
         "retryIntakePhoto": "Reading the photo again…",
@@ -433,15 +443,19 @@ def make_handler(con):
                 return self._send(200, self._page(f'{add}<div id="live">{live}</div>', msg=msg, err=err,
                                                   refresh="/requests.live", script=pages.PLAN_JS, wide=True))
             if path in ("/intake", "/intake.live"):
+                lks = self._lookups("intake")
                 if path == "/intake.live":
-                    return self._send(200, intake.intake_live(out, s["csrf"]))
+                    return self._send(200, intake.intake_live(out, s["csrf"], lks))
                 shelves = sorted({a["shelf"] for a in con.albums() or [] if a.get("shelf")}, key=str.lower)
-                return self._send(200, self._page(intake.intake_page(out, s["csrf"], shelves), msg=msg, err=err,
+                return self._send(200, self._page(intake.intake_page(out, s["csrf"], shelves, lks), msg=msg, err=err,
                                                   script=pages.PLAN_JS, wide=True))
             if path.startswith("/library"):
                 return self._library(path, out, s, msg, err)
-            if path == "/review":
-                return self._send(200, self._page(pages.review(out["items"], s["csrf"], con.tz, con.albums()), msg=msg, err=err))
+            if path in ("/review", "/review.live"):
+                ph = self._review_photos()
+                if path == "/review.live":
+                    return self._send(200, pages.review_live(out["items"], s["csrf"], con.tz, ph))
+                return self._send(200, self._page(pages.review(out["items"], s["csrf"], con.tz, con.albums(), ph), msg=msg, err=err))
             if path == "/questions":
                 return self._send(200, self._page(pages.questions(out["questions"], s["csrf"]), msg=msg, err=err))
             if path == "/sessions.live":
@@ -450,6 +464,33 @@ def make_handler(con):
                 return self._send(200, self._page(pages.sessions(out, s["csrf"], con.tz, con.cfg["console"]["share_base"]), msg=msg, err=err,
                                                   refresh="/sessions.live" if out.get("recording") else None))
             return self._send(200, self._page(pages.candidates(out["candidates"], s["csrf"]), msg=msg, err=err))
+
+        def _lookups(self, kind):
+            """{intake record id: its lookup} (the catalog's listLookups); {} when it can't be read."""
+            try:
+                code, out = con.api("listLookups")
+            except Exception:
+                return {}
+            if code != 200:
+                return {}
+            return {d["intake"]: d for d in out["lookups"] if d["for"].startswith(kind + ":") and d.get("intake")}
+
+        def _review_photos(self):
+            """Photos taken from Review cards: {item id: {"records": what was read, "pending": photos not read yet}}."""
+            try:
+                code, page = con.api("listIntake")
+            except Exception:                              # no intake component: no photos
+                return {}
+            if code != 200:
+                return {}
+            out = {}
+            for r in page["records"]:
+                if r.get("review") and r["status"] in ("open", "reading"):
+                    out.setdefault(r["review"], {"records": [], "pending": 0})["records"].append(r)
+            for p in page["photos"]:
+                if p.get("review") and p["status"] in ("queued", "reading"):
+                    out.setdefault(p["review"], {"records": [], "pending": 0})["pending"] += 1
+            return out
 
         def _library(self, path, cat, s, msg, err):
             q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
@@ -632,7 +673,9 @@ def make_handler(con):
                 elif 200 <= code < 300 and op_id == "fileIntake":
                     res = out.get("result") or {}
                     con.review_count(fresh=True)
-                    note = (f"Already yours: {res.get('artist')} – {res.get('title')} (nothing added)." if res.get("status") == "owned"
+                    con._catalog, con._tracks = (None, None), {}
+                    note = (f"Answered: it was {res.get('artist')} – {res.get('title')}." if res.get("review")
+                            else f"Already yours: {res.get('artist')} – {res.get('title')} (nothing added)." if res.get("status") == "owned"
                             else f"Filed: {res.get('artist')} – {res.get('title')} is waiting in Review.")
                 elif 200 <= code < 300 and op_id == "updateRecord":
                     note = (f"Moved: {out['title']}." if set(payload) == {"shelf_pos"}
@@ -680,8 +723,9 @@ def make_handler(con):
                 return self._send(413, json.dumps({"error": f"photos up to {UPLOAD_MAX >> 20} MB"}), "application/json")
             data = self.rfile.read(n)
             ctype = self.headers.get("Content-Type") or "image/jpeg"
+            review = (q.get("review") or [""])[0][:200]              # taken from a Review card (decision 73)
             try:
-                code, out = con.api.send_raw("uploadIntakePhoto", data, ctype)
+                code, out = con.api.send_raw("uploadIntakePhoto", data, ctype, query={"review": review} if review else None)
             except Exception as ex:
                 return self._send(502, json.dumps({"error": str(ex)}), "application/json")
             return self._send(code, json.dumps(out or {}), "application/json")

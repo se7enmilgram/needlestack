@@ -1,0 +1,15 @@
+{
+ "pagination": {
+  "items": 1,
+  "pages": 1
+ },
+ "results": [
+  {
+   "id": 90010,
+   "type": "release",
+   "title": "Elton John - Goodbye Yellow Brick Road",
+   "year": "1973",
+   "catno": "DJLPD 1001"
+  }
+ ]
+}

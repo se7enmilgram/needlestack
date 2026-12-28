@@ -71,6 +71,24 @@ class MusicBrainz:
         groups.sort(key=lambda g: year_of(g.get("first-release-date")) or "9999")
         return [self._hit(g) for g in groups[:most]]
 
+    def by_catno(self, catno, artist=""):
+        """Releases (pressings) with this catalog number, by the artist when one is given; else the number alone."""
+        if not (catno or "").strip():
+            return []
+        a = main_artist(artist) if artist else ""
+        rels = []
+        for q in ([f"catno:{lucene(catno)} AND artist:{lucene(a)}"] if a else []) + [f"catno:{lucene(catno)}"]:
+            rels = (self._ws("release", query=q, limit=10) or {}).get("releases", [])
+            if rels:
+                break
+        out = []
+        for r in rels:
+            rg = (r.get("release-group") or {}).get("id")
+            out.append({"source": self.name, "ref": f"mb:{r['id']}", "artist": credit(r.get("artist-credit")), "title": r.get("title", ""),
+                        "year": year_of(r.get("date")), "type": None, "secondary": [], "exact": None,
+                        "thumb": f"{CAA}/release-group/{rg}/front-250" if rg else f"{CAA}/release/{r['id']}/front-250"})
+        return out
+
     def _hit(self, g):
         return {"source": self.name, "ref": f"rg:{g['id']}", "artist": credit(g.get("artist-credit")),
                 "title": g["title"], "year": year_of(g.get("first-release-date")), "type": g.get("primary-type"),

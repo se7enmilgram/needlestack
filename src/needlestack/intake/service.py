@@ -75,6 +75,9 @@ class Store:
         self.db.row_factory = sqlite3.Row
         self.lock = threading.RLock()
         self.db.executescript(SCHEMA)
+        for tbl, col in (("photos", "review"), ("records", "review"), ("records", "looked")):   # added with decision 73
+            if col not in {r[1] for r in self.db.execute(f"PRAGMA table_info({tbl})")}:
+                self.db.execute(f"ALTER TABLE {tbl} ADD COLUMN {col} TEXT")
 
     def q(self, sql, *a):
         with self.lock:
@@ -90,9 +93,9 @@ class Store:
 
 
 class IntakeService:
-    def __init__(self, cfg, reader, propose=None, data_dir=None, clock=time.time):
+    def __init__(self, cfg, reader, propose=None, data_dir=None, clock=time.time, lookup=None):
         c = cfg["intake"]
-        self.cfg, self.reader, self.propose = cfg, reader, propose
+        self.cfg, self.reader, self.propose, self.lookup = cfg, reader, propose, lookup
         self.dir = Path(data_dir or c["data"])
         (self.dir / "photos").mkdir(parents=True, exist_ok=True)
         (self.dir / "crops").mkdir(parents=True, exist_ok=True)
@@ -147,12 +150,15 @@ class IntakeService:
                            "(SELECT id FROM records WHERE status IN ('open','reading'))", pid)
         for r in old:                                    # a retry replaces what an earlier try found
             self._drop_item(r["id"])
+        review = self.store.one("SELECT review FROM photos WHERE id=?", pid)["review"]
+        one = None                                       # a photo for a Review item is one record: the one that played
         for n, b in enumerate(found, 1):
             iid = self.store.ins("INSERT INTO items (photo_id, n, type, box, rotation, status, at) VALUES (?,?,?,?,?,?,?)",
                                  pid, n, b["type"], json.dumps(b["box"] if not b.get("whole") else None), b["rotation"], "reading", now_iso())
             self._crop(iid)
-            rid = self.store.ins("INSERT INTO records (at, status, kind) VALUES (?,?,?)", now_iso(), "reading",
-                                 "LP" if b["type"] == "cover" else '7"')
+            rid = one or self.store.ins("INSERT INTO records (at, status, kind, review) VALUES (?,?,?,?)", now_iso(), "reading",
+                                        "LP" if b["type"] == "cover" or (review and any(x["type"] == "cover" for x in found)) else '7"', review)
+            one = rid if review else None
             self.store.q("UPDATE items SET record_id=? WHERE id=?", rid, iid)
             self.jobs.put(("item", iid))
         self.store.q("UPDATE photos SET status='read', found=? WHERE id=?", 0 if found[0].get("whole") else len(found), pid)
@@ -211,7 +217,7 @@ class IntakeService:
         nearly the same catalog number, a different song, a different photo, and only one side so far)."""
         it = self.store.one("SELECT * FROM items WHERE id=?", iid)
         mine = self.store.one("SELECT * FROM records WHERE id=?", it["record_id"])
-        if it["type"] != "label" or not mine or mine["edited"] or not mine["artist"]:
+        if it["type"] != "label" or not mine or mine["edited"] or not mine["artist"] or mine["review"]:
             return
         if self.store.one("SELECT COUNT(*) n FROM items WHERE record_id=?", mine["id"])["n"] != 1:
             return
@@ -261,6 +267,49 @@ class IntakeService:
         self.store.q("UPDATE records SET status=? WHERE id=? AND status IN ('open','reading')", "reading" if busy else "open", rid)
         if not busy:
             self._sides(rid)
+            self._lookup(rid)
+
+    # ---------- lookups: the catalog finds what was read (decision 73) ----------
+    def lookup_body(self, r):
+        """What the catalog's lookupRecord is asked (None: nothing read to look up by yet)."""
+        items = self.store.q("SELECT * FROM items WHERE record_id=? ORDER BY side IS NULL, side, id", r["id"])
+        if any(i["status"] == "reading" for i in items):
+            return None
+        b = {"for": f"review:{r['review']}" if r["review"] else f"intake:{r['id']}", "intake": r["id"], "kind": r["kind"]}
+        if r["review"]:
+            b["item"] = r["review"]
+        for k in ("artist", "title", "label", "catno"):
+            if r[k]:
+                b[k] = r[k]
+        songs = [i["title"] for i in items if i["type"] == "label" and i["title"] and r["kind"] != "LP"]
+        if songs:
+            b["songs"] = songs[:8]
+        face = next((i for i in items if i["type"] == "cover"), None) or next((i for i in items if i["side"] == "A"), None) \
+            or (items[0] if items else None)
+        if face is not None and face["crop"]:
+            b["photo"] = {"file": face["crop"]}
+        if not (r["review"] or songs or any(r[k] for k in ("artist", "title", "catno"))):
+            return None
+        return b
+
+    def _lookup(self, rid):
+        """Ask the catalog to look the record up, when what it would be looked up by changed since the last time."""
+        r = self._rec(rid)
+        if self.lookup is None or r is None or r["status"] != "open":
+            return
+        b = self.lookup_body(r)
+        sig = json.dumps(b, sort_keys=True) if b else None
+        if b is None or sig == r["looked"]:
+            return
+        try:
+            code, out = self.lookup(b)
+        except Exception as e:                            # the catalog down: the card offers the old File button
+            print(f"intake: lookup for record {rid}: {type(e).__name__}: {e}", flush=True)
+            return
+        if code == 202:
+            self.store.q("UPDATE records SET looked=? WHERE id=?", sig, rid)
+        else:
+            print(f"intake: lookup for record {rid}: {code} {(out or {}).get('error')}", flush=True)
 
     def _drop_item(self, iid):
         it = self.store.one("SELECT * FROM items WHERE id=?", iid)
@@ -283,7 +332,7 @@ class IntakeService:
                 s["read"] = json.loads(it["read"])
             sides.append(s)
         out = {"id": r["id"], "status": r["status"], "kind": r["kind"], "at": r["at"], "sides": sides}
-        for k in ("artist", "title", "label", "catno", "shelf", "error", "filed_at"):
+        for k in ("artist", "title", "label", "catno", "shelf", "error", "filed_at", "review"):
             if r[k]:
                 out[k] = r[k]
         if r["result"]:
@@ -297,7 +346,7 @@ class IntakeService:
         return self.store.one("SELECT * FROM items WHERE id=?", int(iid)) if str(iid).isdigit() else None
 
     # ---------- operations ----------
-    def uploadIntakePhoto(self, data, ctype=None, **_):
+    def uploadIntakePhoto(self, data, ctype=None, review=None, **_):
         from PIL import Image, ImageOps, UnidentifiedImageError
         if not data:
             return err(422, "send the photo as the request body")
@@ -306,8 +355,10 @@ class IntakeService:
             img = ImageOps.exif_transpose(img).convert("RGB")
         except (UnidentifiedImageError, OSError, ValueError) as e:
             return err(415, f"not a photo this can read (JPEG, PNG or WebP): {e}")
+        if review is not None and not re.fullmatch(r"[A-Za-z0-9:._-]{1,200}", review):
+            return err(422, "review: a Review item id")
         img.thumbnail((PHOTO_MAX, PHOTO_MAX), Image.LANCZOS)
-        pid = self.store.ins("INSERT INTO photos (at, status) VALUES (?, 'queued')", now_iso())
+        pid = self.store.ins("INSERT INTO photos (at, status, review) VALUES (?, 'queued', ?)", now_iso(), review or None)
         name = f"{pid}.jpg"
         img.save(self.dir / "photos" / name, "JPEG", quality=90)
         self.store.q("UPDATE photos SET file=? WHERE id=?", name, pid)
@@ -318,7 +369,7 @@ class IntakeService:
         day = datetime.fromtimestamp(self.clock() - 86400, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         week = datetime.fromtimestamp(self.clock() - 7 * 86400, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         photos = [{"id": p["id"], "at": p["at"], "status": p["status"], **({"found": p["found"]} if p["found"] is not None else {}),
-                   **({"error": p["error"]} if p["error"] else {})}
+                   **({"error": p["error"]} if p["error"] else {}), **({"review": p["review"]} if p["review"] else {})}
                   for p in self.store.q("SELECT * FROM photos WHERE status<>'read' OR at>=? ORDER BY id DESC LIMIT 50", day)]
         open_ = self.store.q("SELECT * FROM records WHERE status IN ('reading','open') ORDER BY id")
         done = self.store.q("SELECT * FROM records WHERE status='filed' AND filed_at>=? ORDER BY filed_at DESC LIMIT 100", week)
@@ -357,7 +408,10 @@ class IntakeService:
         if r["status"] == "filed":
             return err(409, "already filed: change it in the catalog now")
         e = self._apply(r, body)
-        return e or (200, self.record_doc(self._rec(id)))
+        if e:
+            return e
+        self._lookup(r["id"])                             # what it's looked up by may have changed
+        return 200, self.record_doc(self._rec(id))
 
     def rotateIntakeItem(self, id, body, **_):
         it = self._item(id)
@@ -422,18 +476,23 @@ class IntakeService:
         self.jobs.put(("photo", p["id"]))
         return 202, {"photo_id": p["id"], "status": "queued", "reader": self.reader.name}
 
-    def proposal(self, r):
-        """What the catalog is asked to add (proposeRecord), or (None, why not)."""
+    def proposal(self, r, ref=None):
+        """What the catalog is asked to add (proposeRecord), or (None, why not). ref = what it is, picked from its lookup."""
         items = self.store.q("SELECT * FROM items WHERE record_id=? ORDER BY side IS NULL, side, id", r["id"])
         if any(i["status"] == "reading" for i in items):
             return None, "still reading"
-        if not r["artist"]:
+        picked = ref and ref != "printed"
+        if not r["artist"] and not picked:
             return None, "say who the artist is first"
         sides = [{"side": i["side"] or "A", "title": i["title"]} for i in items if i["type"] == "label" and i["title"]]
-        if r["kind"] == "LP" or not sides:
+        if (r["kind"] == "LP" or not sides) and not picked:
             if not r["title"]:
                 return None, "say what the album is called first" if r["kind"] == "LP" else "say what's on it first (a side's song)"
-        p = {"artist": r["artist"], "kind": r["kind"], "sides": sides}
+        p = {"kind": r["kind"], "sides": sides, **({"artist": r["artist"]} if r["artist"] else {})}
+        if ref:
+            p["ref"] = ref
+        if r["review"]:
+            p["review"] = r["review"]
         for k in ("title", "label", "catno", "shelf"):
             if r[k]:
                 p[k] = r[k]
@@ -449,12 +508,16 @@ class IntakeService:
             return err(404, f"no intake record {id}")
         if r["status"] == "filed":
             return err(409, "already filed")
+        body = dict(body or {})
+        ref, played = body.pop("ref", None), body.pop("played_side", None)
         if body:
             e = self._apply(r, body)
             if e:
                 return e
             r = self._rec(id)
-        p, why = self.proposal(r)
+        p, why = self.proposal(r, ref)
+        if p is not None and played and r["review"]:
+            p["side"] = played
         if p is None:
             return err(409, why)
         if self.propose is None:

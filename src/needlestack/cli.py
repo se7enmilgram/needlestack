@@ -112,6 +112,8 @@ def parser():
     p.add_argument("item", nargs="?")
     p.add_argument("what", nargs="*", help='N (the Nth guess), a record id, "ARTIST" "TITLE", guest, skip, not-mine or undo')
     p.add_argument("--side", help="which side it was")
+    p = sub.add_parser("lookup", help="look a review item's record up by the songs heard (MusicBrainz / Discogs); answer with: review ITEM LINK")
+    p.add_argument("item")
     p = sub.add_parser("find", help="search MusicBrainz / Discogs (and your catalog) by name; answer with: review ITEM LINK-OR-REF")
     p.add_argument("artist")
     p.add_argument("title", nargs="?", default="")
@@ -493,6 +495,32 @@ def run(a, cat, web, tok, out, show):
         rec = r.get("record")
         out.write(json.dumps(r) + "\n" if show else
                   f"{a.item}: " + (f"{rec['artist']} - {rec['title']}  [{rec['record_id']}]" if rec else r["answer"]) + "\n")
+        return 0
+    if a.cmd == "lookup":
+        import time
+        key = f"review:{a.item}"
+        code, b = call(cat, "POST", "/lookups", {"for": key, "item": a.item}, tok)
+        if code != 202:
+            return fail(out, code, b)
+        for _ in range(180):                               # it runs in the catalog; MusicBrainz allows a request a second
+            if b["status"] != "running":
+                break
+            time.sleep(1)
+            code, page = call(cat, "GET", "/lookups")
+            b = next((d for d in (page or {}).get("lookups", []) if d["for"] == key), b) if code == 200 else b
+        if show:
+            show(b)
+            return 0
+        if b["status"] != "done":
+            out.write("still looking: run it again in a minute\n" if b["status"] == "running" else f"the lookup failed: {b.get('error')}\n")
+            return 1
+        for n in b["notes"]:
+            out.write(f"note: {n}\n")
+        for i, o in enumerate(b["options"], 1):
+            out.write(f"{i}. {o['artist']} - {o['title']}" + (f", side {o['side']}" if o.get("side") else "") + f"  {round(o['score'] * 100)}%"
+                      + f"  ({o['source']}{', yours' if o.get('record_id') else ''})" + ("  <- best" if o["ref"] == b.get("best") else "")
+                      + f"\n   {o.get('record_id') or o.get('url') or o['ref']}\n" + "".join(f"     {r}\n" for r in o["reasons"]))
+        out.write(f"{len(b['options'])} found; answer with: needlestack review {a.item} LINK (or a yours: id)\n")
         return 0
     if a.cmd == "find":
         import urllib.parse

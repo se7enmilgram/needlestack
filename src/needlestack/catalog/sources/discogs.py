@@ -77,6 +77,23 @@ class Discogs:
                  "title": r.get("title", "").split(" - ", 1)[-1], "year": str(r["year"]) if r.get("year") else None,
                  "type": "Album", "secondary": [], "exact": None, "thumb": r.get("thumb") or None} for r in res.get("results", [])]
 
+    def by_catno(self, catno, artist=""):
+        """Releases with this catalog number (the pressing itself), by the artist when one is given; when nothing is,
+        the number alone (the artist may have been misread)."""
+        if not self.token or not (catno or "").strip():
+            return []
+        if artist.strip().lower() in ("various artists", "various"):
+            artist = "Various"
+        res = {}
+        for who in ([artist] if artist else []) + [""]:
+            res = self._get("database/search", type="release", catno=catno, **({"artist": who} if who else {}), per_page=10) or {}
+            if res.get("results"):
+                break
+        return [{"source": self.name, "ref": f"discogs:{r['id']}", "artist": r.get("title", "").split(" - ")[0],
+                 "title": r.get("title", "").split(" - ", 1)[-1], "year": str(r["year"]) if r.get("year") else None,
+                 "type": None, "secondary": [], "exact": None, "thumb": r.get("thumb") or None, "catno": r.get("catno")}
+                for r in res.get("results", []) if r.get("type", "release") == "release"]
+
     def release_with(self, artist, titles, single=False, per_page=50, fetch=6):
         """The vinyl release carrying every one of `titles` (both sides of a single, or one song) -> (ref | None, apart).
 

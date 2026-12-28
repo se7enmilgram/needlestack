@@ -1,0 +1,18 @@
+{
+ "releases": [
+  {
+   "id": "00c29cb4-7411-3932-ae77-10db473c9de9",
+   "title": "Goodbye Yellow Brick Road",
+   "date": "1973-10-05",
+   "artist-credit": [
+    {
+     "name": "Elton John",
+     "joinphrase": ""
+    }
+   ],
+   "release-group": {
+    "id": "80df0f1b-4ce7-348a-aa1b-0d31ebff111a"
+   }
+  }
+ ]
+}

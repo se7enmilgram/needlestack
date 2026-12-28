@@ -112,7 +112,9 @@ The fingerprint store (decision 65): plays and their prints, labelling, retentio
 | `searchSources` | `GET /sources/search` | admin | `?artist=&title=` (blank title = an album named after the artist): records you own by that artist, then MusicBrainz release groups and Discogs masters, to pick one yourself (titles containing every word asked for count too; artist `Various Artists` for a compilation). Answering a review item with `record: {ref}` (a pick, or a pasted MusicBrainz / Discogs link) adds that record first |
 | `listLengthOptions` | `GET /records/{id}/lengths` | admin | Track lengths to choose from: your plays (plays that were one song start to end; approximate) and each MusicBrainz pressing / the Discogs release, matched to your tracks by title |
 | `setLengths` | `POST /records/{id}/lengths` | admin | Use one listed option: `fill` (tracks with no length) or `replace` (every track it has) |
-| `proposeRecord` | `POST /proposals` | admin | File a record you own as read from a photo (intake): found at a source, or made from what's printed; kept as a candidate, so it waits in Review. Your photo becomes a cover option (and the cover when the source has none) |
+| `lookupRecord` | `POST /lookups` | admin | Look a record up (decision 73) from a review item's songs (and the other side's, when the record was turned over) and the play's length, and/or what's printed on a label or sleeve (artist, title, label, catalog number, kind). 202 at once; it runs in the background. Every record the searches find is scored like a Review candidate, with reasons; `best` is set when one is clearly ahead. A review item's lookup is shown on its card (`listReview` `lookup`) |
+| `listLookups` | `GET /lookups` | lan | Running lookups and this week's finished ones; a review item's goes when the item is answered |
+| `proposeRecord` | `POST /proposals` | admin | File a record you own as read from a photo (intake): found at a source, or made from what's printed; kept as a candidate, so it waits in Review. Your photo becomes a cover option (and the cover when the source has none). `ref` = what you picked from its lookup (a source ref or link, a catalog id) or `printed` (make it from the labels); `review` = the Review item the photo was taken for, answered with the record (status `confirmed`) |
 | `getCover` | `GET /covers/{file}` | public | Cover art served by the catalog |
 
 <a id="feed"></a>
@@ -156,11 +158,11 @@ background, grouped into records (a single's two labels paired), checked by you,
 
 | operationId | call | access | purpose |
 |---|---|---|---|
-| `uploadIntakePhoto` | `POST /intake/photos` | admin | A photo as the raw body (JPEG / PNG / WebP, up to `max_photo_mb`); 202, read in the background |
+| `uploadIntakePhoto` | `POST /intake/photos` | admin | A photo as the raw body (JPEG / PNG / WebP, up to `max_photo_mb`); 202, read in the background. `?review=ITEM`: taken for a Review item (everything in it is one record, looked up with the item's songs) |
 | `listIntake` | `GET /intake` | lan | Photos being read, records to check (oldest first), this week's filed ones |
 | `getIntakeCrop` | `GET /intake/crops/{file}` | lan | A label or sleeve cut from a photo |
 | `updateIntake` | `PATCH /intake/{id}` | admin | Say what a record is: artist, title, kind, label, catalog number, shelf, each side's song |
-| `fileIntake` | `POST /intake/{id}/file` | admin | File it with the catalog (proposeRecord), with any last changes |
+| `fileIntake` | `POST /intake/{id}/file` | admin | File it with the catalog (proposeRecord), with any last changes; `ref` = the record picked from its lookup (or `printed`), `played_side` for a Review item's photo |
 | `mergeIntake` | `POST /intake/{id}/merge` | admin | Join another intake record into this one (the other side of the same single) |
 | `dismissIntake` | `POST /intake/{id}/dismiss` | admin | Not a record to file |
 | `rotateIntakeItem` | `POST /intake/items/{id}/rotate` | admin | Turn a crop clockwise so it reads upright |
@@ -188,6 +190,8 @@ background, grouped into records (a single's two labels paired), checked by you,
     reused if you already own it.
   - `session start [TITLE] | stop | status | list | show ID | download ID [--cue] [-o FILE] | delete ID`:
     private listening sessions.
+  - `lookup ITEM`: look a review item's record up by the songs heard (and the other side's); answer with
+    `review ITEM <link>`.
   - `find ARTIST [TITLE]`: search MusicBrainz / Discogs (and your catalog); answer with `review ITEM <link or ref>`.
   - `lengths ID [OPTION] [--replace]`: a record's track-length options (your plays, each pressing), or use one.
   - `status [NAME [ACTION]]`: every component's heartbeat and active state (exit 1 if any is down or red); `NAME`
