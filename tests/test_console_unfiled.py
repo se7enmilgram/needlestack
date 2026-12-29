@@ -99,7 +99,7 @@ SPLIT = [_take("510", "2026-12-24T23:26:03Z", "2026-12-24T23:28:11Z", [(-147.0, 
 
 
 def test_back_to_back_takes_whose_songs_fit_one_side_are_offered_as_one():
-    from needlestack.archive import joins
+    from needlestack.identifier import joins
     got = joins.suggest(SPLIT, [PAV])
     assert got == [{"takes": ["510", "511", "512", "513"], "record_id": PAV["id"], "side": "A",
                     "record": "Luciano Pavarotti – O Holy Night",
@@ -108,21 +108,22 @@ def test_back_to_back_takes_whose_songs_fit_one_side_are_offered_as_one():
 
 
 def test_takes_that_don_t_fit_one_side_aren_t_offered():
-    from needlestack.archive import joins
+    from needlestack.identifier import joins
     wrong = [dict(SPLIT[0]), dict(SPLIT[1], marks=[{"t": 0.0, "title": "Agnus Dei", "artist": PA}])]   # A1 then B1
     assert joins.suggest(wrong, [PAV]) == []
     assert joins.suggest(SPLIT[:2], []) == []                                # nothing in the catalog
 
 
 def test_the_unfiled_page_offers_the_join_and_sends_it(console):  # noqa: F811
-    console.fake.incoming = {"takes": SPLIT}
+    console.fake.incoming = {"takes": [dict(SPLIT[0], why="set_aside", status="set_aside")] + SPLIT[1:]}
     console.con._catalog = (None, None)
     import time as _t
     console.con._catalog = (_t.time(), [PAV])
     console.login()
     _, _, body = console.req("GET", "/unfiled")
-    assert "4 recordings in a row look like one play" in body and 'action="/plays/510/join"' in body
-    assert 'name="plays" value="511,512,513"' in body and "Part of the join suggested above" in body
+    assert "With the next 3 recording(s) this fits" in body and 'action="/plays/510/join"' in body
+    assert 'name="plays" value="511,512,513"' in body and "join them there" in body
+    assert "Bring the play back" in body                                      # one choice among the card's others
     tok = console.csrf()
     st, h, _ = console.req("POST", "/plays/510/join", {"csrf": tok, "plays": "511,512,513", "record_id": PAV["id"], "side": "a"})
     assert st == 303 and h["Location"].startswith("/unfiled")
@@ -134,3 +135,12 @@ def test_any_take_can_be_joined_with_the_next_by_hand(console):  # noqa: F811
     console.login()
     _, _, body = console.req("GET", "/unfiled")
     assert 'action="/plays/510/join"' in body and 'name="plays" value="511"' in body and "Join with the next recording" in body
+
+
+def test_a_run_of_pending_plays_isn_t_a_card_with_one_choice(console):  # noqa: F811
+    import time as _t
+    console.fake.incoming = {"takes": SPLIT}
+    console.con._catalog = (_t.time(), [PAV])
+    console.login()
+    _, _, body = console.req("GET", "/unfiled")
+    assert "this fits" not in body and 'name="plays" value="511,512,513"' not in body   # the store joins those itself

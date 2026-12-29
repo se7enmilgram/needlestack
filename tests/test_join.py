@@ -67,12 +67,13 @@ def test_only_plays_that_follow_each_other_join(tmp_path):
     assert e.value.code == 409
 
 
-def test_a_joined_play_can_t_join_again(tmp_path):
+def test_joining_again_is_a_retry_and_a_joined_play_can_t_join_elsewhere(tmp_path):
     st = PrintStore(tmp_path / "p.sqlite3", keep=3)
     a, b = two_plays(st)
     st.join(a, [b])
+    assert st.join(a, [b])["again"] is True
     with pytest.raises(Refused) as e:
-        st.join(a, [b])
+        st.join(b, [a])
     assert e.value.code == 409 and "already part of" in str(e.value)
 
 
@@ -83,8 +84,12 @@ def test_join_plays_files_the_joined_play(tmp_path):
     assert code == 200 and not vc.errors("api#/$defs/play_joined", out)
     assert out["joined"] == [b] and out["record_id"] == RID and out["side"] == "A"
     assert out["status"] in ("labelled", "provisional")
-    code, out = svc.joinPlays(a, {"plays": [b]})
-    assert code == 409
+    code, again = svc.joinPlays(a, {"plays": [b], "record_id": RID, "side": "A"})       # the form sent twice
+    assert code == 200 and again["joined"] == [b] and again["record_id"] == RID and again["side"] == "A"
+    c = svc.store.open_play("c", 1_900_000_000.0, ENG)["play_id"]
+    svc.store.close_play(c, 300.0, [], None)
+    code, out = svc.joinPlays(c, {"plays": [b]})                                        # b is part of a: not c's
+    assert code == 409 and "already part of" in out["error"]
 
 
 def test_join_plays_without_a_record_keeps_the_one_it_had(tmp_path):
@@ -186,3 +191,27 @@ def test_the_splice_is_sample_exact(tmp_path):
     back = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(out), "-f", "s16le", "-"], capture_output=True,
                           check=True).stdout
     assert back == pcm.tobytes()
+
+
+def test_pending_plays_that_fit_one_side_are_joined_and_filed_by_themselves(tmp_path):
+    svc = PrintsService(cfg(tmp_path), catalog_fetch=lambda: {"albums": [REC]})
+    st = svc.store
+    whole = side_a()
+    a = st.open_play("a", 1_800_000_000.0, ENG)["play_id"]
+    st.add_prints(a, 0, clip(whole, 0, SPLIT))
+    st.close_play(a, SPLIT, [{"start_t": 0.0, "source": "recognizer", "title": TITLES[1]},
+                            {"start_t": LENS[1], "source": "recognizer", "title": TITLES[2]}], None)     # pending
+    b = st.open_play("b", 1_800_000_000.0 + SPLIT + 6, ENG)["play_id"]
+    st.add_prints(b, 0, clip(whole, SPLIT + 6, 1e9))
+    st.close_play(b, sum(LENS[3:]) - 6, [{"start_t": 10.0, "source": "recognizer", "title": TITLES[4]}], None)
+    assert svc.join_runs() == [(a, [b], RID, svc.store.list_plays()["plays"][0]["status"])]
+    idx = st.archive_index()["takes"]
+    assert idx[str(b)]["status"] == "joined" and idx[str(a)]["record_id"] == RID and idx[str(a)]["side"] == "A"
+    assert svc.join_runs() == []
+
+
+def test_a_play_set_aside_by_hand_is_never_joined_by_itself(tmp_path):
+    svc = PrintsService(cfg(tmp_path), catalog_fetch=lambda: {"albums": [REC]})
+    a, b = two_plays(svc.store)
+    svc.store.reject(a, "not this")
+    assert svc.join_runs() == []

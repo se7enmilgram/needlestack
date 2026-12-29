@@ -553,22 +553,13 @@ def unfiled(takes, csrf, tz="UTC", albums=None):
         return '<p class="muted">Nothing unfiled: every recording is under its record side.</p>'
     out = [f'<p class="muted">{len(takes)} recording(s) the archive hasn\'t filed under a record side. They are never '
            'deleted or put in the music library by themselves.</p>']
-    from needlestack.archive import joins
+    from needlestack.identifier import joins
     by_take = {t["take"]: t for t in takes}
-    found = joins.suggest(takes, albums or [])
+    # decision 82: runs whose songs fit one side. The fingerprint store joins pending ones by itself; a run holding a
+    # play set aside by hand is offered on its first card, beside that card's other choices
+    found = [s for s in joins.suggest(takes, albums or []) if any(by_take[x]["why"] == "set_aside" for x in s["takes"])]
+    starts = {s["takes"][0]: s for s in found}
     part_of = {x: s["takes"][0] for s in found for x in s["takes"][1:]}
-    for s in found:                  # decision 82: one side the identifier took for several plays
-        first = by_take[s["takes"][0]]
-        span = _when(first["recorded"], tz) + "–" + _when(by_take[s["takes"][-1]]["ended"], tz)[-5:]
-        out.append(f'<div class="card"><b>{len(s["takes"])} recordings in a row look like one play</b> '
-                   f'<span class="muted">{e(span)}</span><div>{e(s["record"])} side {e(s["side"])}</div>'
-                   f'<div class="muted">Heard, in order: {e(", ".join(s["songs"]))}</div>'
-                   f'<form method="post" action="{e(_act("plays", s["takes"][0], "join"))}" class="row">'
-                   f'<input type="hidden" name="csrf" value="{e(csrf)}">'
-                   f'<input type="hidden" name="plays" value="{e(",".join(s["takes"][1:]))}">'
-                   f'<input type="hidden" name="record_id" value="{e(s["record_id"])}">'
-                   f'<input type="hidden" name="side" value="{e(s["side"])}">'
-                   '<button class="go">Join them as one play of this side</button></form></div>')
     nxt = {}
     for run in joins.chains(takes):
         for a, b in zip(run, run[1:]):
@@ -584,9 +575,13 @@ def unfiled(takes, csrf, tz="UTC", albums=None):
         if t.get("saving"):
             out.append('<div class="muted">Saving as a session…</div></div>')
             continue
+        s = starts.get(t["take"])
+        if s:
+            out.append(f'<div>With the next {len(s["takes"]) - 1} recording(s) this fits {e(s["record"])} side '
+                       f'{e(s["side"])}, in order: {e(", ".join(s["songs"]))}</div>')
         if t["take"] in part_of:
-            out.append(f'<div class="muted">Part of the join suggested above (with the recording of '
-                       f'{e(_when(by_take[part_of[t["take"]]]["recorded"], tz))}).</div>')
+            out.append(f'<div class="muted">Fits one side with the recording of '
+                       f'{e(_when(by_take[part_of[t["take"]]]["recorded"], tz))}: join them there.</div>')
         out.append(f'<div class="row">{player(t["take"])}</div><div class="row">')
         out.append(f'<form method="post" action="{e(_act("takes", t["take"], "session"))}" class="row">'
                    f'<input type="hidden" name="csrf" value="{e(csrf)}"><input name="title" placeholder="Session title (optional)">'
@@ -596,7 +591,14 @@ def unfiled(takes, csrf, tz="UTC", albums=None):
                        f'<input type="hidden" name="csrf" value="{e(csrf)}"><input type="hidden" name="record_id" value="">'
                        '<input name="pick" list="ns-albums" placeholder="It was… (artist or title)" autocomplete="off" size="30">'
                        '<input name="side" placeholder="Side" size="3"><button class="go" disabled>Name it</button></form>')
-        if t["take"] in nxt and t["take"] not in part_of and not any(t["take"] == s["takes"][0] for s in found):
+        if s:
+            out.append(f'<form method="post" action="{e(_act("plays", t["take"], "join"))}">'
+                       f'<input type="hidden" name="csrf" value="{e(csrf)}">'
+                       f'<input type="hidden" name="plays" value="{e(",".join(s["takes"][1:]))}">'
+                       f'<input type="hidden" name="record_id" value="{e(s["record_id"])}">'
+                       f'<input type="hidden" name="side" value="{e(s["side"])}">'
+                       '<button class="go">Join them as one play of this side</button></form>')
+        elif t["take"] in nxt and t["take"] not in part_of:
             b = nxt[t["take"]]
             out.append(f'<form method="post" action="{e(_act("plays", t["take"], "join"))}">'
                        f'<input type="hidden" name="csrf" value="{e(csrf)}"><input type="hidden" name="plays" value="{e(b["take"])}">'

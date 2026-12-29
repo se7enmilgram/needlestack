@@ -62,7 +62,7 @@ would quietly break recognition. A second engine means a second store.
 
 **Record changes.** When another record starts on the same play (a second deck, a quick swap), the identifier calls `splitPlay` at the cut: everything before it becomes a play of its own, which the identifier closes with its record; the rest keeps building.
 
-**Filed by themselves.** A pending play whose named songs clearly belong to one record you own (at least two of them on it, or the only one named, and no other record as good) is labelled `attributed` once that record is in the catalog: usually within minutes of it being added. A record missing from two catalog fetches in a row has its plays detached (one missing fetch is a hiccup, not a removal).
+**Filed by themselves.** A pending play whose named songs clearly belong to one record you own (at least two of them on it, or the only one named, and no other record as good) is labelled `attributed` once that record is in the catalog: usually within minutes of it being added. Pending plays back to back (each within 120 s of the one before) whose songs fit one side in order are first joined into one and filed under that side the same way (decision 82); plays set aside by hand are never joined by themselves. A record missing from two catalog fetches in a row has its plays detached (one missing fetch is a hiccup, not a removal).
 
 Only `labelled` (and `provisional`, on its clean tracks) plays are matched. A play never matches itself
 (`exclude_play`).

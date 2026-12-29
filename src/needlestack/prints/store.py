@@ -665,6 +665,9 @@ class PrintStore:
                 if r is None:
                     raise Refused(404, f"no play {pid}")
                 rows.append(r)
+            if rows and all(r["joined_into"] == first["id"] for r in rows):     # a retry (a form sent twice): done already
+                return {"play_id": play_id, "joined": [r["id"] for r in rows], "duration_s": round(first["duration_s"] or 0, 1),
+                        "was": None, "again": True}
             for r in [first] + rows:
                 if r["status"] == "building":
                     raise Refused(409, f"play {r['id']} is still playing")

@@ -208,6 +208,9 @@ def main(argv=None):
                     last_sweep = time.time()
                     svc.store.abandon_stale()
                     svc.sweep()
+                    for pid, rest, rid, st in svc.join_runs():
+                        print(f"prints: plays {', '.join(map(str, rest))} joined into play {pid}, filed under {rid}: {st}",
+                              flush=True)
                     for pid, rid, st in svc.attribute():
                         print(f"prints: play {pid} attributed to {rid}: {st}", flush=True)
                     svc.store.purge()

@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import time
 import urllib.request
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 import needlestack.contracts as vc
@@ -140,6 +140,11 @@ class PrintsService:
         one it had, else left pending (attribute() files it once its songs fit a record)."""
         try:
             out = self.store.join(int(id), [int(x) for x in body["plays"]])
+            if out.get("again"):
+                p = next((x for x in self.store.list_plays(limit=100000)["plays"] if x["play_id"] == out["play_id"]), {})
+                return 200, {"play_id": out["play_id"], "joined": out["joined"], "duration_s": out["duration_s"],
+                             "status": p.get("status", "pending"),
+                             **({"record_id": p["record_id"], "side": p["side"]} if p.get("record_id") else {})}
             choice = {k: body[k] for k in ("record_id",) if body.get(k)} or \
                 ({"record_id": out["was"]["record_id"]} if out["was"] else None)
             res = {"play_id": out["play_id"], "joined": out["joined"], "duration_s": out["duration_s"], "status": "pending"}
@@ -188,6 +193,34 @@ class PrintsService:
         top = max(n for n, _ in scored)
         best = [a for n, a in scored if n == top]
         return best[0] if len(best) == 1 else None
+
+    def join_runs(self):
+        """Decision 82: pending plays, back to back, whose songs fit one side in order: joined into the first, then
+        filed under that side, as attribute() files a single play. Plays set aside by hand are left alone.
+        -> [(play id, [joined ids], record id, status)]."""
+        from needlestack.identifier import joins
+        with self.store.lock:
+            rows = self.store.c.execute(
+                "SELECT id, started, duration_s, marks FROM takes WHERE status = 'pending' AND side_id IS NULL "
+                "AND joined_into IS NULL AND fp_count > 0 ORDER BY started").fetchall()
+        iso = lambda ts: datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")   # noqa: E731
+        plays = [{"take": str(r["id"]), "why": "waiting", "recorded": iso(r["started"]),
+                  "ended": iso(r["started"] + (r["duration_s"] or 0.0)),
+                  "marks": [{"t": m["t"], "title": m["title"], "artist": m.get("artist") or ""}
+                            for m in json.loads(r["marks"] or "[]") if m.get("title")]} for r in rows]
+        out = []
+        for s in joins.suggest(plays, self.albums()):
+            first, rest = int(s["takes"][0]), [int(x) for x in s["takes"][1:]]
+            rec = self.record(s["record_id"])
+            if rec is None:
+                continue
+            try:
+                self.store.join(first, rest)
+                r = self.store.label_play(first, rec, s["side"], how="attributed")
+            except Refused:
+                continue
+            out.append((first, rest, s["record_id"], r["status"]))
+        return out
 
     def attribute(self):
         """File pending plays whose record is now in the catalog. -> [(play id, record id, status)]."""

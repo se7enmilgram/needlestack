@@ -1,8 +1,9 @@
-"""Unfiled takes that look like one side the identifier took for several plays (decision 82): back-to-back takes
-whose songs, in order, fit one side of one record. The console offers to join them (`joinPlays`).
+"""Plays that look like one side the identifier took for several (decision 82): back-to-back plays whose songs, in
+order, fit one side of one record. The fingerprint store joins pending ones by itself (`PrintsService.join_runs`);
+the console offers runs that hold a play set aside by hand (a person's choice is never overridden).
 
-Pure: `suggest(takes, catalog)` with the archive's listIncoming items (each with `recorded`, `ended` and `marks`)
-and the catalog's records."""
+Pure: `suggest(takes, catalog)` with items shaped like the archive's listIncoming takes (`take`, `why`, `recorded`,
+`ended`, `marks`) and the catalog's records."""
 from __future__ import annotations
 
 from collections import Counter
