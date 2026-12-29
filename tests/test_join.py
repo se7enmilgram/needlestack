@@ -215,3 +215,49 @@ def test_a_play_set_aside_by_hand_is_never_joined_by_itself(tmp_path):
     a, b = two_plays(svc.store)
     svc.store.reject(a, "not this")
     assert svc.join_runs() == []
+
+
+def split_take(take, seconds, joined=("11",), record=RID, side="A"):
+    m = manifest(take, 1000.0, seconds=seconds, music=(0, seconds), status="labelled")
+    m.update(record_id=record, side=side, joined=list(joined))
+    return m
+
+
+def test_a_split_side_that_came_out_short_is_deleted(tmp_path):
+    put(tmp_path, split_take(10, 1122.0))                     # 18.7 min of a 22.5 min side: a piece never arrived
+    put(tmp_path, split_take(20, 1340.0))                     # 30 s short or less: whole enough
+    put(tmp_path, split_take(30, 600.0, joined=()))           # one play, not a split: not this rule's business
+    k = Keeper(tmp_path, log=lambda *a: None)
+    gone = k.drop_short_splits({}, lambda r, s: 1350.0, now=10_000.0)
+    assert [t for t, _ in gone] == ["10"]
+    assert sorted(f.name for f in (tmp_path / "incoming").iterdir()) == [
+        "take-20.flac", "take-20.json", "take-30.flac", "take-30.json"]
+
+
+def test_a_short_split_waits_for_its_pieces_and_a_pin_keeps_it(tmp_path):
+    put(tmp_path, split_take(10, 600.0))
+    _, b = two_takes()
+    put(tmp_path, b)
+    k = Keeper(tmp_path, log=lambda *a: None)
+    idx = {"11": {"status": "joined", "into": "10"}}
+    assert k.drop_short_splits(idx, lambda r, s: 1350.0, now=10_000.0) == []        # 11 still to splice onto it
+    d = tmp_path / "masters" / "x"
+    d.mkdir(parents=True)
+    m = split_take(40, 600.0)
+    (d / "take-40.flac").write_bytes(b"fLaC")
+    (d / "take-40.json").write_text(json.dumps(m))
+    (d / "pin.json").write_text(json.dumps({"take": "40"}))
+    assert k.drop_short_splits({}, lambda r, s: 1350.0, now=10_000.0) == [("10", "10.0 min of music, the side is 22.5")]
+    assert (d / "take-40.json").exists()
+    assert k.drop_short_splits({}, None, now=10_000.0) == []                          # no catalog lengths: no rule
+
+
+def test_a_piece_whose_first_part_is_gone_is_deleted_after_an_hour(tmp_path):
+    _, b = two_takes()
+    put(tmp_path, b)
+    k = Keeper(tmp_path, log=lambda *a: None)
+    idx = {"11": {"status": "joined", "into": "10"}}
+    end = b["recorded"]["end"]
+    assert k.drop_short_splits(idx, None, now=end + 60) == []
+    assert [t for t, _ in k.drop_short_splits(idx, None, now=end + 4000)] == ["11"]
+    assert not (tmp_path / "incoming" / "take-11.json").exists()

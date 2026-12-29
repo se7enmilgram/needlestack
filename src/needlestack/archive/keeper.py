@@ -33,6 +33,8 @@ from contextlib import contextmanager
 from pathlib import Path
 
 KEEPABLE = {"labelled", "provisional"}
+SHORT_S = 30.0           # decision 83: a split side this much shorter than its catalog length isn't whole
+ORPHAN_GRACE_S = 3600.0  # ... and a piece whose first part is gone, this long after it ended, is dropped
 SLACK = (1.25, 90.0)     # a take may hold up to 1.25 x its side's catalog length + 90 s of music ...
 FORMAT_CAP_S = {'7"': 600.0, '10"': 900.0}   # ... or, when the side's length isn't known, this much by format
 SIDE_CAP_S = 1920.0      # (anything else: a long LP side)
@@ -260,6 +262,37 @@ class Keeper:
                      f"{b_from / rate:.1f}s overlap)")
         return n
 
+    def drop_short_splits(self, index, expected, now):
+        """Decision 83: a side the identifier split into several plays is kept only if it came out whole. A take
+        spliced from pieces holding more than SHORT_S less music than its side's catalog length is deleted once no
+        piece is left to splice onto it; so is a piece whose first part isn't in the archive (it can never be whole),
+        ORPHAN_GRACE_S after it ended. A pinned take stays. -> [(take, why)] deleted."""
+        found = list(self.manifests())
+        here = {m["take"] for _, m in found}
+        info = lambda m: index.get(m["take"]) or {}                                       # noqa: E731
+        waiting = {info(m).get("into") for _, m in found if info(m).get("status") == "joined"}
+        gone = []
+        for p, m in found:
+            if m["audio"].get("chunks") or read_pin(p.parent) == m["take"]:
+                continue
+            i = info(m)
+            if i.get("status") == "joined":
+                if i.get("into") in here or m["recorded"]["end"] > now - ORPHAN_GRACE_S:
+                    continue
+                why = f"part of take {i.get('into')}, which isn't here"
+            elif m.get("joined") and expected and m["take"] not in waiting:
+                rid, side = i.get("record_id") or m.get("record_id"), i.get("side") or m.get("side")
+                exp = expected(rid, side) if rid and side else None
+                if not exp or music_s(m) >= exp - SHORT_S:
+                    continue
+                why = f"{music_s(m) / 60:.1f} min of music, the side is {exp / 60:.1f}"
+            else:
+                continue
+            self._drop_take(p, m)
+            gone.append((m["take"], why))
+            self.log(f"keeper: take {m['take']} deleted: a split side that didn't come out whole ({why})")
+        return gone
+
     def _drop_take(self, path, m):
         path.with_name(m["audio"]["file"]).unlink(missing_ok=True)
         path.unlink(missing_ok=True)
@@ -284,6 +317,7 @@ class Keeper:
                                       "overlong": 0}
         report["joined"], report["orphan_chunks"] = self.join_chunks()
         report["spliced"] = self.join_takes(index)
+        report["short"] = len(self.drop_short_splits(index, expected, now))
         sides = {}
         for path, m in list(self.manifests()):
             if m["audio"].get("chunks"):                 # not all its chunks are here yet: next run
@@ -353,7 +387,8 @@ class Keeper:
                  f"{report['fill']} kept for songs the best take lacks, "
                  f"{report['rejected']} rejected take(s) deleted, "
                  f"{report['overlong']} too long for their side (not filed), "
-                 f"{report['spliced']} spliced onto the take before (one side, several plays)")
+                 f"{report['spliced']} spliced onto the take before (one side, several plays), "
+                 f"{report['short']} split side(s) that didn't come out whole deleted")
         return report
 
 
