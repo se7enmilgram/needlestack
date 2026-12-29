@@ -361,7 +361,7 @@ def test_cli_ids(rig):
 def test_cli_errors(rig, monkeypatch):
     assert rig.cli("show", "rg:none")[0] == 1
     assert rig.cli("edit", "rg:none")[0] == 2                       # nothing to change
-    assert rig.cli("label", "12", "x")[0] == 2                      # not built yet (identifier)
+    assert rig.cli("announce", "x")[0] == 2                         # not built yet (identifier)
     monkeypatch.delenv("NEEDLESTACK_ADMIN_TOKEN")
     code, out = rig.cli("add", GYBR)
     assert code == 1 and "admin token" in out
