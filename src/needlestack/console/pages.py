@@ -568,6 +568,11 @@ def unfiled(takes, csrf, tz="UTC", albums=None):
         out.append(f'<form method="post" action="{e(_act("takes", t["take"], "session"))}" class="row">'
                    f'<input type="hidden" name="csrf" value="{e(csrf)}"><input name="title" placeholder="Session title (optional)">'
                    '<button class="go">Keep as a session</button></form>')
+        if t["why"] in ("waiting", "unidentified") and albums:                  # identified by ear: name it
+            out.append(f'<form method="post" action="{e(_act("plays", t["take"], "label"))}" class="row addreq">'
+                       f'<input type="hidden" name="csrf" value="{e(csrf)}"><input type="hidden" name="record_id" value="">'
+                       '<input name="pick" list="ns-albums" placeholder="It was… (artist or title)" autocomplete="off" size="30">'
+                       '<input name="side" placeholder="Side" size="3"><button class="go" disabled>Name it</button></form>')
         if t["why"] == "set_aside":
             out.append(_btn(_act("plays", t["take"], "restore"), "Bring the play back", csrf, back="/unfiled"))
         elif t.get("record_id") and t.get("side"):
@@ -576,4 +581,10 @@ def unfiled(takes, csrf, tz="UTC", albums=None):
         out.append(f'<form method="post" action="{e(_act("takes", t["take"], "delete"))}" onsubmit="return confirm(\'Delete this '
                    f'recording? {e(warn)}\')"><input type="hidden" name="csrf" value="{e(csrf)}">'
                    '<input type="hidden" name="back" value="/unfiled"><button>Delete</button></form></div></div>')
+    if albums:                                                                     # one list for every "Name it"
+        label = lambda a: f'{a["artist"]} – {a["title"]}' + (f' ({a["kind"]})' if a.get("kind") and a["kind"] != "LP" else "")
+        out.append('<datalist id="ns-albums">' + "".join(
+            f'<option value="{e(label(a))}" data-id="{e(a["id"])}"></option>'
+            for a in sorted((a for a in albums if not a.get("visitor")), key=lambda a: (a["artist"].lower(), a["title"].lower())))
+            + "</datalist>")
     return "".join(out)

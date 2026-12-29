@@ -54,3 +54,14 @@ def test_the_page_lets_the_player_load_its_audio(console):  # noqa: F811
     console.login()
     _, h, _ = console.req("GET", "/unfiled")
     assert "media-src 'self'" in h["Content-Security-Policy"]          # default-src none blocks <audio> otherwise
+
+
+def test_an_unidentified_recording_can_be_named_by_ear(console):  # noqa: F811
+    console.login()
+    _, _, body = console.req("GET", "/unfiled")
+    assert 'action="/plays/418/label"' in body and '<datalist id="ns-albums">' in body
+    assert 'action="/plays/1765900000/label"' not in body                     # already labelled: file it instead
+    tok = console.csrf()
+    st, h, _ = console.req("POST", "/plays/418/label", {"csrf": tok, "record_id": "rg:0d78f9b4-0000-4000-8000-000000000001", "side": "b"})
+    assert st == 303 and h["Location"].startswith("/unfiled")
+    assert console.fake.calls[-1][:3] == ("POST", "/plays/418/label", {"record_id": "rg:0d78f9b4-0000-4000-8000-000000000001", "side": "B"})

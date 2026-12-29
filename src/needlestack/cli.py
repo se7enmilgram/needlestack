@@ -27,7 +27,7 @@ import urllib.request
 
 import needlestack.contracts as vc
 
-LATER = {"announce": "identifier", "label": "prints",
+LATER = {"announce": "identifier",
          "party": "web-api requests", "drop": "web-api requests", "request": "web-api requests (add one as the host)", "calibrate": "capture", "fill": "web-api requests (turntable | archive)", "relay": "streaming (on | off | status)"}
 
 
@@ -150,6 +150,11 @@ def parser():
     p.add_argument("--status", choices=["building", "labelled", "provisional", "pending", "rejected"])
     p = sub.add_parser("restore", help="bring a set-aside play back (while its prints are kept): judged again")
     p.add_argument("play", type=int)
+    p = sub.add_parser("label", help="name a play's record by hand (an unfiled recording identified by ear): its prints count "
+                       "for that record, and the archive files its take")
+    p.add_argument("play", type=int)
+    p.add_argument("--record", required=True, help="catalog record id")
+    p.add_argument("--side", help="the side it was (A, B, ...)")
     p = sub.add_parser("discard", help="set a play aside (a skip, a dirty record): its prints stop counting; restore undoes it")
     p.add_argument("play", type=int, nargs="+")
     p.add_argument("--why")
@@ -200,7 +205,7 @@ def main(argv=None, out=None):
         except ValueError as e:
             out.write(f"error: {e}\n")
             return 2
-    if a.cmd in ("takes", "take", "plays", "restore", "discard", "unfiled"):
+    if a.cmd in ("takes", "take", "plays", "restore", "discard", "unfiled", "label"):
         base = cfg["urls"]["archive" if a.cmd in ("takes", "take", "unfiled") else "prints"]
         try:
             return recordings(a, base, os.environ.get("NEEDLESTACK_ADMIN_TOKEN") or None, out,
@@ -379,6 +384,12 @@ def recordings(a, base, tok, out, show):
                       + (f"\n        {p['note']}" if p.get("note") else "")
                       + (f"\n        restorable until {p['retained_until'][:10]}" if p.get("retained_until") else "") + "\n")
         out.write(f"{len(b['plays'])} play(s)\n")
+        return 0
+    if a.cmd == "label":
+        code, b = call(base, "POST", f"/plays/{a.play}/label", {"record_id": a.record, **({"side": a.side} if a.side else {})}, tok)
+        if code != 200:
+            return fail(out, code, b)
+        out.write(json.dumps(b) + "\n" if show else f"play {a.play} is {b['record_id']} side {b['side']}\n")
         return 0
     if a.cmd == "discard":
         bad = 0

@@ -164,6 +164,9 @@ ACTIONS = {
     r"/takes/(?P<take>[A-Za-z0-9_-]{1,64})/session": ("saveTakeSession", lambda m, f: {"take": m["take"]},
                                                       lambda f: {"title": f["title"].strip()[:200]} if f.get("title", "").strip() else {}, "/unfiled"),
     r"/takes/(?P<take>[A-Za-z0-9_-]{1,64})/file": ("fileTake", lambda m, f: {"take": m["take"]}, lambda f: None, "/unfiled"),
+    r"/plays/(?P<id>[0-9]{1,12})/label": ("labelPlay", lambda m, f: {"id": m["id"]},
+                                         lambda f: {"record_id": f.get("record_id", ""), **({"side": f["side"].strip().upper()[:8]}
+                                                    if f.get("side", "").strip() else {})}, "/unfiled"),
 }
 # a component's action (runComponentAction at that component's URL; the console's own card answers in-process)
 COMPONENT_ACTION = (r"/components/(?P<name>[a-z][a-z0-9-]{0,39})/(?P<action>[a-z][a-z0-9-]{0,39})", "runComponentAction")
@@ -193,6 +196,7 @@ DONE = {"setParty": "Requests are now {mode}.", "fillRequest": "On deck: the ide
         "deleteTake": "Recording deleted.",
         "saveTakeSession": "Saving it as a session: it moves to Sessions in a minute or two (longer for a long one).",
         "fileTake": "Filed: the archive keeper puts it under its side within a few minutes, and the music library follows.",
+        "labelPlay": "Named: the archive files the recording under that side within a few minutes.",
         "restorePlay": "Brought back: its prints are judged again.",
         "rejectPlay": "Set aside: its prints no longer count."}
 
@@ -498,7 +502,8 @@ def make_handler(con):
                     return self._send(200, pages.review_live(out["items"], s["csrf"], con.tz, ph, audio))
                 return self._send(200, self._page(pages.review(out["items"], s["csrf"], con.tz, con.albums(), ph, audio), msg=msg, err=err))
             if path == "/unfiled":
-                return self._send(200, self._page(pages.unfiled(out["takes"], s["csrf"], con.tz, con.albums()), msg=msg, err=err))
+                return self._send(200, self._page(pages.unfiled(out["takes"], s["csrf"], con.tz, con.albums()), msg=msg, err=err,
+                                                  script=pages.PLAN_JS))
             if path == "/questions":
                 return self._send(200, self._page(pages.questions(out["questions"], s["csrf"]), msg=msg, err=err))
             if path == "/sessions.live":
