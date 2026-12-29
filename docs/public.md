@@ -58,5 +58,29 @@ default. The bundle itself is only read, and dot-files in it (`.git`) are never 
 ## Trust between public and web-api
 
 `NEEDLESTACK_PUBLIC_TOKEN`, set on both, is not an admin token: with it web-api believes the forwarded listener
-address on requests and votes (rate limits are per network) and accepts `listeners.changed`, and refuses every other
-event. The public component has no admin token for web-api and answers no admin operation.
+address on requests and votes (rate limits are per network) and accepts `listeners.changed` and `listener.joined`, and
+refuses every other event. The public component has no admin token for web-api and answers no admin operation.
+
+## Listeners and visits (decision 84)
+
+Everything about who is listening and who visits the page happens here, the one component that sees the internet:
+
+- **Sessions.** A listener is one session however they listen: the page player's heartbeats (`postPresence`), a
+  relayed `/live.mp3`, or both (the page passes its `sid` on the stream). LAN players on Icecast count, but have no
+  session.
+- **`listener.joined`.** An outside listener (not home or the tailnet, not a test client) present `join_s` (20 s) is
+  news: joiners within `batch_s` (20 s) are one event, `{new, places, count}`, and a network (a salted hash of the
+  address, never stored as an address) is news at most once per `quiet_s` (30 min). Sinks turn it into whatever
+  this install wants (a phone push). With `presence` off there are no sessions and no joins.
+- **The listen log** (`listen_log`): one private JSON line per session start and end - address, user agent, how it
+  listened, GeoIP city/region/country and network (`asn_db`), how long and how much was relayed - to the service log,
+  or to a syslog server (`listen_syslog` host:port, tag `listen_tag`), for the owner's own logs. Never served.
+- **Restarts.** Sessions, quiet windows and the salt are kept in `<data>/listeners.json`: a session seen in the last
+  minute goes on (no second push, no second start line); one that ended while the component was down gets its end
+  line at its last-seen time (`recovered`).
+- **Visits** (`visits`): the page sends one beacon per load (`postVisit` `{v, p, r}`: a random visitor id it keeps,
+  the path, the referrer). Each is one private JSON line (`"event": "visit"`, with the address, user agent, `tailnet`
+  and `home`) in the service log, at most 20 a minute per address. Never an event, never served.
+- **Live files** (`live_dir`): documents another component rewrites often - the catalog publisher's `plays.json` -
+  served at `/api/live/<name>` (json, txt, xml, rss only) with `Cache-Control: public, max-age=60` and
+  `Last-Modified` (304 to `If-Modified-Since`), so they change without a site publish.

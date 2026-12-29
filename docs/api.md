@@ -67,7 +67,7 @@ the body); without one, one vote per network. Limits per network: 60 actions / 1
 its open request `played`, except in prep mode. `fillRequest` `archive` answers 409 while archive playback is on hold.
 web-api is LAN only (decision 77): no CORS, no stream, no presence. The public component forwards requests and votes
 with the listener's address, believed because it carries `NEEDLESTACK_PUBLIC_TOKEN` (or comes from `trusted_proxies`);
-with that token `postEvent` accepts `listeners.changed` and nothing else (403).
+with that token `postEvent` accepts `listeners.changed` and `listener.joined` and nothing else (403).
 
 ## public
 
@@ -81,6 +81,8 @@ The only internet-facing component ([public.md](public.md)). It follows web-api'
 | `postPublicRequest` | `POST /api/requests` | public | Request a record: forwarded to `addRequest` |
 | `postPublicVote` | `POST /api/requests/{id}/vote` | public | +1 a request: forwarded to `voteRequest` |
 | `postPresence` | `POST /api/presence` | public | Listener heartbeat `{sid, ev, t}` (only when `[public] presence` is on) |
+| `postVisit` | `POST /api/visit` | public | A page visit `{v, p, r}`: one private log line (only when `[public] visits` is on; decision 84) |
+| `getLiveFile` | `GET /api/live/{name}` | public | A live document from `[public] live_dir` (the catalog publisher's plays.json), cached a minute, Last-Modified |
 | `getStream` | `GET /live.mp3` | public | Stream relay (`urls.stream`), at most `max_streams` |
 | `getRecent` | `GET /recent.rss` | public | Recently identified tracks as RSS 2.0 (contract: `needlestack.contracts.rss`); links to `base_url` |
 

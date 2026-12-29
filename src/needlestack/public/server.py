@@ -13,13 +13,16 @@ listeners: it follows web-api's private event feed and gives the internet a trim
   web-api's.
 - ``POST /api/presence`` (postPresence), ``GET /live.mp3`` (getStream): listeners.py; the count and coarse places
   go to web-api as ``listeners.changed``.
+- ``POST /api/visit`` (postVisit): a page visit, one private log line (visits.py, decision 84).
+- ``GET /api/live/{name}`` (getLiveFile): a file from ``[public] live_dir`` (a document another component rewrites
+  often, like the catalog's plays.json: live, so it needs no publish), cached a minute, with Last-Modified.
 - ``GET /recent.rss`` (getRecent): recently identified tracks.
 - ``GET /...`` (getSite): the site bundle from ``[public] site_dir`` with Surrogate-Key / Surrogate-Control
   (site.py). Empty ``site_dir`` = the page lives elsewhere (GitHub Pages): 404 here.
 
 Component status (/component/...) is answered on ``--status-listen`` only, never on the public port.
-Tokens: NEEDLESTACK_PUBLIC_TOKEN (web-api trusts this component's X-Forwarded-For and its listeners.changed with it;
-it is not an admin token). NEEDLESTACK_PURGE_TOKEN for [public.purge]."""
+Tokens: NEEDLESTACK_PUBLIC_TOKEN (web-api trusts this component's X-Forwarded-For and its listeners.changed and
+listener.joined with it; it is not an admin token). NEEDLESTACK_PURGE_TOKEN for [public.purge]."""
 from __future__ import annotations
 
 import argparse
@@ -40,12 +43,16 @@ from needlestack.webapi import feeds
 
 from .listeners import Listeners
 from .site import Site, surrogate_control
+from .visits import Visits
 
 MAX_BODY = 16 * 1024
 PING_S = 15
 PRIVATE = ("play_id", "prep")
 KEEP_TRACKS = 2000
 VOTE = re.compile(r"^/api/requests/([^/]{1,300})/vote$")
+LIVE = re.compile(r"^/api/live/([A-Za-z0-9][A-Za-z0-9._-]{0,63})$")
+LIVE_TYPES = {".json": "application/json", ".txt": "text/plain; charset=utf-8", ".xml": "application/xml",
+              ".rss": "application/rss+xml; charset=utf-8"}
 
 
 def project(now):
@@ -81,6 +88,7 @@ class Public:
         self._clients = set()
         self._dirty = threading.Event()
         self.listeners = Listeners(self, log=log, **({"opener": opener} if opener else {}))
+        self.visits = Visits(cfg, log=log)
         p = cfg["public"]
         self.site = Site(p["site_dir"], p["data"], p["browser_ttl_s"], p["surrogate_ttl_s"], purger=purger,
                          scan_s=p["purge"]["scan_s"], log=log, swr_s=p["stale_while_revalidate_s"],
@@ -93,13 +101,13 @@ class Public:
             return {"listeners": n.get("listeners", 0), "where": n.get("where", [])}
 
     def publish(self, event):
-        """listeners.changed -> web-api (the public token; it accepts nothing else from us)."""
+        """listeners.changed / listener.joined -> web-api (the public token; it accepts nothing else from us)."""
         if not self.token:
             self.log("public: no NEEDLESTACK_PUBLIC_TOKEN: listener counts stay here")
             return
         st, out = self.call(self.web, "POST", "/events", event, {"Authorization": f"Bearer {self.token}"})
         if st >= 300:
-            self.log(f"public: listeners.changed refused: {st} {out}")
+            self.log(f"public: {event['type']} refused: {st} {out}")
 
     # ---------- following web-api ----------
     def refresh(self):
@@ -317,6 +325,9 @@ def make_handler(pub: Public):
                 return self._send(200, pub.recent_rss(), "application/rss+xml; charset=utf-8", (
                     ("Cache-Control", "public, max-age=60"), ("Surrogate-Key", "site feed"),
                     ("Surrogate-Control", surrogate_control(60, p["stale_while_revalidate_s"], p["stale_if_error_s"]))))
+            m = LIVE.match(path)
+            if m:
+                return self._live(m.group(1))
             if path.startswith("/api/") or path.startswith("/component/"):
                 return self._err(404, "no such operation")
             if not pub.site:
@@ -335,10 +346,42 @@ def make_handler(pub: Public):
             if path == "/api/presence":
                 b = self._body(ops[("POST", "/api/presence")]["request"])
                 if b is not None:
-                    code = pub.listeners.beat(self._ip(), b)
+                    code = pub.listeners.beat(self._ip(), b, self.headers.get("User-Agent"))
                     self._send(code, b"" if code == 204 else {"error": "presence is off"})
                 return
+            if path == "/api/visit":
+                b = self._body(ops[("POST", "/api/visit")]["request"])
+                if b is not None:
+                    code = pub.visits.visit(self._ip(), self.headers.get("User-Agent"), b)
+                    self._send(code, b"" if code == 204 else {"error": "visits are off"})
+                return
             self._err(404, "no such operation")
+
+        def _live(self, name):
+            import email.utils
+            d = pub.cfg["public"]["live_dir"]
+            ctype = LIVE_TYPES.get(os.path.splitext(name)[1].lower())
+            f = os.path.join(d, name) if d and ctype else None
+            try:
+                mtime = os.path.getmtime(f) if f else None
+                body = open(f, "rb").read() if f else None
+            except OSError:
+                body = None
+            if body is None:
+                return self._err(404, f"no live file {name}")
+            try:
+                ims = email.utils.parsedate_to_datetime(self.headers.get("If-Modified-Since")).timestamp()
+            except (TypeError, ValueError):
+                ims = None
+            extra = (("Cache-Control", "public, max-age=60"), ("Last-Modified", email.utils.formatdate(mtime, usegmt=True)))
+            if ims is not None and ims >= int(mtime):
+                self.send_response(304)
+                for k, v in extra:
+                    self.send_header(k, v)
+                self._cors()
+                self.send_header("Content-Length", "0")
+                return self.end_headers()
+            self._send(200, body, ctype, extra)
 
         def _sse(self):
             q = pub.subscribe()

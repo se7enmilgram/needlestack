@@ -4896,6 +4896,91 @@
     }
    }
   },
+  "/api/visit": {
+   "post": {
+    "operationId": "postVisit",
+    "summary": "A page visit: one private log line (only when visits are on)",
+    "x-component": "public",
+    "x-access": "public",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "../schemas/api.schema.json#/$defs/visit"
+       }
+      }
+     }
+    },
+    "responses": {
+     "204": {
+      "description": "Accepted (also when rate-limited: beacons are fire-and-forget)"
+     },
+     "404": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/live/{name}": {
+   "get": {
+    "operationId": "getLiveFile",
+    "summary": "A live document from [public] live_dir (e.g. plays.json), cached a minute",
+    "x-component": "public",
+    "x-access": "public",
+    "parameters": [
+     {
+      "name": "name",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "The file (json, txt, xml or rss)",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "304": {
+      "description": "Not modified since If-Modified-Since"
+     },
+     "404": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/incoming": {
    "get": {
     "operationId": "listIncoming",

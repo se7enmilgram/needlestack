@@ -516,6 +516,25 @@
         }
       }
     },
+    "visit": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A page visit (decision 84). The server takes the address and user agent from the connection; the body never carries them. Long values are cut, not refused.",
+      "properties": {
+        "v": {
+          "type": "string",
+          "description": "A random visitor id the page keeps."
+        },
+        "p": {
+          "type": "string",
+          "description": "The page's path (and hash)."
+        },
+        "r": {
+          "type": "string",
+          "description": "The referrer."
+        }
+      }
+    },
     "health": {
       "type": "object",
       "required": [

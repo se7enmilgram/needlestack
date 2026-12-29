@@ -6,7 +6,8 @@ Implements (contracts/api/openapi.json): getNow, getEvents (JSON page + SSE), po
 getHealth; requests and the party (party.py): addRequest, voteRequest, dropRequest, hostRequest, setParty,
 fillRequest. LAN only (decision 77): the internet reaches the public component, which follows this feed and forwards
 requests here. Admin token: NEEDLESTACK_ADMIN_TOKEN (no token = every admin call is refused). NEEDLESTACK_PUBLIC_TOKEN
-(the public component's): its X-Forwarded-For is believed, and it may post listeners.changed - nothing else."""
+(the public component's): its X-Forwarded-For is believed, and it may post listeners.changed and listener.joined -
+nothing else."""
 from __future__ import annotations
 
 import argparse
@@ -30,7 +31,7 @@ from .party import LISTENER, Party
 MAX_BODY = 64 * 1024
 PING_S = 15
 NOT_BUILT = set()
-PUBLIC_EVENTS = {"listeners.changed"}
+PUBLIC_EVENTS = {"listeners.changed", "listener.joined"}
 REQ = re.compile(r"^/requests/([^/]{1,300})(/vote|/fill)?$")
 
 
@@ -257,7 +258,7 @@ def make_handler(api: WebApi, comp=None):
             if body is None:
                 return
             if public and (not isinstance(body, dict) or body.get("type") not in PUBLIC_EVENTS):
-                return self._err(403, "the public component may only post listeners.changed")
+                return self._err(403, "the public component may only post listeners.changed and listener.joined")
             try:
                 ev = api.publish(body)
             except vc.ContractError as e:

@@ -301,8 +301,10 @@ class Host:
         return dict(self._now)
 
     def publish(self, ev):
+        vc.validate("api#/$defs/event_in", ev)
         self.events.append(ev)
-        self._now = {"listeners": ev["data"]["count"], "where": ev["data"]["where"]}
+        if ev["type"] == "listeners.changed":
+            self._now = {"listeners": ev["data"]["count"], "where": ev["data"]["where"]}
 
 
 class FakeUp(io.BytesIO):
@@ -371,3 +373,197 @@ def test_the_purge_action_is_what_triggers_a_purge(tmp_path):
     p.fail = False
     assert act.run() == "purged 1 key(s)"                          # retried on the next trigger
     assert "purge" not in component(Public(cfg, log=lambda *a: None)).actions   # no purger, no action
+
+
+# ---------- sessions, joins, the listen log, visits (decision 84) ----------
+OUT = "93.184.216.34"
+NM = {OUT: {"country": {"iso_code": "US", "names": {"en": "United States"}}, "subdivisions": [{"names": {"en": "New Mexico"}}],
+            "city": {"names": {"en": "Silver City"}}, "location": {"latitude": 32.77, "longitude": -108.28}},
+      "198.51.100.7": {"country": {"iso_code": "CA", "names": {"en": "Canada"}}, "subdivisions": [{"names": {"en": "Ontario"}}]}}
+
+
+class Clock:
+    def __init__(self, t=1000.0):
+        self.t = t
+
+    def __call__(self):
+        return self.t
+
+
+def rig(tmp_path, clock, **public):
+    h = Host(data=str(tmp_path), listen_log=True, **public)
+    lines = []
+    lis = L.Listeners(h, clock=clock, wall=clock, geo=NM, asn={OUT: {"autonomous_system_number": 64500,
+                                                                     "autonomous_system_organization": "Example Net"}},
+                      icecast_password="", log=lines.append)
+    return h, lis, lines
+
+
+def logged(lines, event=None):
+    out = [json.loads(x) for x in lines if x.startswith("{")]
+    return [x for x in out if event is None or x["event"] == event]
+
+
+def test_an_outside_listener_is_news_once_after_join_s(tmp_path):
+    c = Clock()
+    h, lis, lines = rig(tmp_path, c)
+    lis.beat(OUT, {"sid": "abcd1234-0001", "ev": "start", "t": "hls"}, "Mozilla/5.0")
+    lis.beat("fd00::7", {"sid": "abcd1234-0002", "ev": "start", "t": "mp3"}, "VLC")        # home: never news
+    lis.tick()
+    assert [e for e in h.events if e["type"] == "listener.joined"] == []
+    c.t += 21
+    lis.beat(OUT, {"sid": "abcd1234-0001", "ev": "hb", "t": "hls"})
+    lis.beat("fd00::7", {"sid": "abcd1234-0002", "ev": "hb", "t": "mp3"})
+    lis.tick()                                                   # joined: waits batch_s for others
+    c.t += 21
+    lis.beat(OUT, {"sid": "abcd1234-0001", "ev": "hb", "t": "hls"})
+    lis.beat("fd00::7", {"sid": "abcd1234-0002", "ev": "hb", "t": "mp3"})
+    got = lis.tick()
+    assert got == {"new": 1, "places": ["New Mexico"], "count": 2}
+    assert [e["data"] for e in h.events if e["type"] == "listener.joined"] == [got]
+    assert OUT not in json.dumps(h.events)                        # never an address in an event
+    start = logged(lines, "listen_start")
+    assert {x["home"] for x in start} == {True, False}
+    out = next(x for x in start if not x["home"])
+    assert out["ip"] == OUT and out["city"] == "Silver City" and out["org"] == "Example Net" and out["via"] == "public"
+    lis.beat(OUT, {"sid": "abcd1234-0001", "ev": "stop", "t": "hls"})
+    c.t += 5
+    lis.tick()
+    end = logged(lines, "listen_end")
+    assert [x["duration_s"] for x in end] == [42.0] and end[0]["start"]      # to its last sighting
+
+
+def test_the_same_network_back_within_quiet_s_isn_t_news(tmp_path):
+    c = Clock()
+    h, lis, _ = rig(tmp_path, c, batch_s=0)
+    for sid in ("abcd1234-0001", "abcd1234-0003"):
+        lis.beat(OUT, {"sid": sid, "ev": "start", "t": "hls"}, "Mozilla/5.0")
+        c.t += 21
+        lis.beat(OUT, {"sid": sid, "ev": "hb", "t": "hls"})
+        lis.tick()
+        lis.beat(OUT, {"sid": sid, "ev": "stop", "t": "hls"})
+        c.t += 5
+        lis.tick()
+    assert len([e for e in h.events if e["type"] == "listener.joined"]) == 1
+    c.t += 1801
+    lis.beat(OUT, {"sid": "abcd1234-0004", "ev": "start", "t": "hls"}, "Mozilla/5.0")
+    c.t += 21
+    lis.beat(OUT, {"sid": "abcd1234-0004", "ev": "hb", "t": "hls"})
+    lis.tick()
+    assert len([e for e in h.events if e["type"] == "listener.joined"]) == 2
+
+
+def test_test_clients_are_never_news(tmp_path):
+    c = Clock()
+    h, lis, _ = rig(tmp_path, c, batch_s=0)
+    lis.beat(OUT, {"sid": "abcd1234-0001", "ev": "start", "t": "hls"}, "Mozilla/5.0 HeadlessChrome/120")
+    c.t += 21
+    lis.beat(OUT, {"sid": "abcd1234-0001", "ev": "hb", "t": "hls"})
+    lis.tick()
+    assert [e for e in h.events if e["type"] == "listener.joined"] == []
+
+
+def test_a_restart_neither_pushes_again_nor_loses_the_start(tmp_path):
+    c = Clock()
+    h, lis, lines = rig(tmp_path, c, batch_s=0)
+    lis.beat(OUT, {"sid": "abcd1234-0001", "ev": "start", "t": "hls"}, "Mozilla/5.0")
+    c.t += 21
+    lis.beat(OUT, {"sid": "abcd1234-0001", "ev": "hb", "t": "hls"})
+    lis.tick()
+    assert len(logged(lines, "listen_start")) == 1 and len(h.events) >= 1
+    c.t += 10                                                     # restart: a new Listeners on the same state
+    h2, lis2, lines2 = rig(tmp_path, c, batch_s=0)
+    assert lis2.salt == lis.salt
+    lis2.beat(OUT, {"sid": "abcd1234-0001", "ev": "hb", "t": "hls"}, "Mozilla/5.0")
+    c.t += 30
+    lis2.beat(OUT, {"sid": "abcd1234-0001", "ev": "hb", "t": "hls"})
+    lis2.tick()
+    assert logged(lines2, "listen_start") == [] and [e for e in h2.events if e["type"] == "listener.joined"] == []
+
+
+def test_a_session_that_ended_while_down_is_closed_at_its_last_sighting(tmp_path):
+    c = Clock()
+    _, lis, _ = rig(tmp_path, c)
+    lis.beat(OUT, {"sid": "abcd1234-0001", "ev": "start", "t": "hls"}, "Mozilla/5.0")
+    lis.tick()
+    c.t += 40
+    lis.beat(OUT, {"sid": "abcd1234-0001", "ev": "hb", "t": "hls"})
+    lis.tick()
+    c.t += 3600                                                   # down an hour
+    _, lis2, lines2 = rig(tmp_path, c)
+    end = logged(lines2, "listen_end")
+    assert [(x["duration_s"], x.get("recovered")) for x in end] == [(40.0, True)] and lis2.sessions == {}
+
+
+def test_the_listen_log_can_go_to_a_syslog_server(tmp_path):
+    c = Clock()
+    sent = []
+    h = Host(data=str(tmp_path), listen_log=True, listen_syslog="logs.example:514", listen_tag="vinyl-listen")
+    lis = L.Listeners(h, clock=c, wall=c, geo=NM, asn={}, icecast_password="", log=lambda *a: None,
+                      send_syslog=lambda target, tag, line: sent.append((target, tag, json.loads(line)["event"])))
+    lis.beat(OUT, {"sid": "abcd1234-0001", "ev": "start", "t": "mp3"}, "VLC")
+    lis.tick()
+    assert sent == [("logs.example:514", "vinyl-listen", "listen_start")]
+
+
+def test_no_listen_log_unless_asked(tmp_path):
+    c = Clock()
+    h = Host(data=str(tmp_path))
+    lines = []
+    lis = L.Listeners(h, clock=c, wall=c, geo=NM, asn={}, icecast_password="", log=lines.append)
+    lis.beat(OUT, {"sid": "abcd1234-0001", "ev": "start", "t": "mp3"}, "VLC")
+    lis.tick()
+    assert logged(lines) == []
+
+
+def test_web_api_takes_listener_joined_from_the_public_component(pair):
+    web, pub, _, _ = pair
+    ok = {"v": 1, "type": "listener.joined", "source": "public", "data": {"new": 1, "places": ["Ontario, CA"], "count": 1}}
+    assert call(pub.web, "POST", "/events", ok, {"Authorization": f"Bearer {PUBLIC}"})[0] == 202
+
+
+def test_a_visit_is_one_private_line_and_never_an_event(tmp_path):
+    from needlestack.public.visits import Visits
+    lines = []
+    v = Visits(vc.load_config({"public": {"visits": True}}), log=lines.append, clock=Clock())
+    assert v.visit(OUT, "Mozilla/5.0", {"v": "0f3c2a9e", "p": "/#rec", "r": "https://example.org/" + "x" * 400}) == 204
+    assert v.visit("fd7a:115c:a1e0::5", "Mozilla/5.0", {}) == 204
+    a, b = [json.loads(x) for x in lines]
+    assert (a["event"], a["ip"], a["visitor"], a["path"], a["tailnet"], a["home"]) == ("visit", OUT, "0f3c2a9e", "/#rec", False, False)
+    assert len(a["referrer"]) == 300 and b["tailnet"] and b["home"]
+    for _ in range(30):
+        v.visit("198.51.100.9", "x", {})
+    assert len(lines) == 2 + 20                                    # a flood is cut at 20 a minute per address
+    assert Visits(vc.load_config({}), log=lines.append).visit(OUT, "x", {}) == 404       # off by default
+
+
+def test_visits_and_live_files_over_http(tmp_path):
+    live = tmp_path / "live"
+    live.mkdir()
+    (live / "plays.json").write_text('{"version": 1, "records": {}}')
+    (live / "secret.db").write_text("nope")
+    wcfg = vc.load_config({"web_api": {"db": str(tmp_path / "e.sqlite3")}})
+    web = WebApi(wcfg, token=ADMIN, public_token=PUBLIC, catalog=lambda: CAT, log=lambda *a: None)
+    ws = serve_web(web, "127.0.0.1:0")
+    threading.Thread(target=ws.serve_forever, daemon=True).start()
+    lines = []
+    pcfg = vc.load_config({"urls": {"web_api": f"http://127.0.0.1:{ws.server_address[1]}"},
+                           "public": {"data": str(tmp_path / "pub"), "visits": True, "live_dir": str(live)}})
+    pub = Public(pcfg, public_token=PUBLIC, log=lines.append)
+    ps = serve_public(pub, "127.0.0.1:0")
+    threading.Thread(target=ps.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{ps.server_address[1]}"
+    try:
+        assert call(base, "POST", "/api/visit", {"v": "0f3c2a9e", "p": "/", "r": ""})[0] == 204
+        assert any('"event": "visit"' in x for x in lines)
+        assert call(base, "POST", "/api/visit", {"ip": "1.2.3.4"})[0] == 422
+        st, h, body = call(base, "GET", "/api/live/plays.json")
+        assert st == 200 and json.loads(body)["version"] == 1 and h["Cache-Control"] == "public, max-age=60"
+        st, _, _ = call(base, "GET", "/api/live/plays.json", headers={"If-Modified-Since": h["Last-Modified"]})
+        assert st == 304
+        for bad in ("/api/live/secret.db", "/api/live/..%2Fe.sqlite3", "/api/live/nope.json"):
+            assert call(base, "GET", bad)[0] == 404, bad
+    finally:
+        for s in (ws, ps):
+            s.shutdown()
+            s.server_close()

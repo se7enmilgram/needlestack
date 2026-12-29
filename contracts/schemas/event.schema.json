@@ -46,6 +46,7 @@
     "record.removed",
     "catalog.updated",
     "listeners.changed",
+    "listener.joined",
     "party.changed",
     "request.added",
     "request.voted",
@@ -317,6 +318,22 @@
     "properties": {
      "data": {
       "$ref": "#/$defs/listeners_changed"
+     }
+    }
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "type": {
+      "const": "listener.joined"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "$ref": "#/$defs/listener_joined"
      }
     }
    }
@@ -926,6 +943,35 @@
      "items": {
       "$ref": "#/$defs/place"
      }
+    }
+   }
+  },
+  "listener_joined": {
+   "type": "object",
+   "required": [
+    "new",
+    "places",
+    "count"
+   ],
+   "additionalProperties": false,
+   "description": "Someone new is listening (decision 84): outside listeners present a while, batched, one per network per quiet window. Coarse places only, never an address.",
+   "properties": {
+    "new": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "places": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "minLength": 1
+     },
+     "description": "One coarse place per new listener (somewhere when unknown)."
+    },
+    "count": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "Everyone listening now."
     }
    }
   },

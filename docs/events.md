@@ -41,7 +41,8 @@ Contract: [`contracts/schemas/event.schema.json`](../contracts/schemas/event.sch
 | `record.detached` | prints | Plays of a record that left the catalog returned to unattributed. |
 | `record.removed` | catalog | Record removed from the catalog by hand; the identifier detaches its plays (kept, re-attributable). |
 | `catalog.updated` | catalog | `catalog.json` changed (new `etag`). |
-| `listeners.changed` | web-api | Listener count, and coarse places if presence is on. |
+| `listeners.changed` | public | Listener count, and coarse places if presence is on. |
+| `listener.joined` | public | Someone new is listening (decision 84): outside listeners present `join_s`, batched, one per network per `quiet_s`; coarse places and the count, never an address. |
 | `party.changed` | web-api | Requests open/closed, automatic or held by hand. |
 | `request.added` | web-api | Someone requested a record. |
 | `request.voted` | web-api | A request's vote count changed. |

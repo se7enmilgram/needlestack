@@ -8,8 +8,14 @@ coarse places published as `listeners.changed`.
   older than PRESENCE_TTL_S no longer counts.
 - Listeners on Icecast itself (LAN players) are counted from its status page, less the relay's own connections.
 - Places are coarse (`presence_level`: city, region or country) from a GeoIP database when one is configured;
-  LAN and tailnet listeners are "home". Addresses never leave this component; `listen_log` (off by default) writes
-  one private JSON line per relayed stream (address, GeoIP, network) to the service log for the owner's own logs."""
+  LAN and tailnet listeners are "home". Addresses never leave this component.
+- Sessions (decision 84): every listener, however it listens (the page's heartbeats, a relayed stream, both), is one
+  session. An outside listener present `join_s` is published as `listener.joined` (batched over `batch_s`; one per
+  network per `quiet_s`, the network a salted hash of its address), never with an address. `listen_log` (off by
+  default) writes one PRIVATE JSON line per session start and end (address, GeoIP, network, how long) to the
+  service log, or to a syslog server (`listen_syslog`), for the owner's own logs. Sessions, quiet timers and the
+  salt survive a restart (<data>/listeners.json): a restart neither pushes current listeners again nor loses their
+  start; a session that ended while we were down is closed at its last-seen time."""
 from __future__ import annotations
 
 import base64
@@ -18,8 +24,12 @@ import ipaddress
 import json
 import os
 import re
+import secrets
+import socket
 import threading
 import time
+from datetime import datetime
+from pathlib import Path
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -27,6 +37,9 @@ import xml.etree.ElementTree as ET
 PROBE_MAX = 65536
 PRESENCE_TTL_S = 60
 POLL_S = 10
+RESUME_S = 60                # after a restart, a session seen this recently goes on (no new push, no new start)
+MAX_SESSIONS = 500
+TEST_UA = re.compile(r"selftest|listenlog-deploytest|HeadlessChrome", re.I)      # never pushed for
 SID = re.compile(r"^[A-Za-z0-9-]{8,64}$")
 ICY = ("content-type", "icy-metaint", "icy-name", "icy-description", "icy-genre", "icy-br", "icy-pub", "icy-url",
        "ice-audio-info")
@@ -55,9 +68,9 @@ def open_mmdb(path):
 
 class Listeners:
     def __init__(self, api, clock=time.monotonic, opener=urllib.request.urlopen, geo=None, asn=None, log=print,
-                 icecast_password=None):
+                 icecast_password=None, wall=time.time, state=None, send_syslog=None):
         w = api.cfg["public"]
-        self.api, self.clock, self.opener, self.log = api, clock, opener, log
+        self.api, self.clock, self.opener, self.log, self.wall = api, clock, opener, log, wall
         self.presence_on, self.level, self.max_streams = w["presence"], w["presence_level"], w["max_streams"]
         self.listen_log = w["listen_log"]
         self.upstream = api.cfg["urls"]["stream"]
@@ -72,6 +85,15 @@ class Listeners:
         self.beats = {}              # sid -> (last beat, place)
         self.direct = 0
         self.last = (api.snapshot()["listeners"], api.snapshot()["where"])
+        self.join_s, self.quiet_s, self.batch_s = w["join_s"], w["quiet_s"], w["batch_s"]
+        self.syslog, self.tag = w["listen_syslog"], w["listen_tag"]
+        self.send_syslog = send_syslog or _send_syslog
+        self.sessions = {}           # listener key -> session (decision 84)
+        self.quiet = {}              # network hash -> wall time an outside listener there was last heard
+        self.pending = {"since": None, "places": []}
+        self.state = Path(state) if state else Path(w["data"]) / "listeners.json"
+        self.salt, self._save_failed = None, False
+        self._load()
 
     # ---------- places ----------
     def _geo(self, ip):
@@ -163,10 +185,14 @@ class Listeners:
         while True:
             self.poll_icecast()
             self.recount()
+            try:
+                self.tick()
+            except Exception as e:                       # never stop counting over a log line
+                self.log(f"public: listener sessions: {e!r}")
             time.sleep(POLL_S)
 
     # ---------- presence ----------
-    def beat(self, ip, body):
+    def beat(self, ip, body, ua=None):
         """postPresence -> status."""
         if not self.presence_on:
             return 404
@@ -175,25 +201,144 @@ class Listeners:
                 self.beats.pop(body["sid"], None)
             else:
                 self.beats[body["sid"]] = (self.clock(), self.place(ip))
+                self._touch(body["sid"], ip, ua, body["t"])
         self.recount()
         return 204
 
+    # ---------- sessions: joins and the private listen log (decision 84) ----------
+    def _touch(self, key, ip, ua, transport):
+        """Caller holds the lock."""
+        s = self.sessions.get(key)
+        if s is None:
+            if len(self.sessions) >= MAX_SESSIONS:
+                return None
+            s = self.sessions[key] = {"ip": ip, "ua": "", "transport": transport, "first": self.clock(),
+                                      "start": None, "joined": False, "bytes": 0}
+        s.pop("resume_until", None)
+        s["seen"] = self.wall()
+        if ip:
+            s["ip"] = ip
+        if ua:
+            s["ua"] = ua[:300]
+        s["transport"] = s["transport"] or transport
+        return s
+
+    def _net(self, ip):
+        return hashlib.sha256((self.salt + ip).encode()).hexdigest()[:16]
+
+    def _info(self, key, s):
+        ip = s["ip"] or ""
+        d = {"ip": ip, "session": hashlib.sha256(key.encode()).hexdigest()[:12], "home": home(ip), "ua": s["ua"],
+             "transport": s["transport"], "via": "public"}
+        if d["home"]:
+            return d
+        g = self._geo(ip)
+        en = lambda x: (x or {}).get("names", {}).get("en")          # noqa: E731
+        loc = g.get("location") or {}
+        d.update(city=en(g.get("city")), region=en((g.get("subdivisions") or [None])[0]), country=en(g.get("country")),
+                 cc=(g.get("country") or {}).get("iso_code"), lat=loc.get("latitude"), lon=loc.get("longitude"))
+        try:
+            a = (self.asn.get(ip) if self.asn else None) or {}
+        except Exception:
+            a = {}
+        d.update(asn=a.get("autonomous_system_number"), org=a.get("autonomous_system_organization"))
+        return d
+
+    def _private(self, event, info):
+        line = json.dumps({"event": event, **info}, ensure_ascii=False)
+        if not self.syslog:
+            return self.log(line)
+        try:
+            self.send_syslog(self.syslog, self.tag, line)
+        except OSError as e:
+            self.log(f"public: listen log to {self.syslog} failed: {e}")
+
+    def tick(self):
+        """Start and end sessions, publish joins: every POLL_S (run)."""
+        now, wall = self.clock(), self.wall()
+        logs, joined, changed = [], None, False
+        with self.lock:
+            live = {k for k, _ in self.streams.values()} | {k for k, v in self.beats.items() if now - v[0] < PRESENCE_TTL_S}
+            for k in list(self.sessions):
+                s = self.sessions[k]
+                if k not in live and wall >= s.get("resume_until", 0):
+                    if s["start"] is not None:
+                        logs.append(("listen_end", dict(self._info(k, s), duration_s=round(s["seen"] - s["start"], 1),
+                                                        bytes=s["bytes"], start=_iso(s["start"]))))
+                    del self.sessions[k]
+                    changed = True
+                    continue
+                if k in live:
+                    s["seen"] = wall
+                if self.listen_log and s["start"] is None and s["ip"]:
+                    s["start"], changed = wall, True
+                    logs.append(("listen_start", self._info(k, s)))
+                if not s["ip"] or home(s["ip"]):
+                    continue
+                h = self._net(s["ip"])
+                if s["joined"]:
+                    self.quiet[h] = wall                     # still listening: the quiet window stays open
+                elif now - s["first"] >= self.join_s:
+                    s["joined"], changed = True, True
+                    last, self.quiet[h] = self.quiet.get(h), wall
+                    if (last is None or wall - last > self.quiet_s) and not TEST_UA.search(s["ua"]):
+                        self.pending["since"] = self.pending["since"] or now
+                        self.pending["places"].append(self.place(s["ip"]) or "somewhere")
+            for h in [h for h, t in self.quiet.items() if wall - t > self.quiet_s]:
+                del self.quiet[h]
+                changed = True
+            if self.pending["since"] is not None and now - self.pending["since"] >= self.batch_s:
+                joined = {"new": len(self.pending["places"]), "places": self.pending["places"], "count": self.last[0]}
+                self.pending = {"since": None, "places": []}
+            if changed or self.sessions:
+                self._save()
+        for ev, info in logs:
+            self._private(ev, info)
+        if joined:
+            self.api.publish({"v": 1, "type": "listener.joined", "source": "public", "data": joined})
+        return joined
+
+    def _save(self):
+        """Caller holds the lock."""
+        wall, now = self.wall(), self.clock()
+        doc = {"salt": self.salt, "quiet": self.quiet,
+               "sessions": {k: {**{x: s[x] for x in ("ip", "ua", "transport", "start", "joined", "bytes")},
+                                "first_wall": wall - (now - s["first"]), "seen": s.get("seen", wall)}
+                            for k, s in self.sessions.items()}}
+        try:
+            self.state.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.state.with_name(self.state.name + ".tmp")
+            tmp.write_text(json.dumps(doc))
+            os.replace(tmp, self.state)
+            self._save_failed = False
+        except OSError as e:
+            if not self._save_failed:
+                self.log(f"public: can't keep listener sessions in {self.state}: {e}")
+            self._save_failed = True
+
+    def _load(self):
+        try:
+            doc = json.loads(self.state.read_text())
+        except (OSError, ValueError):
+            doc = {}
+        self.salt = doc.get("salt") or secrets.token_hex(16)
+        wall, now = self.wall(), self.clock()
+        self.quiet = {h: t for h, t in (doc.get("quiet") or {}).items() if wall - t <= self.quiet_s}
+        ended = []
+        for k, d in (doc.get("sessions") or {}).items():
+            s = {x: d.get(x) for x in ("ip", "ua", "transport", "start")}
+            s.update(joined=bool(d.get("joined")), bytes=d.get("bytes") or 0, seen=d.get("seen") or wall,
+                     first=now - (wall - (d.get("first_wall") or wall)), ua=d.get("ua") or "")
+            if wall - s["seen"] <= RESUME_S:
+                s["resume_until"] = s["seen"] + RESUME_S         # it goes on if it beats or streams again by then
+                self.sessions[k] = s
+            elif s["start"] is not None:                         # ended while we were down: close its log entry
+                ended.append(("listen_end", dict(self._info(k, s), duration_s=round(s["seen"] - s["start"], 1),
+                                                 bytes=s["bytes"], start=_iso(s["start"]), recovered=True)))
+        for ev, info in ended:
+            self._private(ev, info)
+
     # ---------- the relay ----------
-    def _private(self, event, ip, key, ua, **more):
-        if not self.listen_log:
-            return
-        d = {"event": event, "ip": ip, "session": hashlib.sha256(key.encode()).hexdigest()[:12], "home": home(ip),
-             "ua": (ua or "")[:300], **more}
-        if not d["home"]:
-            g = self._geo(ip)
-            en = lambda x: (x or {}).get("names", {}).get("en")      # noqa: E731
-            d.update(city=en(g.get("city")), region=en((g.get("subdivisions") or [None])[0]), country=en(g.get("country")))
-            try:
-                a = (self.asn.get(ip) if self.asn else None) or {}
-            except Exception:
-                a = {}
-            d.update(asn=a.get("autonomous_system_number"), org=a.get("autonomous_system_organization"))
-        print("listen " + json.dumps(d, ensure_ascii=False), flush=True)
 
     def relay(self, h, ip, cors=lambda: None):
         """Answer GET /live.mp3 on BaseHTTPRequestHandler h."""
@@ -225,8 +370,7 @@ class Listeners:
         cid = id(h)
         sid = (urllib.parse.parse_qs(urllib.parse.urlsplit(h.path).query).get("sid") or [""])[0]
         key = sid if SID.match(sid) else h.headers.get("X-Playback-Session-Id") or f"conn-{cid}"
-        t0, sent = time.time(), 0
-        self._private("listen_start", ip, key, h.headers.get("User-Agent"))
+        sent = 0
         try:
             h.send_response(200)
             for k, v in up.headers.items():
@@ -238,6 +382,7 @@ class Listeners:
             h.close_connection = True
             with self.lock:
                 self.streams[cid] = (key, self.place(ip))
+                self._touch(key, ip, h.headers.get("User-Agent"), "mp3")
             self.recount()
             while chunk := up.read1(16384):
                 h.wfile.write(chunk)
@@ -248,5 +393,21 @@ class Listeners:
             up.close()
             with self.lock:
                 self.streams.pop(cid, None)
+                s = self.sessions.get(key)
+                if s is not None:
+                    s["bytes"] += sent
+                    s["seen"] = self.wall()
             self.recount()
-            self._private("listen_end", ip, key, h.headers.get("User-Agent"), duration_s=round(time.time() - t0, 1), bytes=sent)
+
+
+def _iso(wall):
+    return datetime.fromtimestamp(wall).astimezone().isoformat(timespec="seconds")
+
+
+def _send_syslog(target, tag, line):
+    """One RFC 3164 line over TCP (host:port): what an rsyslog in front of Loki takes."""
+    host, port = target.rsplit(":", 1)
+    msg = "<134>%s %s %s: %s\n" % (datetime.now().astimezone().isoformat(timespec="microseconds"),
+                                   socket.gethostname(), tag, line)
+    with socket.create_connection((host, int(port)), timeout=5) as s:
+        s.sendall(msg.encode())

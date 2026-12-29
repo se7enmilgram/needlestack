@@ -720,7 +720,46 @@
         "listen_log": {
           "type": "boolean",
           "default": false,
-          "description": "One PRIVATE JSON line per relayed stream (address, GeoIP, network, user agent) in the service log, for your own logs. Never served."
+          "description": "One PRIVATE JSON line per listening session's start and end (address, GeoIP, network, user agent, how long) in the service log or `listen_syslog`, for your own logs. Never served."
+        },
+        "listen_syslog": {
+          "type": "string",
+          "default": "",
+          "description": "host:port of a syslog server (RFC 3164 over TCP) for the listen log; empty = the service log."
+        },
+        "listen_tag": {
+          "type": "string",
+          "default": "needlestack-listen",
+          "pattern": "^[A-Za-z0-9._-]{1,32}$",
+          "description": "The syslog tag of listen-log lines sent to `listen_syslog`."
+        },
+        "join_s": {
+          "type": "number",
+          "minimum": 0,
+          "default": 20,
+          "description": "How long an outside listener is present before `listener.joined` (decision 84)."
+        },
+        "quiet_s": {
+          "type": "number",
+          "minimum": 0,
+          "default": 1800,
+          "description": "One `listener.joined` per network per this long: someone coming back after a pause isn't news."
+        },
+        "batch_s": {
+          "type": "number",
+          "minimum": 0,
+          "default": 20,
+          "description": "Listeners joining within this long of each other are one `listener.joined`."
+        },
+        "visits": {
+          "type": "boolean",
+          "default": false,
+          "description": "Accept page-visit beacons (`postVisit`): one PRIVATE JSON line each in the service log."
+        },
+        "live_dir": {
+          "type": "string",
+          "default": "",
+          "description": "A directory of documents other components rewrite often (the catalog publisher's plays.json), served at /api/live/<name> (json, txt, xml, rss only). Empty = none."
         },
         "internal_agents": {
           "type": "array",
@@ -768,7 +807,9 @@
             "postPublicRequest",
             "postPublicVote",
             "postPresence",
+            "postVisit",
             "getStream",
+            "getLiveFile",
             "getRecent"
           ],
           "items": {
