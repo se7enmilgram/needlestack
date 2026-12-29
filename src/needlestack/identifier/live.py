@@ -48,7 +48,7 @@ DEFAULTS = {
     "local_every": 3.0, "local_min_age": 4.0, "local_after_end": 4.0, "local_misses": 3, "local_backoff": 30.0,
     "local_thin_retry": 1.5, "id_at": [8, 30, 60], "id_at_with_library": [20, 35, 60], "recheck_s": 150,
     "suspect_recheck_s": 15, "len_id_after": 12, "len_retry": 10, "boundary_lead": 3.0,
-    "on_deck_s": 2700, "flip_s": 600, "resume_max_gap": 60, "retain_min_s": 30, "idle_s": 300,
+    "on_deck_s": 2700, "flip_s": 600, "resume_max_gap": 60, "rejoin_s": 90, "retain_min_s": 30, "idle_s": 300,
     "hold_start_s": 90, "join_break_s": 30,
     # local lookups (decision 70): a thin answer (too little audio yet) retries after local_thin_retry without
     # counting as a miss, however long the run (local_thin_max > 0 caps it, then backs off); a close answer (score >= local_close_score, not confident;
@@ -109,6 +109,8 @@ def _probe(m):
 def archive_status(closed, duration_s):
     """The recorder's status for a closed play (archive.md): about keeping audio, not trusting prints."""
     st = (closed or {}).get("status")
+    if (closed or {}).get("joined_into"):
+        return "joined"
     if (closed or {}).get("record_id"):
         return "labelled" if st == "labelled" else "provisional"
     if st == "pending":
@@ -127,6 +129,8 @@ class Play:
         self.how = None
         self.announced = None          # record_ref this play was announced as
         self.held = []                 # events waiting for the store to give this play an id
+        self.rejoin = None             # decision 82: the play this one goes on (same side, its next songs)
+        self.rejoin_checked = False
 
 
 class Live:
@@ -161,6 +165,7 @@ class Live:
         self.play = None
         self.matcher = None
         self.last_side = None          # {"record_id", "ended"} of the side that just ended
+        self.last_play = None          # the play that just ended, for rejoin (decision 82)
         self.announced = None          # {"record": record_ref, "at": wall}
         self.stream_live, self.last_music = False, None
         self.fp_ready = False
@@ -705,6 +710,8 @@ class Live:
         rid = st["record_id"]
         if before["record_id"] and rid and rid != before["record_id"]:
             self._record_changed(before, song["title"])
+        if rid and not p.rejoin_checked:
+            self._check_rejoin(p, m, st)
         if source != "local":
             self._check_library(song["title"])
         if self.announced and rid and rid == self.announced["record"]["record_id"]:
@@ -737,11 +744,34 @@ class Live:
             track["image"] = song["image"]
         data = {"index": p.index, "track": {k: v for k, v in track.items() if v != ""},
                 "method": "local" if source == "local" else "recognizer", "evidence": list(evidence) or [source]}
+        if p.rejoin:
+            data["continues"] = p.rejoin
         if source != "local":
             data["recognizer"] = source
         self.emit("track.identified", data, play=p)
         self.log(f"identifier: {source}: {song.get('artist')} - {song['title']}"
                  + (f" -> {rec.get('title')} side {st['side']}" if rec else "") + f" ({st['why']})")
+
+    def _check_rejoin(self, p, m, st):
+        """Decision 82: a play that starts soon after one ended, whose first named songs come after that play's on
+        the same side of the same record, is that side going on (a quiet passage, a long gap between tracks): it
+        joins the play before when it closes. Checked once, at the play's first named record."""
+        p.rejoin_checked = True
+        lp = self.last_play
+        if not lp or p.cuts or p.started - lp["ended"] > self.cfg["rejoin_s"]:
+            return
+        rec, side = m.record, st["side"]
+        if not rec or not side or side.startswith("?"):
+            return
+        if lp["record_id"] not in (None, str(rec["id"])) or (lp["record_id"] and lp["side"] != side):
+            return
+        if not lp["titles"] and lp["record_id"] is None:                 # nothing says what the last play was
+            return
+        if lp["titles"] and positions(rec, lp["titles"] + list(m.titles)) is None:
+            return                                                       # not its next songs: a replay, a skip back
+        p.rejoin = lp["into"] or lp["play_id"]
+        self.log(f"identifier: play {p.id} goes on from play {p.rejoin} ({rec.get('title')} side {side}): "
+                 f"joining them when it ends")
 
     def _record_changed(self, before, title):
         """Another owned record started on this play: note where to cut (the gap before the new record's first
@@ -900,6 +930,10 @@ class Live:
         if not rid and p.announced and not m.titles:     # nothing heard contradicts what was announced
             rid, side, how = p.announced["record_id"], p.announced.get("side"), "announced"
         self.last_side = {"record_id": rid, "ended": self.clock()} if rid else None
+        lp = self.last_play if p.rejoin else None
+        self.last_play = {"play_id": p.id, "into": p.rejoin, "record_id": rid, "side": side,
+                          "titles": (list(lp["titles"]) if lp else []) + list(m.titles),
+                          "ended": self.clock() - (self.t - e["end"])} if p.id is not None and not p.cuts else None
         marks = list(p.marks)
         self.current = None
         if self.groove:
@@ -974,6 +1008,13 @@ class Live:
                 self.log(f"identifier: play {p.id} split at {cut['t']:.1f}s -> play {part['play_id']} {r['status']}")
                 lo = cut["t"]
             r = call(self.prints.close_play, p.id, body)
+            if p.rejoin and r.get("status") != "rejected":
+                try:
+                    j = call(self.prints.join_plays, p.rejoin, [p.id], body.get("record_id"), body.get("side"))
+                    self.log(f"identifier: play {p.id} joined into play {p.rejoin}: {j.get('status')}")
+                    r = {**r, "joined_into": p.rejoin}
+                except (Unavailable, Rejected) as e:
+                    self._err(f"joining play {p.id} into play {p.rejoin} failed: {e} (left as a play of its own)")
         except (Unavailable, Rejected) as e:
             self._err(f"closing play {p.id} failed: {e}")
             r = {"status": "pending"}

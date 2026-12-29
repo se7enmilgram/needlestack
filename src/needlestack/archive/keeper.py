@@ -18,6 +18,9 @@ whose start is unknown may hold the missing songs: keeping one costs disk, pruni
 
 A side's master can be chosen by hand (decision 74): `masters/<record>/<side>/pin.json` = {"take", "at"}, written by
 the archive component. The pinned take ranks first, so it is the side's best take for as long as the pin stays.
+
+A take the index says is `joined` into another (decision 82: the identifier took one side for several plays and the
+fingerprint store joined them) is spliced onto that take, and its own files go: `join_takes`.
 A run holds `.keeper.lock` in the archive root; the archive component's changes take it too, so they never cross."""
 from __future__ import annotations
 
@@ -45,6 +48,68 @@ def ffmpeg_join(chunks, out):
                         "-c:a", "flac", "-compression_level", "5", "-f", "flac", str(out)], check=True, cwd=out.parent)
     finally:
         lst.unlink(missing_ok=True)
+
+
+def ffmpeg_splice(a, b, out, rate, b_from, gap):
+    """Take b spliced onto take a (decision 82): all of a, `gap` samples of silence (the recorder missed them), then b
+    from sample b_from (b's pre-roll overlaps a's tail). Decoded and re-encoded: lossless, sample-exact."""
+    fmt = f"aformat=sample_fmts=s16:sample_rates={rate}:channel_layouts=stereo"
+    parts, graph = ["[0:a]" + fmt + "[a]"], "[a]"
+    if gap > 0:
+        parts.append(f"anullsrc=r={rate}:cl=stereo,atrim=end_sample={gap},{fmt}[g]")
+        graph += "[g]"
+    parts.append(f"[1:a]atrim=start_sample={b_from},asetpts=N/SR/TB,{fmt}[b]")
+    graph += "[b]"
+    n = 3 if gap > 0 else 2
+    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(a), "-i", str(b), "-filter_complex",
+                    ";".join(parts) + f";{graph}concat=n={n}:v=0:a=1[o]", "-map", "[o]", "-c:a", "flac",
+                    "-compression_level", "5", "-f", "flac", str(out)], check=True)
+
+
+def samples(path):
+    """Exact sample count of a FLAC (its STREAMINFO total)."""
+    with open(path, "rb") as f:
+        head = f.read(42)
+    if head[:4] != b"fLaC":
+        raise ValueError(f"{path}: not a FLAC")
+    info = head[8:42]
+    return ((info[13] & 0x0F) << 32) | int.from_bytes(info[14:18], "big")
+
+
+def spliced(a, b, a_n, b_n, rate):
+    """The manifest of take b spliced onto take a (a_n, b_n = their samples) and where b's audio starts in it:
+    -> (manifest, b_from, gap). b's marks move onto a's clock; levels, envelope and trim cover both."""
+    off = round((b["recorded"]["start"] - a["recorded"]["start"]) * rate)
+    b_from, gap = max(0, a_n - off), max(0, off - a_n)
+    b_from = min(b_from, b_n)
+    at = (a_n + gap - b_from) / rate                     # where b's sample 0 sits in the spliced take
+    total = (a_n + gap + b_n - b_from) / rate
+    m = {k: v for k, v in a.items()}
+    m["audio"] = {**a["audio"], "seconds": round(total, 3)}
+    m["audio"].pop("bytes", None)
+    a_ts = a["recorded"].get("take_start") or a["recorded"]["start"]
+    b_ts = b["recorded"].get("take_start") or b["recorded"]["start"]
+    m["recorded"] = {**a["recorded"], "end": max(a["recorded"]["end"], b["recorded"]["end"])}
+    shift = b_ts - a_ts
+    marks = list(a.get("marks") or []) + [dict(x, t=round(x["t"] + shift, 2)) for x in b.get("marks") or []]
+    marks.sort(key=lambda x: x["t"])
+    m["marks"] = [x for i, x in enumerate(marks) if not (i and x.get("title") and x.get("title") == marks[i - 1].get("title"))]
+    la, lb = a["levels"], b["levels"]
+    wa, wb = a_n, max(0, b_n - b_from)
+    power = lambda db: 10 ** (db / 10)                # noqa: E731
+    rms = 10 * __import__("math").log10((wa * power(la["rms_db"]) + wb * power(lb["rms_db"])) / max(1, wa + wb))
+    m["levels"] = {**la, "peak_db": max(la["peak_db"], lb["peak_db"]), "rms_db": round(rms, 2),
+                   "floor_db": min(la["floor_db"], lb["floor_db"]), "clipped": la["clipped"] + lb["clipped"]}
+    ea, eb = a.get("envelope") or [], b.get("envelope") or []
+    step = (a_n / rate) / len(ea) if ea else 1.0
+    m["envelope"] = ea + [la["floor_db"]] * round(gap / rate / step) + eb[round(b_from / rate / step):]
+    ta = a.get("trim") or {"start_s": 0.0, "end_s": a_n / rate}
+    tb = b.get("trim") or {"start_s": 0.0, "end_s": b_n / rate}
+    end = at + tb["end_s"] if tb["end_s"] > b_from / rate else ta["end_s"]
+    m["trim"] = {"start_s": ta["start_s"], "end_s": round(max(ta["end_s"], min(end, total)), 2)}
+    m["joined"] = list(a.get("joined") or []) + [b["take"]] + [t for t in b.get("joined") or []]
+    m["quality"], m["overlong"] = None, None
+    return m, b_from, gap
 
 
 def safe(s):
@@ -105,8 +170,8 @@ def overlong(m, limit_s):
 
 
 class Keeper:
-    def __init__(self, root, validate=None, log=print, join=ffmpeg_join, clock=time.time):
-        self.join, self.clock = join, clock
+    def __init__(self, root, validate=None, log=print, join=ffmpeg_join, clock=time.time, splice=ffmpeg_splice):
+        self.join, self.clock, self.splice = join, clock, splice
         self.root = Path(root)
         self.incoming, self.masters = self.root / "incoming", self.root / "masters"
         for d in (self.incoming, self.masters):
@@ -154,6 +219,51 @@ class Keeper:
                 swept += 1
         return joined, swept
 
+    def join_takes(self, index):
+        """Takes the index says are `joined` into another (decision 82: one side the identifier took for several
+        plays): spliced onto that take, in recording order, then deleted. The spliced audio goes to a new file and
+        the manifest switches to it in one write, so a run cut short never splices twice. -> takes joined."""
+        found = {m["take"]: (p, m) for p, m in self.manifests()}
+        todo = sorted(((p, m, index[t]["into"]) for t, (p, m) in found.items()
+                       if (index.get(t) or {}).get("status") == "joined" and index[t].get("into")),
+                      key=lambda x: x[1]["recorded"]["start"])
+        n = 0
+        for bp, b, into in todo:
+            if into not in found:
+                self.log(f"keeper: take {b['take']} is part of take {into}, which isn't here: left as it is")
+                continue
+            ap, a = found[into]
+            if a["audio"].get("chunks") or b["audio"].get("chunks"):
+                continue
+            if b["take"] in (a.get("joined") or []):                # spliced already; the run stopped before cleanup
+                self._drop_take(bp, b)
+                continue
+            af, bf = ap.with_name(a["audio"]["file"]), bp.with_name(b["audio"]["file"])
+            rate = a["audio"]["rate"]
+            if b["audio"]["rate"] != rate or not af.exists() or not bf.exists():
+                self.log(f"keeper: take {b['take']} can't be spliced onto take {into} (audio missing or another rate)")
+                continue
+            m, b_from, gap = spliced(a, b, samples(af) or round(a["audio"]["seconds"] * rate),
+                                     samples(bf) or round(b["audio"]["seconds"] * rate), rate)
+            out = ap.with_name(f"take-{safe(a['take'])}.j{len(m['joined'])}.flac")
+            tmp = out.with_name(out.name + ".joining")
+            self.splice(af, bf, tmp, rate, b_from, gap)
+            os.replace(tmp, out)
+            m["audio"] = {**m["audio"], "file": out.name, "bytes": out.stat().st_size}
+            self._save(ap, m)
+            if af != out:
+                af.unlink(missing_ok=True)
+            self._drop_take(bp, b)
+            found[into] = (ap, m)
+            n += 1
+            self.log(f"keeper: take {b['take']} spliced onto take {into} ({gap / rate:.1f}s gap, "
+                     f"{b_from / rate:.1f}s overlap)")
+        return n
+
+    def _drop_take(self, path, m):
+        path.with_name(m["audio"]["file"]).unlink(missing_ok=True)
+        path.unlink(missing_ok=True)
+
     def _move(self, path, m, dest_dir):
         dest_dir.mkdir(parents=True, exist_ok=True)
         flac = path.with_name(m["audio"]["file"])
@@ -173,6 +283,7 @@ class Keeper:
         index, report = index or {}, {"attributed": 0, "best": 0, "pruned": 0, "waiting": 0, "rejected": 0, "fill": 0,
                                       "overlong": 0}
         report["joined"], report["orphan_chunks"] = self.join_chunks()
+        report["spliced"] = self.join_takes(index)
         sides = {}
         for path, m in list(self.manifests()):
             if m["audio"].get("chunks"):                 # not all its chunks are here yet: next run
@@ -241,7 +352,8 @@ class Keeper:
                  f"{report['waiting']} waiting for their record, {report['pruned']} spare take(s) pruned, "
                  f"{report['fill']} kept for songs the best take lacks, "
                  f"{report['rejected']} rejected take(s) deleted, "
-                 f"{report['overlong']} too long for their side (not filed)")
+                 f"{report['overlong']} too long for their side (not filed), "
+                 f"{report['spliced']} spliced onto the take before (one side, several plays)")
         return report
 
 

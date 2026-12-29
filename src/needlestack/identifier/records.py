@@ -15,6 +15,14 @@ def side_letter(n):
     return re.match(r"[A-Za-z]*", str(n or "")).group(0).upper()
 
 
+VARIOUS = {"various artists", "various", "va"}
+
+
+def various(rec):
+    """A compilation credited to "Various Artists": its songs' own artists aren't the record's."""
+    return key(rec.get("artist")) in VARIOUS
+
+
 def by_artist(rec, artist):
     a = artist_key(artist)
     return not a or a in key(rec.get("artist"))
@@ -50,7 +58,9 @@ def side_of(rec, pos):
 
 
 def fits(catalog, artist, titles, exclude=()):
-    """{record id: (record, positions)} for every owned record the songs fit."""
+    """{record id: (record, positions)} for every owned record the songs fit. Records by the heard artist first;
+    only when none fits, compilations ("Various Artists": a soundtrack's songs each name their own artist), so a
+    compilation never takes a song from the artist's own record."""
     out = {}
     for rec in catalog:
         if str(rec.get("id")) in exclude or not by_artist(rec, artist):
@@ -58,6 +68,13 @@ def fits(catalog, artist, titles, exclude=()):
         pos = positions(rec, titles)
         if pos is not None:
             out[str(rec["id"])] = (rec, pos)
+    if not out:
+        for rec in catalog:
+            if str(rec.get("id")) in exclude or not various(rec):
+                continue
+            pos = positions(rec, titles)
+            if pos is not None:
+                out[str(rec["id"])] = (rec, pos)
     return out
 
 

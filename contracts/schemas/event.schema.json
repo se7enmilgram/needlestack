@@ -608,6 +608,10 @@
     },
     "evidence": {
      "$ref": "#/$defs/evidence"
+    },
+    "continues": {
+     "$ref": "#/$defs/play_id",
+     "description": "Decision 82: this play is the same side going on from that one (it joins it when it ends): one card, one listing."
     }
    }
   },

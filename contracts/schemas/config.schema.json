@@ -333,6 +333,12 @@
           "default": 60,
           "description": "A restart this short continues the same play."
         },
+        "rejoin_s": {
+          "type": "number",
+          "minimum": 0,
+          "default": 90,
+          "description": "Decision 82: a play starting this soon after one ended, with that side's next songs, joins it (a quiet passage is not the side's end)."
+        },
         "retain_min_s": {
           "type": "number",
           "minimum": 0,

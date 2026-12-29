@@ -768,3 +768,50 @@ def test_a_print_trace_goes_where_traces_dir_says(tmp_path):
     r.play(UP, 1)
     assert all(w.wait(5) for w in r.live.trace_writers)
     assert len(list((tmp_path / "elsewhere").glob("*.jsonl.gz"))) == 1
+
+
+# ---------- decision 82: a quiet passage isn't the side's end ----------
+def _two_parts(r, first, second, quiet_s=25.0):
+    b1, _ = r.pcm(first, 2, tail_s=quiet_s)               # longer than the side-over wait (20 s, more on the side)
+    b2, _ = r.pcm(second, 3)
+    r.feed_bytes(b1 + b2)
+
+
+def test_the_next_songs_of_the_side_after_a_long_quiet_join_the_play_before(tmp_path):
+    r = labelled_first_play(tmp_path)
+    _two_parts(r, range(1, 4), range(4, 6))
+    ends = r.ev("play.ended")
+    assert len(ends) == 2                                 # the identifier did take it for two plays...
+    a, b = ends[0]["play_id"], ends[1]["play_id"]
+    named = [d for d in r.ev("track.identified") if d["play_id"] == b]
+    assert named and all(d.get("continues") == a for d in named)     # ...and said at once that b goes on from a
+    for ev in r.feed.events:
+        assert not vc.errors("api#/$defs/event_in", ev), ev
+    idx = r.svc.store.archive_index()["takes"]
+    assert idx[str(b)]["status"] == "joined" and idx[str(b)]["into"] == str(a)
+    assert idx[str(a)]["record_id"] == UP and idx[str(a)]["side"] == "A"
+    plays = r.svc.store.list_plays(record_id=UP)["plays"]
+    titles = [t.get("title") for t in next(p for p in plays if p["play_id"] == a)["tracks"]]
+    assert titles == UP_T                                  # one play of the whole side
+
+
+def test_a_replay_of_the_side_after_a_quiet_is_a_play_of_its_own(tmp_path):
+    r = labelled_first_play(tmp_path)
+    _two_parts(r, range(1, 4), range(1, 3))
+    a, b = (e["play_id"] for e in r.ev("play.ended"))
+    assert not any(d.get("continues") for d in r.ev("track.identified"))
+    assert r.svc.store.archive_index()["takes"][str(b)]["status"] != "joined"
+
+
+def test_another_record_after_a_quiet_is_a_play_of_its_own(tmp_path):
+    r = labelled_first_play(tmp_path)
+    b1, _ = r.pcm(range(1, 4), 2, tail_s=25.0)
+    r.feed_bytes(b1)
+    r.play(ML, 1)                                          # Mad Liberation isn't in the library: no name, no join
+    assert not any(d.get("continues") for d in r.ev("track.identified"))
+
+
+def test_a_long_quiet_is_the_side_s_end(tmp_path):
+    r = labelled_first_play(tmp_path)
+    _two_parts(r, range(1, 4), range(4, 6), quiet_s=120.0)        # past rejoin_s (90 s)
+    assert not any(d.get("continues") for d in r.ev("track.identified"))

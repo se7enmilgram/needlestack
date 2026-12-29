@@ -116,6 +116,7 @@ The fingerprint store (decision 65): plays and their prints, labelling, retentio
 | `restorePlay` | `POST /plays/{id}/restore` | admin | Un-reject a retained play |
 | `detachRecord` | `POST /plays/detach` | admin | A record left the catalog: its plays go back to unattributed |
 | `splitPlay` | `POST /plays/{id}/split` | admin | Split a building play where another record started: the part before is a play of its own |
+| `joinPlays` | `POST /plays/{id}/join` | admin | Make later plays part of this one (one side taken for several plays), then file it (decision 82) |
 | `listSides` | `GET /sides` | lan | Which sides of a record the library can recognise |
 | `getArchiveIndex` | `GET /archive-index` | lan | The archive keeper's take index (`archive_index` contract), straight from the store (decision 81): per play its archive status (`labelled` / `provisional` when its side is known, `set_aside` when a person set it aside, `pending` / `suspect`, `unknown` for a long play nothing named, `rejected` for noise, `recording`), record, side and quality |
 | `logIdentifications` | `POST /log` | admin | Record identification attempts (local and recognizer) for tuning |

@@ -20,7 +20,8 @@
           "status": {"$ref": "archive.schema.json#/properties/status"},
           "record_id": {"type": ["string", "null"], "minLength": 1},
           "side": {"anyOf": [{"$ref": "event.schema.json#/$defs/side"}, {"type": "null"}]},
-          "quality": {"type": ["number", "null"], "minimum": 0, "maximum": 1}
+          "quality": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+          "into": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$", "description": "status joined: the take this one is part of now (decision 82)."}
         }
       }
     }

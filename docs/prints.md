@@ -58,6 +58,8 @@ would quietly break recognition. A second engine means a second store.
    way; `restorePlay` brings back a retained rejected one; `detachRecord` returns a record's plays to pending when
    the record left the catalog.
 
+**Joining (decision 82).** `joinPlays` makes later plays part of an earlier one: the identifier took one side for several (a long quiet passage), or a person joins them from the console's Unfiled page. Each later play must start after it, within 120 s of the one before ending. Its prints and songs move onto the earlier play's clock (shifted by how much later it started), it stays as a rejected row noted `joined into N` (the take index says `joined`, with `into`, so the archive keeper splices its audio on), and the joined play is filed: under the record given, else the one it had, else left pending for attribution. A joined play isn't listed as a play of its own.
+
 **Record changes.** When another record starts on the same play (a second deck, a quick swap), the identifier calls `splitPlay` at the cut: everything before it becomes a play of its own, which the identifier closes with its record; the rest keeps building.
 
 **Filed by themselves.** A pending play whose named songs clearly belong to one record you own (at least two of them on it, or the only one named, and no other record as good) is labelled `attributed` once that record is in the catalog: usually within minutes of it being added. A record missing from two catalog fetches in a row has its plays detached (one missing fetch is a hiccup, not a removal).

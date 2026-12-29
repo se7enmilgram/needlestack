@@ -3338,6 +3338,72 @@
           "pattern": "^[0-9]{8}-[0-9]{6}$"
         }
       }
+    },
+    "play_join": {
+      "type": "object",
+      "required": [
+        "plays"
+      ],
+      "additionalProperties": false,
+      "description": "Decision 82: plays that started after this one, in order, each within 120 s of the one before ending.",
+      "properties": {
+        "plays": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "event.schema.json#/$defs/play_id"
+          }
+        },
+        "record_id": {
+          "$ref": "event.schema.json#/$defs/record_id",
+          "description": "File the joined play under this record (else the one it had, else it stays pending)."
+        },
+        "side": {
+          "$ref": "event.schema.json#/$defs/side"
+        }
+      }
+    },
+    "play_joined": {
+      "type": "object",
+      "required": [
+        "play_id",
+        "joined",
+        "duration_s",
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "play_id": {
+          "$ref": "event.schema.json#/$defs/play_id"
+        },
+        "joined": {
+          "type": "array",
+          "items": {
+            "$ref": "event.schema.json#/$defs/play_id"
+          }
+        },
+        "duration_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "status": {
+          "x-open-enum": true,
+          "enum": [
+            "labelled",
+            "provisional",
+            "pending",
+            "rejected"
+          ]
+        },
+        "record_id": {
+          "$ref": "event.schema.json#/$defs/record_id"
+        },
+        "side": {
+          "$ref": "event.schema.json#/$defs/side"
+        }
+      }
     }
   }
 }

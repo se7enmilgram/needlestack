@@ -11,10 +11,35 @@ def key(title):
     return norm(title)
 
 
+# words that make a bracketed part a version note, not another name for the song
+VERSION_WORDS = re.compile(r"\b(remix|mix|live|version|edit|remaster\w*|demo|instrumental|mono|stereo|feat|ft|featuring|"
+                           r"with|acoustic|reprise|take|session|dub|extended|single|radio|bonus|interlude|intro|outro)\b")
+# a catalogue number after a classical title: "Panis Angelicus, Op. 12/v", "Ave Maria, D. 839"
+CATNO = re.compile(r"\s+(op|opus|d|bwv|k|kv|hob|rv|s|wwv|woo|l|hwv|sz)\s+\d.*$")
+
+
+def aliases(catalog_title):
+    """Other names a catalog title gives its song in brackets: "Cantique Noël (O Holy Night)" -> "o holy night".
+    Two words or more, and not a version note ("(Live)", "(Remix)", "(feat. ...)")."""
+    out = set()
+    for inner in re.findall(r"[\(\[]([^\)\]]+)[\)\]]", catalog_title or ""):
+        k = key(inner)
+        if len(k.split()) >= 2 and not VERSION_WORDS.search(k):
+            out.add(k)
+    return out
+
+
 def keys(catalog_title):
-    """Keys a catalog title answers to: the whole title and each " / " part."""
+    """Keys a catalog title answers to: the whole title, each " / " part, and the names it gives in brackets."""
     parts = [catalog_title or ""] + re.split(r"\s+/\s+", catalog_title or "")
-    return {k for k in (key(p) for p in parts) if k}
+    return {k for k in (key(p) for p in parts) if k} | aliases(catalog_title)
+
+
+def heard_keys(heard):
+    """Keys a heard title is tried as: its key, then without a trailing catalogue number."""
+    t = key(heard)
+    bare = CATNO.sub("", t)
+    return [t] + ([bare] if bare != t and len(bare) >= 4 else [])
 
 
 def artist_key(artist):
@@ -39,18 +64,20 @@ def _edits(a, b, cap):
 
 def hit(heard, catalog_title=None, *, against=None):
     """2 = exact key, 1 = near spelling (both keys 8+ characters, the same digits, at most one edit per 8
-    characters), 0 = no match. `against` = precomputed keys(catalog_title)."""
+    characters), 0 = no match. The heard title is also tried without a trailing catalogue number (heard_keys).
+    `against` = precomputed keys(catalog_title)."""
     ks = against if against is not None else keys(catalog_title)
-    t = key(heard)
-    if not t:
+    tried = heard_keys(heard)
+    if not tried[0]:
         return 0
-    if t in ks:
+    if any(t in ks for t in tried):
         return 2
-    digits = re.sub(r"\D", "", t)
-    for k in ks:
-        if len(t) < 8 or len(k) < 8 or re.sub(r"\D", "", k) != digits:
-            continue
-        cap = max(1, min(len(t), len(k)) // 8)
-        if _edits(t, k, cap) <= cap:
-            return 1
+    for t in tried:
+        digits = re.sub(r"\D", "", t)
+        for k in ks:
+            if len(t) < 8 or len(k) < 8 or re.sub(r"\D", "", k) != digits:
+                continue
+            cap = max(1, min(len(t), len(k)) // 8)
+            if _edits(t, k, cap) <= cap:
+                return 1
     return 0

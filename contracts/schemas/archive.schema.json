@@ -33,9 +33,10 @@
     "suspect",
     "rejected",
     "unknown",
-    "set_aside"
+    "set_aside",
+    "joined"
    ],
-   "description": "What the identifier knows about the take's play. set_aside = a person set the play aside (a skip, a dirty record, a set): the keeper keeps its audio unfiled until someone decides; rejected = noise (too short to be a side): deleted."
+   "description": "What the identifier knows about the take's play. set_aside = a person set the play aside (a skip, a dirty record, a set): the keeper keeps its audio unfiled until someone decides; rejected = noise (too short to be a side): deleted. joined = part of another take now (archive_index `into`): the keeper splices it onto that take."
   },
   "record_id": {
    "anyOf": [
@@ -287,6 +288,14 @@
     }
    ],
    "description": "Set by the keeper: the take holds more music than its side can (a continuous set, a skip that ran on, two sides without a gap), so it is not filed under the side and stays in incoming, never pruned, until someone looks at it."
+  },
+  "joined": {
+   "type": "array",
+   "items": {
+    "type": "string",
+    "pattern": "^[A-Za-z0-9_-]{1,64}$"
+   },
+   "description": "Decision 82: takes spliced onto this one (one side the identifier took for several plays)."
   }
  }
 }

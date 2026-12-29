@@ -58,18 +58,21 @@ CREATE TABLE IF NOT EXISTS segment_stats (
   last_win REAL, last_chance REAL, PRIMARY KEY (play_id, seg)) WITHOUT ROWID;
 """
 ADDED_COLUMNS = (("take_tracks", "quality", "TEXT"), ("takes", "quality", "TEXT"), ("takes", "qscore", "REAL"),
-                 ("takes", "rejected_at", "REAL"), ("takes", "marks", "TEXT"))
+                 ("takes", "rejected_at", "REAL"), ("takes", "marks", "TEXT"), ("takes", "joined_into", "INTEGER"))
 SOURCE_RANK = {"gap": 0, "shazam_offset": 1, "local": 2, "length": 3, "manual": 0}   # most precise first
 WIRE_SOURCE = {"recognizer": "shazam_offset"}           # contract name -> stored name (prototype compatible)
 LEN_K_RANGE = (0.9, 1.1)
 PROVISIONAL_HOLD = ("short", "long", "cut", "assumed")
 RETAIN_MIN_S = 60
 SET_ASIDE = "set aside by hand"     # reject()'s note: a person's choice, not the judge's
+JOIN_GAP_S = 120                    # join(): a later play starts at most this long after the earlier one ended
 
 
 def archive_status(status, note, side_known, duration_s):
-    """A play's status for the archive keeper (archive_index; the prototype's rule, plus set_aside)."""
+    """A play's status for the archive keeper (archive_index; the prototype's rule, plus set_aside and joined)."""
     note = note or ""
+    if status == "rejected" and note.startswith("joined into"):
+        return "joined"
     if status == "building":
         return "recording"
     if status == "rejected" and note.startswith(SET_ASIDE):
@@ -602,6 +605,8 @@ class PrintStore:
                 (*args, limit)).fetchall()
             out = []
             for r in rows:
+                if r["joined_into"] is not None:                     # part of another play now
+                    continue
                 prov = r["status"] == "labelled" and (r["note"] or "").startswith("provisional:")
                 if status == "provisional" and not prov or status == "labelled" and prov:
                     continue
@@ -632,7 +637,7 @@ class PrintStore:
         takes); a play a person set aside is `set_aside` (the keeper keeps its audio unfiled until someone decides);
         a long play nothing named is `unknown` (kept: rarities no recognizer knows); only noise is `rejected`."""
         with self.lock:
-            rows = self.c.execute("SELECT k.id, k.status, k.note, k.duration_s, k.qscore, s.record_id, s.side "
+            rows = self.c.execute("SELECT k.id, k.status, k.note, k.duration_s, k.qscore, k.joined_into, s.record_id, s.side "
                                   "FROM takes k LEFT JOIN sides s ON s.id = k.side_id").fetchall()
         takes = {}
         for r in rows:
@@ -640,7 +645,82 @@ class PrintStore:
             takes[str(r["id"])] = {"status": archive_status(r["status"], r["note"], bool(r["record_id"]), r["duration_s"]),
                                    "record_id": r["record_id"], "side": r["side"],
                                    "quality": None if q is None else max(0.0, min(1.0, float(q)))}
+            if r["joined_into"] is not None:
+                takes[str(r["id"])]["into"] = str(r["joined_into"])
         return {"v": 1, "generated": self.clock(), "takes": takes}
+
+    def join(self, play_id, later):
+        """One side the identifier took for several plays (a long quiet passage, a gap between tracks): each later
+        play, in order, becomes part of play_id (decision 82). Its prints and songs move onto play_id's clock (shifted
+        by how much later it started); it stays as a rejected row noted "joined into N" (the archive index says
+        `joined`, so the keeper splices its audio onto play_id's). play_id is left pending with every song heard:
+        label it next. -> {"play_id", "joined", "duration_s", "was"} (was = the record / side play_id had)."""
+        with self.lock:
+            first = self.one("SELECT * FROM takes WHERE id = ?", (play_id,))
+            if first is None:
+                raise Refused(404, f"no play {play_id}")
+            rows = []
+            for pid in later:
+                r = self.one("SELECT * FROM takes WHERE id = ?", (pid,))
+                if r is None:
+                    raise Refused(404, f"no play {pid}")
+                rows.append(r)
+            for r in [first] + rows:
+                if r["status"] == "building":
+                    raise Refused(409, f"play {r['id']} is still playing")
+                if r["joined_into"] is not None:
+                    raise Refused(409, f"play {r['id']} is already part of play {r['joined_into']}")
+            end = first["started"] + (first["duration_s"] or 0.0)
+            for r in rows:
+                if r["id"] == first["id"] or r["started"] <= first["started"]:
+                    raise Refused(409, f"play {r['id']} didn't start after play {play_id}")
+                if r["started"] - end > JOIN_GAP_S:
+                    raise Refused(409, f"play {r['id']} started {r['started'] - end:.0f}s after the play before it "
+                                       f"ended: not one side")
+                end = max(end, r["started"] + (r["duration_s"] or 0.0))
+            was = self.one("SELECT s.record_id, s.side FROM sides s WHERE s.id = ?", (first["side_id"],)) \
+                if first["side_id"] is not None else None
+            self._gone = []
+            for r in [first] + rows:
+                if r["side_id"] is not None and r["status"] in ("labelled", "pending"):
+                    self._detach_one(r["id"], "joined")
+                elif r["status"] == "rejected":
+                    self.unhold(r["id"])
+            marks = self._stored_marks(play_id)
+            duration = first["duration_s"] or 0.0
+            for r in rows:
+                shift = r["started"] - first["started"]
+                steps = round(shift / STEP_S)
+                for table in ("fingerprints", "held_fingerprints"):
+                    self.c.execute(f"INSERT OR IGNORE INTO {table} (hash, take_id, t) SELECT hash, ?, t + ? FROM {table} "
+                                   f"WHERE take_id = ?", (play_id, steps, r["id"]))
+                    self.c.execute(f"DELETE FROM {table} WHERE take_id = ?", (r["id"],))
+                marks += [dict(m, t=round(m["t"] + shift, 2)) for m in self._stored_marks(r["id"])
+                          if m["t"] + shift > 0.5 or m.get("title")]          # its "first sound" gap mark is no gap
+                duration = max(duration, shift + (r["duration_s"] or 0.0))
+                self.c.execute("DELETE FROM take_tracks WHERE take_id = ?", (r["id"],))
+                self.c.execute("DELETE FROM segment_stats WHERE play_id = ?", (r["id"],))
+                self.c.execute("UPDATE takes SET status = 'rejected', side_id = NULL, note = ?, joined_into = ?, "
+                               "fp_count = 0, marks = NULL, qscore = NULL, quality = NULL, rejected_at = ? WHERE id = ?",
+                               (f"joined into {play_id}", play_id, self.clock(), r["id"]))
+                self.emit("play.rejected", {"play_id": r["id"], "reason": f"joined into play {play_id}"})
+            marks.sort(key=lambda m: m["t"])
+            fp = self.one("SELECT (SELECT count(*) FROM fingerprints WHERE take_id = ?) + "
+                          "(SELECT count(*) FROM held_fingerprints WHERE take_id = ?)", (play_id, play_id))[0]
+            self.c.execute("DELETE FROM take_tracks WHERE take_id = ?", (play_id,))
+            self.c.execute("UPDATE takes SET status = 'pending', side_id = NULL, qscore = NULL, quality = NULL, "
+                           "rejected_at = NULL, duration_s = ?, fp_count = ?, marks = ?, note = ? WHERE id = ?",
+                           (round(duration, 1), fp, json.dumps(marks, ensure_ascii=False),
+                            "joined: " + ", ".join(str(r["id"]) for r in rows), play_id))
+            self.c.commit()
+            return {"play_id": play_id, "joined": [r["id"] for r in rows], "duration_s": round(duration, 1),
+                    "was": {"record_id": was[0], "side": was[1]} if was else None}
+
+    def _stored_marks(self, play_id):
+        """A closed play's marks: what take_tracks holds (a filed play), else the marks it was closed with."""
+        r = self.one("SELECT marks FROM takes WHERE id = ?", (play_id,))
+        stored = json.loads(r[0]) if r and r[0] else []
+        return stored or self._marks_of(play_id)
 
     # ---------- record changes, what's stored, the log ----------
     def split(self, play_id, at_s):

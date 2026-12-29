@@ -101,6 +101,14 @@ Why each rule exists:
   pauses between tracks; the record wasn't in the catalog yet, so the 10 s rule split one side into three plays:
   `segment-long-pause-splits-an-unknown-record`, `segment-long-pause-on-a-known-record`). An
   [announcement](#announce) makes the record known from the first second.
+- **A side that goes on after its end joins the play before (decision 82).** Quiet passages in classical sides
+  and long gaps between tracks still end a play now and then (2026-12-24: Pavarotti's *O Holy Night* side A became
+  four plays; 2026-12-21: *The Crow* soundtrack three). A play starting within `rejoin_s` (90 s) of one ending, whose
+  first named record is the same record and side, with its songs coming after that play's in order (or the play
+  before named no record but its songs fit before these), is that side going on: its `track.identified` events
+  carry `continues` (the play it goes on from, so a chat card or a listing stays one), and when it closes the
+  identifier asks the store to join it into that play (`joinPlays`). A replay of the side, a skip back, another
+  record or another side stays a play of its own. Not when the play was split for a record change.
 
 ## 2. <a id="identification"></a>Naming a track
 
@@ -159,10 +167,18 @@ mono / stereo / live / mix` part. A catalog title also answers to each of its ` 
 - Why the parts: "Can It Be All So Simple / Intermission" must match the recognizer's "Can It Be All so Simple"
   (2026-12-06: it didn't, the song was held as not owned, and the next guess, a sample, was announced:
   `title-slash-parts`).
+- **Other names in brackets (decision 82).** A catalog title's bracketed part of two words or more that isn't a
+  version note (live, remix, edit, remaster, feat., demo, instrumental, …) is another name for the song:
+  "Cantique Noël (O Holy Night)" answers to "O Holy Night".
+- **Catalogue numbers.** A heard title is also tried without a trailing catalogue number (Op., D., BWV, K., Hob.,
+  RV, …): "Panis Angelicus, Op. 12/v" answers to "Panis Angelicus" (2026-12-24: neither matched, the record stayed
+  unknown and the 10 s rule cut its side into four plays).
 - Why near spellings: "Dums Dums" vs the catalog's "Dum Dums" (`title-near-spelling`). Why the digit rule:
   "Revolution 1" is never "Revolution 9" (`title-digits-must-agree`).
 
 ### Matching a record
+
+Records credited to **Various Artists** are tried only when no record by the heard artist fits the songs (decision 82): a soundtrack's songs each name their own artist, so they never matched it, and trying it last means a compilation never takes a song from the artist's own record.
 
 A play's record is the owned record on which **every** song heard so far on this side appears, **in track-list
 order** (positions strictly increasing; the play may start anywhere: a needle dropped mid-side is fine,
@@ -432,6 +448,7 @@ can share a directory.
 | `hold_start_s` | 90 s | longest a gap's `track.started` waits for the track's name |
 | `SIDE_END_SECS` | 10 s | quiet this long = side over |
 | `SIDE_MORE_SECS` | 20 s | … when the known record has more on this side |
+| `rejoin_s` | 90 s | a play starting this soon after one ended, with that side's next songs, joins it (decision 82) |
 | `FLIP_SECS` | 600 s | a side starting this soon after one ended is likely its flip |
 | `SETTLED_FIT` | 2 | songs in order that settle a side's record (`[identifier] settled_fit`) |
 | `KEEP_MISFITS` | 2 | songs on none of your records that drop a settled record (`keep_misfits`) |

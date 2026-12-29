@@ -61,6 +61,10 @@ track lengths, 10 min for a 7", 15 min for a 10" and 32 min for anything else. S
 archive component is yellow while one waits. A pinned take is filed however long it is. To keep the audio, copy
 it to `sessions/` (it isn't a side); then set the play aside, or let a longer catalog length file it.
 
+## Joined takes (decision 82)
+
+When the fingerprint store joins plays (one side the identifier took for several), the take index reports each later take as `joined` with `into`. The keeper splices it onto that take before anything else in a run: all of the earlier take, silence for any audio the recorder missed between them, then the later take after its pre-roll (which overlaps the earlier take's tail: sample for sample the same audio, checked on real takes). Decoded and re-encoded, lossless and sample-exact, into a new `take-N.jK.flac`; the manifest switches to it in one write and lists the takes in `joined`, then the later take's files go. A run cut short never splices twice. The songs heard move onto the joined take's clock; levels, envelope and trim cover both. A take joined into one that isn't in the archive stays as it is.
+
 ## Unfiled recordings (decision 81)
 
 Takes the keeper leaves in `incoming/` - too long for their side, set aside by hand (`set_aside`), waiting for their

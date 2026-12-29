@@ -135,6 +135,25 @@ class PrintsService:
     def restorePlay(self, id):
         return self._do(self.store.restore, int(id))
 
+    def joinPlays(self, id, body):
+        """Later plays become part of play id (decision 82), which is then filed: under the record given, else the
+        one it had, else left pending (attribute() files it once its songs fit a record)."""
+        try:
+            out = self.store.join(int(id), [int(x) for x in body["plays"]])
+            choice = {k: body[k] for k in ("record_id",) if body.get(k)} or \
+                ({"record_id": out["was"]["record_id"]} if out["was"] else None)
+            res = {"play_id": out["play_id"], "joined": out["joined"], "duration_s": out["duration_s"], "status": "pending"}
+            if choice:
+                rec = self._resolve(choice)
+                side = body.get("side") or (out["was"] or {}).get("side") if not body.get("record_id") else body.get("side")
+                r = self.store.label_play(out["play_id"], rec, side)
+                res.update(status=r["status"], record_id=str(rec["id"]))
+                if r.get("side"):
+                    res["side"] = r["side"]
+        except Refused as e:
+            return err(e.code, str(e))
+        return 200, res
+
     def splitPlay(self, id, body):
         return self._do(self.store.split, int(id), body["at_s"])
 

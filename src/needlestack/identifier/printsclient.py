@@ -68,6 +68,10 @@ class HttpPrints:
     def split_play(self, play_id, at_s):
         return self._call("POST", f"/plays/{play_id}/split", {"at_s": at_s}, timeout=120)
 
+    def join_plays(self, play_id, plays, record_id=None, side=None):
+        body = {"plays": list(plays), **({"record_id": record_id} if record_id else {}), **({"side": side} if side else {})}
+        return self._call("POST", f"/plays/{play_id}/join", body, timeout=120)
+
     def query(self, prints, record_id=None, exclude_play=None, learn=True, min_rare=None):
         body = {"prints": prints[-5000:]}
         if record_id:
@@ -116,6 +120,10 @@ class LocalPrints:
 
     def split_play(self, play_id, at_s):
         return self._out(self.svc.splitPlay(play_id, {"at_s": at_s}))
+
+    def join_plays(self, play_id, plays, record_id=None, side=None):
+        body = {"plays": list(plays), **({"record_id": record_id} if record_id else {}), **({"side": side} if side else {})}
+        return self._out(self.svc.joinPlays(play_id, body))
 
     def query(self, prints, record_id=None, exclude_play=None, learn=True, min_rare=None):
         body = {"prints": prints[-5000:]}
