@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import urllib.parse
 
-from .pages import _act, _btn, _img, _mmss, _when, e, side_times, sides_line, where
+from .pages import _act, _btn, _choice, _img, _mmss, _when, e, side_times, sides_line, where
 
 KINDS = ("LP", '7"', "10\"", '12"')
 RPMS = (33, 45, 78)
@@ -171,6 +171,27 @@ def _play(p, csrf, back, tz):
             + (f'<br><span class="muted">{e(note)}</span>' if note and p["status"] == "rejected" else "") + f"</span>{act}</div>")
 
 
+UNFILE_DOES = {
+    "review": "Sets its play aside now (its prints stop counting for this record) and moves the recording to Review now, "
+              "where you can name it, keep it or delete it.",
+    "session": "Sets its play aside now and copies the recording to Sessions (a minute or two, longer for a long one); "
+               "then it leaves the archive.",
+    "delete": "Sets its play aside now and deletes the recording now. Permanent.",
+}
+
+
+def unfile_choices(take, csrf, back):
+    """Decision 88: any filed take - the master too - can be told it isn't this record."""
+    act = _act("takes", take, "unfile")
+    rows = [_choice(_btn(act, "Move it to Review", csrf, then="review", back=back), UNFILE_DOES["review"]),
+            _choice(_btn(act, "Keep it as a session", csrf, then="session", back=back), UNFILE_DOES["session"]),
+            _choice(f'<form method="post" action="{e(act)}" onsubmit="return confirm(\'Delete this recording? Its audio is '
+                    f'gone for good.\')"><input type="hidden" name="csrf" value="{e(csrf)}"><input type="hidden" name="then" '
+                    f'value="delete"><input type="hidden" name="back" value="{e(back)}"><button>Delete it</button></form>',
+                    UNFILE_DOES["delete"])]
+    return '<details class="unfile"><summary>Not this record…</summary>' + "".join(rows) + "</details>"
+
+
 def _take(t, side_s, csrf, back, tz):
     """One archived take: its role, when, how much music (against the side's length), its level, the songs heard;
     Make master / Let the keeper choose / Delete."""
@@ -194,6 +215,7 @@ def _take(t, side_s, csrf, back, tz):
         acts.append(f'<form method="post" action="{e(_act("takes", t["take"], "delete"))}" onsubmit="return confirm(\'Delete this take now? '
                     f'Its audio is gone for good.\')"><input type="hidden" name="csrf" value="{e(csrf)}">'
                     f'<input type="hidden" name="back" value="{e(back)}"><button>Delete</button></form>')
+    acts.append(unfile_choices(t["take"], csrf, back))
     songs = ", ".join(t.get("songs") or [])
     tail = (f'<br><span class="muted">heard: {e(songs)}</span>' if songs else "") + (
         f'<br><span class="muted">pruned after {e(_when(t["prune_after"], tz))}</span>' if t.get("prune_after") else "")

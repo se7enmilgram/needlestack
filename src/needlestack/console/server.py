@@ -99,7 +99,7 @@ def _rec_back(m, f):
     """Where a take / play change returns: the Library record page or the Unfiled page it came from (only those),
     else the Library."""
     b = f.get("back") or ""
-    return b if re.fullmatch(r"/library/record\?id=[A-Za-z0-9%._~+-]+|/unfiled", b) else "/library"
+    return b if re.fullmatch(r"/library/record\?id=[A-Za-z0-9%._~+-]+|/unfiled|/review", b) else "/library"
 
 
 def _record(f):
@@ -169,12 +169,15 @@ ACTIONS = {
                                           lambda f: {"reason": f["reason"].strip()[:200]} if f.get("reason", "").strip() else {}, _rec_back),
     r"/plays/(?P<id>[0-9]{1,12})/restore": ("restorePlay", lambda m, f: {"id": m["id"]}, lambda f: None, _rec_back),
     r"/takes/(?P<take>[A-Za-z0-9_-]{1,64})/session": ("saveTakeSession", lambda m, f: {"take": m["take"]},
-                                                      lambda f: {"title": f["title"].strip()[:200]} if f.get("title", "").strip() else {}, "/unfiled"),
-    r"/takes/(?P<take>[A-Za-z0-9_-]{1,64})/file": ("fileTake", lambda m, f: {"take": m["take"]}, lambda f: None, "/unfiled"),
-    r"/plays/(?P<id>[0-9]{1,12})/join": ("joinPlays", lambda m, f: {"id": m["id"]}, _join_body, "/unfiled"),
+                                                      lambda f: {"title": f["title"].strip()[:200]} if f.get("title", "").strip() else {}, "/review"),
+    r"/takes/(?P<take>[A-Za-z0-9_-]{1,64})/file": ("fileTake", lambda m, f: {"take": m["take"]}, lambda f: None, "/review"),
+    r"/takes/(?P<take>[A-Za-z0-9_-]{1,64})/unfile": ("unfileTake", lambda m, f: {"take": m["take"]},
+                                                     lambda f: {"then": f["then"] if f.get("then") in ("review", "session", "delete") else "review"},
+                                                     _rec_back),
+    r"/plays/(?P<id>[0-9]{1,12})/join": ("joinPlays", lambda m, f: {"id": m["id"]}, _join_body, "/review"),
     r"/plays/(?P<id>[0-9]{1,12})/label": ("labelPlay", lambda m, f: {"id": m["id"]},
                                          lambda f: {"record_id": f.get("record_id", ""), **({"side": f["side"].strip().upper()[:8]}
-                                                    if f.get("side", "").strip() else {})}, "/unfiled"),
+                                                    if f.get("side", "").strip() else {})}, "/review"),
 }
 # a component's action (runComponentAction at that component's URL; the console's own card answers in-process)
 COMPONENT_ACTION = (r"/components/(?P<name>[a-z][a-z0-9-]{0,39})/(?P<action>[a-z][a-z0-9-]{0,39})", "runComponentAction")
@@ -182,7 +185,7 @@ COMPONENT_ACTION = (r"/components/(?P<name>[a-z][a-z0-9-]{0,39})/(?P<action>[a-z
 LOCAL_ACTIONS = {r"/plan/add": "add", r"/plan/clear": "clear", r"/plan/order": "order", r"/plan/(?P<id>[^/]+)/(?P<op>up|down|remove)": "item"}
 VIEWS = {"/requests": "getNow", "/requests.live": "getNow", "/review": "listReview", "/review.live": "listReview", "/library": "getCatalog", "/library/shelf": "getCatalog",
          "/library/shelf.live": "getCatalog", "/library/record": "getCatalog", "/intake": "listIntake", "/intake.live": "listIntake", "/questions": "listQuestions", "/candidates": "listCandidates",
-         "/sessions": "listSessions", "/sessions.live": "listSessions", "/unfiled": "listIncoming"}
+         "/sessions": "listSessions", "/sessions.live": "listSessions"}
 DOWNLOADS = {r"/sessions/(?P<id>[0-9]{8}-[0-9]{6})/audio": "getSessionAudio", r"/sessions/(?P<id>[0-9]{8}-[0-9]{6})/cue": "getSessionCue",
              r"/covers/(?P<file>[A-Za-z0-9._-]{1,80})": "getCover", r"/intake/crops/(?P<file>[0-9]+-r[0-9]{1,3}\.jpg)": "getIntakeCrop",
              r"/takes/(?P<take>[A-Za-z0-9_-]{1,64})/audio": "getTakeAudio"}
@@ -202,7 +205,12 @@ DONE = {"setParty": "Requests are now {mode}.", "fillRequest": "On deck: the ide
         "pinTake": "Chosen as the master: the archive keeper makes it so within a few minutes, and the music library follows.",
         "unpinTake": "The archive keeper chooses this side's master again (on its next run).",
         "deleteTake": "Recording deleted: gone now.",
-        "saveTakeSession": "Copying it to Sessions: there in a minute or two (longer for a long one), then it leaves Unfiled.",
+        "saveTakeSession": "Copying it to Sessions: there in a minute or two (longer for a long one), then it leaves Review.",
+        "unfileTake:review": "Not this record: its play is set aside now, and the recording is in Review now: name it, keep "
+                             "it or delete it there.",
+        "unfileTake:session": "Not this record: its play is set aside now; the recording is being copied to Sessions (a "
+                              "minute or two, longer for a long one), then it leaves the archive.",
+        "unfileTake:delete": "Not this record: its play is set aside and the recording deleted, now.",
         "fileTake": "Filed under its side now. The music library picks it up within 5 minutes.",
         "labelPlay": "Named. Its recording is filed under that side at the archive keeper's next run (within 5 minutes); "
                      "until then its card says so.",
@@ -244,21 +252,64 @@ class Console:
         self._open, self._gone = {}, {}                     # requests seen open / seen leaving: for re-adding
         self.changeover_s = c["changeover_s"]
         self._review = (None, None)                         # (fetched at, how many items wait)
+        from pathlib import Path
+        from .decided import Decided
+        self.decided = Decided(Path(c["plan_file"]).with_name("decided.json"))   # decision 88: hide what you acted on
+        self._plays = {}                                    # review item id -> its play id (from the last listReview)
         self.board = components.Board(cfg)
 
     def review_count(self, clock=None, fresh=False):
-        """How many review items wait (for the nav badge), cached a minute; None if the catalog can't say."""
+        """How many cards Review shows (the nav badge), cached a minute; None if the catalog can't say."""
         import time
         t = (clock or time.time)()
         at, n = self._review
         if fresh or at is None or t - at > 60:
             try:
-                code, out = self.api("listReview")
-                n = len(out["items"]) if code == 200 else None
+                items, takes = self.queue_lists()
+                n = pages.queue_count(items, takes, self.decided) if items is not None else None
             except Exception:
                 n = None
             self._review = (t, n)
         return n
+
+    def queue_lists(self, items=None):
+        """(review items or None, unfiled takes or None): both lists Review is made of. Settles what you decided when
+        both were read (a card that's gone is done)."""
+        if items is None:
+            code, out = self.api("listReview")
+            items = out["items"] if code == 200 else None
+        try:
+            code, inc = self.api("listIncoming")
+            takes = inc["takes"] if code == 200 else None
+        except Exception:
+            takes = None
+        if items is not None:
+            self._plays = {it["id"]: str(it["play_id"]) for it in items if it.get("play_id") is not None}
+            if takes is not None:
+                self.decided.settle(pages.queue_keys(items, takes))
+        return items, takes
+
+    def mark(self, op_id, raw, payload, f, note):
+        """Remember an action taken from Review (or on a recording anywhere), so its card hides while it happens."""
+        k = pages.rec_key
+        if op_id == "unfileTake" and (payload or {}).get("then") == "review":
+            return                                          # it's for Review to decide: show it there now
+        if op_id in ("fileTake", "deleteTake", "saveTakeSession", "unfileTake"):
+            keys = [k(raw["take"])]
+        elif op_id in ("labelPlay", "restorePlay"):
+            keys = [k(raw["id"])]
+        elif op_id == "joinPlays":
+            keys = [k(raw["id"])] + [k(x) for x in (payload or {}).get("plays") or []]
+        elif op_id == "answerReview":
+            play = self._plays.get(raw["id"]) or (f.get("rec") if re.fullmatch(r"[0-9]{1,12}", f.get("rec", "")) else None)
+            keys = [pages.item_key(raw["id"])] + ([k(play)] if play else [])
+        elif op_id in ("confirmCandidate", "rejectCandidate"):
+            keys = [pages.item_key("cand-" + raw["id"])]
+        else:
+            return
+        quiet = op_id == "answerReview" and (payload or {}).get("answer") == "skip" and raw["id"].startswith("cand-")
+        self.decided.add(keys, note, quiet=quiet)
+        self._review = (None, None)
 
     @staticmethod
     def record_of(r):
@@ -480,6 +531,9 @@ def make_handler(con):
                 msg, err = self._msg()
                 return self._send(200, self._page(components.page(con.board.targets, probes, s["csrf"]), msg=msg, err=err,
                                                   refresh="/components.live", wide=True))
+            if path == "/unfiled":                       # decision 88: one queue
+                q = urllib.parse.urlsplit(self.path).query
+                return self._go("/review" + ("?" + q if q else ""))
             if path not in VIEWS:
                 return self._send(404, self._page("<p>Not here.</p>"))
             msg, err = self._msg()
@@ -509,13 +563,12 @@ def make_handler(con):
             if path.startswith("/library"):
                 return self._library(path, out, s, msg, err)
             if path in ("/review", "/review.live"):
-                ph, audio = self._review_photos(), con.recorded()
+                items, takes = con.queue_lists(out["items"])
+                ph, audio = self._review_photos(), {t["take"] for t in takes or []}
                 if path == "/review.live":
-                    return self._send(200, pages.review_live(out["items"], s["csrf"], con.tz, ph, audio))
-                return self._send(200, self._page(pages.review(out["items"], s["csrf"], con.tz, con.albums(), ph, audio), msg=msg, err=err))
-            if path == "/unfiled":
-                return self._send(200, self._page(pages.unfiled(out["takes"], s["csrf"], con.tz, con.albums()), msg=msg, err=err,
-                                                  script=pages.PLAN_JS))
+                    return self._send(200, pages.review_live(items, s["csrf"], con.tz, ph, audio, takes, con.albums(), con.decided))
+                return self._send(200, self._page(pages.review(items, s["csrf"], con.tz, con.albums(), ph, audio, takes, con.decided),
+                                                  msg=msg, err=err, script=pages.PLAN_JS))
             if path == "/questions":
                 return self._send(200, self._page(pages.questions(out["questions"], s["csrf"]), msg=msg, err=err))
             if path == "/sessions.live":
@@ -707,6 +760,11 @@ def make_handler(con):
                     return self._local(what, m, f)
             if path in ("/unfiled/accept", "/unfiled/flush", "/unfiled/incomplete"):
                 return self._unfiled_bulk(path.rsplit("/", 1)[1], f)
+            if path == "/decided/forget":
+                keys = [x for x in f.get("key", "").split(",") if re.fullmatch(r"(rec|item):[A-Za-z0-9:._-]{1,200}", x)]
+                con.decided.forget(*keys)
+                con._review = (None, None)
+                return self._go("/review?msg=" + urllib.parse.quote("Its card is back now; what you chose still happens."))
             m = re.fullmatch(COMPONENT_ACTION[0], path)
             if m:
                 return self._component_action(m["name"], m["action"])
@@ -743,7 +801,8 @@ def make_handler(con):
                 elif code == 200 and op_id == "hostRequest":
                     note = "Already in the queue: counted your vote."
                 elif 200 <= code < 300:
-                    key = f"{op_id}:archive" if op_id == "fillRequest" and (payload or {}).get("how") == "archive" else op_id
+                    key = (f"{op_id}:archive" if op_id == "fillRequest" and (payload or {}).get("how") == "archive"
+                           else f"unfileTake:{payload['then']}" if op_id == "unfileTake" else op_id)
                     note = DONE[key].format(**(payload or {}))
                 elif code == 409 and op_id == "fillRequest":
                     note = "No archived recording of that one yet: put the record on, or decline."
@@ -775,6 +834,8 @@ def make_handler(con):
                     note = f"Removed from the catalog: {out['artist']} – {out['title']}."
                 elif op_id == "setCover":                     # a failed pick: stay on the picker to try another
                     back = retry
+                if 200 <= code < 300:
+                    con.mark(op_id, raw, payload, f, note)
                 j = "&" if "?" in back else "?"
                 flag = j if 200 <= code < 300 else j + "err=1&"
                 return self._go(back + flag + "msg=" + urllib.parse.quote(note))
@@ -822,11 +883,11 @@ def make_handler(con):
                 code, out = con.api("listIncoming")
                 takes = out["takes"] if code == 200 else []
             except Exception as ex:
-                return self._go("/unfiled?err=1&msg=" + urllib.parse.quote(f"The archive didn't answer: {ex}"))
+                return self._go("/review?err=1&msg=" + urllib.parse.quote(f"The archive didn't answer: {ex}"))
             if what == "accept":
                 from needlestack.archive.keeper import side_limits
                 limit = side_limits({"albums": con.albums() or []})
-                todo = [(t, joins.acceptable(t, limit)) for t in takes if t["take"] in listed and joins.acceptable(t, limit)]
+                todo = [(t, "restore") for t in takes if t["take"] in listed and joins.acceptable(t, limit) == "restore"]
                 calls = [("restorePlay", {"id": t["take"]}) if how == "restore" else ("fileTake", {"take": t["take"]})
                          for t, how in todo]
             else:
@@ -840,13 +901,15 @@ def make_handler(con):
                     code, out = 0, {"error": str(ex)}
                 if 200 <= code < 300:
                     done += 1
+                    con.mark(op_id, params, None, {}, "Accepted: filed under its side at the archive keeper's next run (within "
+                             "5 minutes)." if what == "accept" else "Deleted: gone now.")
                 else:
                     bad.append(f"{next(iter(params.values()))}: {(out or {}).get('error', code)}")
             con._recorded = None
-            note = (f"Accepted {done}: too-long ones are under their sides now, the rest are filed at the archive "
-                    f"keeper's next run (within 5 minutes)." if what == "accept"
+            note = (f"Accepted {done}: each is filed under its side at the archive keeper's next run (within 5 minutes)."
+                    if what == "accept"
                     else f"Deleted {done} recording(s): gone now.") + (f" {len(bad)} failed: " + "; ".join(bad[:3]) if bad else "")
-            return self._go("/unfiled?" + ("err=1&" if bad else "") + "msg=" + urllib.parse.quote(note))
+            return self._go("/review?" + ("err=1&" if bad else "") + "msg=" + urllib.parse.quote(note))
 
         def _local(self, what, m, f):
             """The set planner's own routes: console state only; the one API call is a read (getNow)."""

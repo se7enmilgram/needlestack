@@ -91,6 +91,9 @@ def acceptable(t, limit=None):
     more (a set that ended on that record) isn't that side, so accepting it isn't offered."""
     if not (t.get("record_id") and t.get("side")) or t.get("saving") or t.get("coming"):
         return None
+    u = t.get("unfiled") or {}
+    if u.get("record_id") == t.get("record_id") and u.get("side") == t.get("side"):
+        return None                     # you said it isn't that record (decision 88): accepting would undo that
     if t.get("why") == "set_aside":
         cap = limit(t["record_id"], t["side"]) if limit else None
         if cap and (t.get("music_s") or t.get("seconds") or 0) > cap:

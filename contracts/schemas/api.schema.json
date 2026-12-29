@@ -3173,6 +3173,21 @@
         "bytes": {
           "type": "integer",
           "minimum": 0
+        },
+        "unfiled": {
+          "type": "boolean",
+          "description": "unfileTake: it was moved back to incoming, its play set aside."
+        },
+        "then": {
+          "enum": [
+            "review",
+            "session",
+            "delete"
+          ]
+        },
+        "session": {
+          "type": "string",
+          "pattern": "^[0-9]{8}-[0-9]{6}$"
         }
       }
     },
@@ -3386,6 +3401,42 @@
               }
             }
           }
+        },
+        "unfiled": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "record_id",
+            "side",
+            "at"
+          ],
+          "description": "Unfiled by hand (decision 88): the record side you said it isn't. Accepting it as that side isn't offered.",
+          "properties": {
+            "record_id": {
+              "anyOf": [
+                {
+                  "$ref": "event.schema.json#/$defs/record_id"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "side": {
+              "anyOf": [
+                {
+                  "$ref": "event.schema.json#/$defs/side"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "at": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
         }
       }
     },
@@ -3497,6 +3548,26 @@
         },
         "side": {
           "$ref": "event.schema.json#/$defs/side"
+        }
+      }
+    },
+    "take_unfile_request": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "unfileTake (decision 88): what happens to the recording once it's back in incoming.",
+      "properties": {
+        "then": {
+          "enum": [
+            "review",
+            "session",
+            "delete"
+          ],
+          "default": "review"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
         }
       }
     }

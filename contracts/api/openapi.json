@@ -5381,6 +5381,112 @@
      }
     }
    }
+  },
+  "/takes/{take}/unfile": {
+   "post": {
+    "operationId": "unfileTake",
+    "summary": "Any filed take, the master too, isn't that record: set its play aside, move it back to incoming now, then review / session / delete",
+    "x-component": "archive",
+    "x-access": "admin",
+    "parameters": [
+     {
+      "name": "take",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[A-Za-z0-9_-]{1,64}$"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/take_changed"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "409": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "502": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "503": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "requestBody": {
+     "required": false,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "../schemas/api.schema.json#/$defs/take_unfile_request"
+       }
+      }
+     }
+    }
+   }
   }
  }
 }

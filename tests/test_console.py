@@ -20,7 +20,7 @@ OPS = {o["id"]: o for o in vc.operations()}
 CLI_FOR = {"setParty": "party", "fillRequest": "fill", "dropRequest": "drop", "answerQuestion": "answer",
            "confirmCandidate": "confirm", "rejectCandidate": "reject", "answerReview": "review", "lookupRecord": "lookup", "setCover": "cover", "setLengths": "lengths", "addRecord": "add", "updateRecord": "edit", "deleteRecord": "remove", **{o: "intake" for o in ("updateIntake", "fileIntake", "mergeIntake", "dismissIntake", "rotateIntakeItem", "readIntakeItem", "splitIntakeItem", "retryIntakePhoto")},
            "hostRequest": "request", "shareSession": "session", "unshareSession": "session", "startSession": "session", "stopSession": "session", "deleteSession": "session",
-           "pinTake": "take", "unpinTake": "take", "deleteTake": "take", "saveTakeSession": "take", "fileTake": "take", "restorePlay": "restore", "labelPlay": "label", "joinPlays": "join", "rejectPlay": "discard"}
+           "pinTake": "take", "unpinTake": "take", "deleteTake": "take", "saveTakeSession": "take", "fileTake": "take", "unfileTake": "take", "restorePlay": "restore", "labelPlay": "label", "joinPlays": "join", "rejectPlay": "discard"}
 
 
 # ---------- the console only speaks the contract ----------
@@ -114,6 +114,8 @@ class FakeComponents:
 
     def __call__(self, base, method, path, body=None, token=None, timeout=20):
         self.calls.append((method, path, body, token))
+        if path == "/review" and method == "GET":
+            return 200, {"items": []}                              # Review's questions: none (test_console_review has some)
         if path.startswith("/plays?"):
             return 200, fixture("api", "listPlays", "response.record.json")
         if path.startswith("/takes?"):
@@ -546,7 +548,7 @@ def test_planning_moves_a_request_to_the_planned_column_and_never_writes_to_a_co
     assert "Candidate" not in planned.split("<details>")[0] and "total 8:17" in planned                 # 209.4 + 288
     assert "I&#x27;ll put these on" in planned
     assert all(m == "GET" for m, *_ in console.fake.calls)                       # planning is console-only
-    assert {p for _, p, *_ in console.fake.calls} <= {"/now", "/catalog.json", "/review", f"/records/{urllib.parse.quote(JD, safe='')}"}
+    assert {p for _, p, *_ in console.fake.calls} <= {"/now", "/catalog.json", "/review", "/incoming", f"/records/{urllib.parse.quote(JD, safe='')}"}
 
 
 def test_untimed_tracks_count_three_minutes(console):

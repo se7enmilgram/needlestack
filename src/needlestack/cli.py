@@ -140,10 +140,13 @@ def parser():
     p = sub.add_parser("takes", help="a record's archived recordings, side by side: the master, fills, spares")
     p.add_argument("record")
     p = sub.add_parser("take", help="choose a side's master (pin), let the keeper choose again (unpin), delete a spare or an "
-                       "unfiled take now, keep an unfiled take as a listening session, or file it under its side anyway")
-    p.add_argument("action", choices=["pin", "unpin", "delete", "session", "file"])
+                       "unfiled take now, keep an unfiled take as a listening session, file it under its side anyway, or "
+                       "unfile a filed take that isn't that record")
+    p.add_argument("action", choices=["pin", "unpin", "delete", "session", "file", "unfile"])
     p.add_argument("take")
     p.add_argument("--title", help="session: the session's title")
+    p.add_argument("--then", choices=["review", "session", "delete"], default="review",
+                   help="unfile (a filed take isn't that record): then leave it for Review, keep it as a session, or delete it")
     p = sub.add_parser("unfiled", help="recordings the archive hasn't filed under a record side, and why (decision 81)")
     g = p.add_mutually_exclusive_group()
     g.add_argument("--accept", action="store_true", help="accept every one labelled with a record and side (bring a "
@@ -398,8 +401,9 @@ def recordings(a, base, tok, out, show):
     if a.cmd == "take":
         method, path = {"pin": ("POST", f"/takes/{a.take}/pin"), "unpin": ("DELETE", f"/takes/{a.take}/pin"),
                         "delete": ("DELETE", f"/takes/{a.take}"), "session": ("POST", f"/takes/{a.take}/session"),
-                        "file": ("POST", f"/takes/{a.take}/file")}[a.action]
-        body = ({"title": a.title} if a.title else {}) if a.action == "session" else None
+                        "file": ("POST", f"/takes/{a.take}/file"), "unfile": ("POST", f"/takes/{a.take}/unfile")}[a.action]
+        body = (({"title": a.title} if a.title else {}) if a.action == "session"
+                else {"then": a.then, **({"title": a.title} if a.title else {})} if a.action == "unfile" else None)
         code, b = call(base, method, path, body, tok)
         if code not in (200, 202):
             return fail(out, code, b)
@@ -408,7 +412,10 @@ def recordings(a, base, tok, out, show):
             "unpin": lambda: f"the keeper chooses side {b['side']}'s master again\n",
             "delete": lambda: f"deleted take {a.take} ({(b.get('bytes') or 0) / 1e6:.0f} MB)\n",
             "session": lambda: f"saving take {a.take} as session {b['session']} (it leaves the archive once copied)\n",
-            "file": lambda: f"take {a.take} goes under side {b['side']} on the keeper's next run\n"}[a.action]())
+            "file": lambda: f"take {a.take} goes under side {b['side']} on the keeper's next run\n",
+            "unfile": lambda: f"take {a.take} isn't {b['record_id']} side {b['side']}: its play is set aside, "
+                              + {"review": "the recording is back in Review", "session": f"saving it as session {b.get('session')}",
+                                 "delete": "the recording is deleted"}[b.get("then", "review")] + "\n"}[a.action]())
         return 0
     if a.cmd == "plays":
         q = {k: v for k, v in (("record_id", a.record), ("status", a.status)) if v}

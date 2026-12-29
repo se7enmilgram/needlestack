@@ -11,6 +11,10 @@ By hand:
   - unpinTake: the keeper chooses again.
   - deleteTake: a spare, now rather than after the grace period, or an unfiled take. Never the master, a fill, or a
     pinned take.
+  - unfileTake (decision 88): any filed take - the master too - isn't that record (a session of 45s filed as one
+    side): its play is set aside in the fingerprint store (its prints stop counting for that record; the keeper
+    won't file it again), then it moves back to incoming now, its pin gone, marked `unfiled` with the record it
+    isn't. `then` = review (decide later on the console), session (copy it to Sessions) or delete (now).
 Unfiled takes (decision 81): `incoming/` holds takes the keeper hasn't filed under a side - too long for it, set
 aside by hand, waiting for their record, or never named. listIncoming says which and why; getTakeAudio plays any
 take (byte ranges, so a player can seek); saveTakeSession moves one to a listening session (`[sessions] dir`:
@@ -48,7 +52,8 @@ def err(code, msg):
 
 
 class ArchiveService:
-    def __init__(self, cfg, clock=time.time, encode=None):
+    def __init__(self, cfg, clock=time.time, encode=None, reject=None):
+        """reject(play id, reason) -> (ok, why): sets a play aside in the fingerprint store (unfileTake needs it)."""
         from zoneinfo import ZoneInfo
         a = cfg["archive"]
         self.root, self.grace_days, self.clock = Path(a["root"]), a["grace_days"], clock
@@ -56,6 +61,7 @@ class ArchiveService:
         self.tz = ZoneInfo(cfg["site"]["timezone"])
         self.encode = encode or encode_session
         self.saving = {}                                  # take -> session id, while a copy runs
+        self.reject = reject
         self.index_url = (a.get("index") or "").strip()
         self._index = (0.0, {})
 
@@ -210,6 +216,8 @@ class ArchiveService:
                 t["overlong"] = m["overlong"]
             if m.get("short"):
                 t["short"] = m["short"]
+            if m.get("unfiled"):
+                t["unfiled"] = m["unfiled"]
             c = self.coming(m, index.get(m["take"]) or {}, here) if m["take"] in index else None
             if c:
                 t["coming"] = c
@@ -374,6 +382,63 @@ class ArchiveService:
                 return 200, self._changed(p, m, deleted=True, bytes=size)
         except Busy:
             return err(409, "the archive keeper is running: try again in a minute")
+
+    def unfileTake(self, take, body=None, **_):
+        """A filed take - any role, the master too - isn't that record: set its play aside, move it back to incoming
+        now, then (then = session | delete) keep it as a session or delete it."""
+        body = body or {}
+        then = body.get("then", "review")
+        hit = self._find(take)
+        if hit is None:
+            return err(404, f"no filed take {take} (an unfiled one is decided on the console's Review page)")
+        p, m = hit
+        if self.reject is None:
+            return err(503, "the archive can't reach the fingerprint store (no admin token): the play can't be set aside")
+        was = {"record_id": m.get("record_id"), "side": m.get("side"), "at": _iso(self.clock())}
+        try:
+            ok, why = self.reject(m["take"], f"not {was['record_id']} side {was['side']}: unfiled by hand")
+        except Exception as e:
+            return err(503, f"the fingerprint store didn't answer ({type(e).__name__}: {e}): nothing changed")
+        if not ok:
+            return err(502, f"the fingerprint store refused to set play {m['take']} aside ({why}): nothing changed")
+        try:
+            with lock(self.root, wait=False):
+                hit = self._find(take)
+                if hit is None:
+                    return err(404, f"take {take} moved meanwhile")
+                p, m = hit
+                d, inc = p.parent, self.root / "incoming"
+                if read_pin(d) == m["take"]:
+                    (d / "pin.json").unlink(missing_ok=True)
+                inc.mkdir(parents=True, exist_ok=True)
+                f = p.with_name(m["audio"]["file"])
+                if f.exists():
+                    os.replace(f, inc / f.name)
+                m.update(kept=None, status="set_aside", unfiled=was, overlong=None, short=None)
+                tmp = inc / (p.name + ".tmp")
+                tmp.write_text(json.dumps(m, indent=1))
+                os.replace(tmp, inc / p.name)
+                p.unlink(missing_ok=True)
+                try:
+                    d.rmdir() if not any(d.iterdir()) else None
+                except OSError:
+                    pass
+        except Busy:
+            return err(409, f"play {take} is set aside, but the archive keeper is running: it moves the recording back "
+                            "on that run (within 5 minutes); keep or delete it on the Review page then")
+        out = {**self._changed(inc / p.name, m, kept=None, pinned=False), "record_id": was["record_id"], "side": was["side"],
+               "unfiled": True, "then": then}
+        if then == "delete":
+            code, res = self.deleteTake(take)
+            if code != 200:
+                return code, res
+            out.update(deleted=True, bytes=res.get("bytes", 0))
+        elif then == "session":
+            code, res = self.saveTakeSession(take, {"title": body["title"]} if body.get("title") else {})
+            if code != 202:
+                return code, res
+            out["session"] = res["session"]
+        return 200, out
 
     # ---------- status ----------
     def counts(self):
@@ -593,7 +658,15 @@ def main(argv=None):
     a = ap.parse_args(argv)
     cfg = vc.load_config(a.config)
     token = os.environ.get("NEEDLESTACK_ADMIN_TOKEN") or None
-    svc = ArchiveService(cfg)
+    reject = None
+    if token:
+        from needlestack import cli
+
+        def reject(play, reason):
+            code, out = cli.call(cfg["urls"]["prints"], "POST", f"/plays/{play}/reject", {"reason": reason[:200]}, token)
+            gone = code == 409 and "already set aside" in str((out or {}).get("error", ""))    # set aside before
+            return 200 <= code < 300 or gone, f"{code} {(out or {}).get('error', '')}".strip()
+    svc = ArchiveService(cfg, reject=reject)
     srv = serve(svc, a.listen, token)
     print(f"archive on {a.listen}, root {svc.root}, admin {'on' if token else 'OFF (no NEEDLESTACK_ADMIN_TOKEN): reads only'}", flush=True)
     srv.serve_forever()

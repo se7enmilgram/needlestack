@@ -7,26 +7,25 @@ from test_console import console  # noqa: F401
 
 def test_unfiled_page_says_why_and_offers_the_choices(console):  # noqa: F811
     console.login()
-    st, _, body = console.req("GET", "/unfiled")
+    st, _, body = console.req("GET", "/review")
     assert st == 200 and "Too long for its side" in body and "34.1 min of music" in body and "Nothing named it" in body
     assert 'src="/takes/1765900000/audio"' in body and 'action="/takes/1765900000/session"' in body
     assert 'action="/takes/1765900000/file"' in body                                 # labelled with a side: file it anyway
     assert "Its audio exists nowhere else." in body and "A session holds a copy." in body
-    assert '<a href="/unfiled">Unfiled</a>' in body
 
 
 def test_unfiled_actions_go_to_the_archive(console):  # noqa: F811
     console.login()
     tok = console.csrf()
     st, h, _ = console.req("POST", "/takes/1765900000/session", {"csrf": tok, "title": " A live set "})
-    assert st == 303 and h["Location"].startswith("/unfiled")
+    assert st == 303 and h["Location"].startswith("/review")
     assert console.fake.calls[-1][:3] == ("POST", "/takes/1765900000/session", {"title": "A live set"})
     console.req("POST", "/takes/1765900000/file", {"csrf": tok})
     assert console.fake.calls[-1][:2] == ("POST", "/takes/1765900000/file")
-    st, h, _ = console.req("POST", "/takes/418/delete", {"csrf": tok, "back": "/unfiled"})
-    assert console.fake.calls[-1][:2] == ("DELETE", "/takes/418") and h["Location"].startswith("/unfiled")
-    st, h, _ = console.req("POST", "/plays/418/restore", {"csrf": tok, "back": "/unfiled"})
-    assert h["Location"].startswith("/unfiled")
+    st, h, _ = console.req("POST", "/takes/418/delete", {"csrf": tok, "back": "/review"})
+    assert console.fake.calls[-1][:2] == ("DELETE", "/takes/418") and h["Location"].startswith("/review")
+    st, h, _ = console.req("POST", "/plays/418/restore", {"csrf": tok, "back": "/review"})
+    assert h["Location"].startswith("/review")
 
 
 
@@ -52,18 +51,18 @@ def test_take_audio_streams_through_with_ranges(console, monkeypatch):  # noqa: 
 
 def test_the_page_lets_the_player_load_its_audio(console):  # noqa: F811
     console.login()
-    _, h, _ = console.req("GET", "/unfiled")
+    _, h, _ = console.req("GET", "/review")
     assert "media-src 'self'" in h["Content-Security-Policy"]          # default-src none blocks <audio> otherwise
 
 
 def test_an_unidentified_recording_can_be_named_by_ear(console):  # noqa: F811
     console.login()
-    _, _, body = console.req("GET", "/unfiled")
+    _, _, body = console.req("GET", "/review")
     assert 'action="/plays/418/label"' in body and '<datalist id="ns-albums">' in body
     assert 'action="/plays/1765900000/label"' in body                         # labelled wrongly: name it again
     tok = console.csrf()
     st, h, _ = console.req("POST", "/plays/418/label", {"csrf": tok, "record_id": "rg:0d78f9b4-0000-4000-8000-000000000001", "side": "b"})
-    assert st == 303 and h["Location"].startswith("/unfiled")
+    assert st == 303 and h["Location"].startswith("/review")
     assert console.fake.calls[-1][:3] == ("POST", "/plays/418/label", {"record_id": "rg:0d78f9b4-0000-4000-8000-000000000001", "side": "B"})
 
 
@@ -120,20 +119,20 @@ def test_the_unfiled_page_offers_the_join_and_sends_it(console):  # noqa: F811
     import time as _t
     console.con._catalog = (_t.time(), [PAV])
     console.login()
-    _, _, body = console.req("GET", "/unfiled")
+    _, _, body = console.req("GET", "/review")
     assert "With the next 3 recording(s) this fits" in body and 'action="/plays/510/join"' in body
     assert 'name="plays" value="511,512,513"' in body and "join them there" in body
     assert "Bring the play back" in body                                      # one choice among the card's others
     tok = console.csrf()
     st, h, _ = console.req("POST", "/plays/510/join", {"csrf": tok, "plays": "511,512,513", "record_id": PAV["id"], "side": "a"})
-    assert st == 303 and h["Location"].startswith("/unfiled")
+    assert st == 303 and h["Location"].startswith("/review")
     assert console.fake.calls[-1][:3] == ("POST", "/plays/510/join", {"plays": [511, 512, 513], "record_id": PAV["id"], "side": "A"})
 
 
 def test_any_take_can_be_joined_with_the_next_by_hand(console):  # noqa: F811
     console.fake.incoming = {"takes": [dict(t, marks=[], songs=[]) for t in SPLIT[:2]]}
     console.login()
-    _, _, body = console.req("GET", "/unfiled")
+    _, _, body = console.req("GET", "/review")
     assert 'action="/plays/510/join"' in body and 'name="plays" value="511"' in body and "Join with the next recording" in body
 
 
@@ -142,7 +141,7 @@ def test_a_run_of_pending_plays_isn_t_a_card_with_one_choice(console):  # noqa: 
     console.fake.incoming = {"takes": SPLIT}
     console.con._catalog = (_t.time(), [PAV])
     console.login()
-    _, _, body = console.req("GET", "/unfiled")
+    _, _, body = console.req("GET", "/review")
     assert "this fits" not in body and 'name="plays" value="511,512,513"' not in body   # the store joins those itself
 
 
@@ -177,8 +176,8 @@ def test_the_unfiled_page_accepts_all_and_flushes_in_one_go(console):  # noqa: F
     console.fake.incoming = {"takes": MIX}
     console.con._catalog = (_t.time(), [PAV])
     console.login()
-    _, _, body = console.req("GET", "/unfiled")
-    assert "2 labelled with a record and side" in body and "Accept all 2" in body
+    _, _, body = console.req("GET", "/review")
+    assert "1 set aside but labelled with a record and side" in body and "Accept all 1" in body   # decision 88: restores only
     assert "Accept as Luciano Pavarotti – O Holy Night side A" in body and 'action="/plays/1/restore"' in body
     assert "File under Luciano Pavarotti – O Holy Night side B now" in body
     assert "2 nothing identified" in body and "Delete these 2" in body and "1 exist nowhere else" in body
@@ -186,9 +185,9 @@ def test_the_unfiled_page_accepts_all_and_flushes_in_one_go(console):  # noqa: F
     tok = console.csrf()
     n = len(console.fake.calls)
     st, h, _ = console.req("POST", "/unfiled/accept", {"csrf": tok, "takes": "1,2,3"})
-    assert st == 303 and "Accepted%202" in h["Location"]
+    assert st == 303 and "Accepted%201" in h["Location"]
     sent = [c[:2] for c in console.fake.calls[n:] if c[0] == "POST"]
-    assert sent == [("POST", "/plays/1/restore"), ("POST", "/takes/2/file")]          # 3 isn't labelled: not touched
+    assert sent == [("POST", "/plays/1/restore")]          # 2 files by hand, on its own card; 3 isn't labelled
     n = len(console.fake.calls)
     st, h, _ = console.req("POST", "/unfiled/flush", {"csrf": tok, "takes": "3,6,7"})  # 4 wasn't on the page
     assert st == 303 and "Deleted%201" in h["Location"]
@@ -231,8 +230,8 @@ def test_every_unfiled_choice_says_what_it_does_and_when(console):  # noqa: F811
     console.fake.incoming = {"takes": MIX}
     console.con._catalog = (_t.time(), [PAV])
     console.login()
-    _, _, body = console.req("GET", "/unfiled")
-    body = body[body.index("recording(s) the archive hasn"):]                      # the page, not the nav bar
+    _, _, body = console.req("GET", "/review")
+    body = body[body.index("recording(s) to sort"):]                      # the page, not the nav bar
     rows = re.findall(r'<div class="row">(<form.*?</form>)<span class="muted">([^<]+)</span></div>', body, re.S)
     buttons = re.findall(r"<button[^>]*>([^<]+)</button>", body)
     explained = {re.search(r"<button[^>]*>([^<]+)</button>", f).group(1) for f, _ in rows}
@@ -247,7 +246,7 @@ def test_a_decided_take_says_so_and_offers_nothing(console):  # noqa: F811
     console.fake.incoming = {"takes": [done, MIX[2]]}
     console.con._catalog = (_t.time(), [PAV])
     console.login()
-    _, _, body = console.req("GET", "/unfiled")
+    _, _, body = console.req("GET", "/review")
     import html
     body = html.unescape(body)
     assert "Decided: filed under Luciano Pavarotti – O Holy Night side A at the archive keeper's next run" in body
@@ -260,7 +259,7 @@ def test_incomplete_sides_can_all_be_deleted(console):  # noqa: F811
     console.fake.incoming = {"takes": [cut] + MIX[2:3]}
     console.con._catalog = (_t.time(), [PAV])
     console.login()
-    _, _, body = console.req("GET", "/unfiled")
+    _, _, body = console.req("GET", "/review")
     assert "1 incomplete side(s)" in body and "Part of a side" in body and "18.3 min of music" in body
     assert "File under Luciano Pavarotti – O Holy Night side A now anyway" in body
     n = len(console.fake.calls)

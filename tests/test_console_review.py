@@ -61,7 +61,7 @@ def test_review_page_ranks_with_reasons_one_click_answers_and_escapes(console): 
     console.login()
     st, h, body = console.req("GET", "/review")
     assert st == 200 and "img-src 'self' https: data:" in h["Content-Security-Policy"]
-    assert '<span class="badge">2</span>' in body                                # the nav says how many wait
+    assert '<span class="badge">3</span>' in body                                # the nav says how many wait: 2 recordings + 1 record question
     assert "2 of 2 heard songs on side A, in order" in body and "82%" in body and "Okie &lt;i&gt;" in body
     assert 'action="/review/q-7/answer"' in body and 'name="record_id" value="rg:a5e655a1-acd0-3d4d-982a-4ab5281db04c"' in body
     assert 'src="/covers/0d78f9b40000.jpg"' in body and "This one (adds it)" in body
@@ -159,4 +159,4 @@ def test_cli_review_lists_ranked_guesses_and_answers_the_nth(monkeypatch):
 def test_review_plays_the_recording_of_an_unnamed_play(console):  # noqa: F811
     console.login()
     _, _, body = console.req("GET", "/review")
-    assert 'src="/takes/418/audio"' in body and body.count("<audio") == 1          # only the play with a recording
+    assert 'src="/takes/418/audio"' in body and body.count("<audio") == 2          # one per recording (418 + the overlong take)

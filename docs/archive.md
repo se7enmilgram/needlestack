@@ -91,7 +91,7 @@ recording of … / deleted) instead of its buttons until the keeper makes it so,
 
 Two things at the top of the page do many at once (CLI `needlestack unfiled --accept` / `--flush`), each only on the recordings the page listed that still qualify, one operation each:
 
-- **Accept all** labelled recordings: a set-aside play with a record and side is brought back (`restorePlay`), unless it holds more music than that side can (the keeper's limit: a set that ended on that record isn't that side); a too-long one is filed anyway (`fileTake`). Each such card also has its own Accept.
+- **Accept all** labelled recordings: a set-aside play with a record and side is brought back (`restorePlay`), unless it holds more music than that side can (the keeper's limit: a set that ended on that record isn't that side); too-long ones are left out (decision 88: decide each on its own card). Each such card also has its own Accept.
 - **Delete** the recordings nothing identified: no song heard, no record named, not set aside by hand, and not back to back with another recording (a silent piece between parts of one side is joined, not deleted). The confirmation says how many exist nowhere else.
 The archive component needs `[sessions] dir` and `[site] timezone` (session ids are local time) besides `[archive]`.
 
@@ -243,3 +243,13 @@ Choosing by hand:
 The keeper holds `.keeper.lock` (flock) in the archive root for a whole run; the component's changes take it without
 waiting and answer 409 while a run is under way, so a delete never races a re-rank. A pin naming a take that is gone
 (rejected later, or moved back to `incoming/`) is ignored.
+
+## Not this record (decision 88)
+
+A filed take that isn't its record - a run of 45s filed as one LP side, say - is told so from the Library record page (**Not this record…**, on every take, the master too) or `needlestack take unfile TAKE [--then session|delete]` (`unfileTake`):
+
+1. Its play is set aside in the fingerprint store, so its prints stop counting for that record and the keeper won't file it there again. If the store refuses or is away, nothing changes.
+2. The take moves back to `incoming/` now, its pin removed, marked `unfiled` with the record side it isn't. Review never offers to accept it as that side (Accept all leaves it out).
+3. `then`: `review` leaves it on Review to name, keep or delete; `session` copies it to Sessions; `delete` deletes it now.
+
+Accept all on Review brings back set-aside plays labelled with a side; it no longer files too-long ones (a too-long recording is decided one at a time, and one longer than any vinyl side says so).

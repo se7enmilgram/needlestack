@@ -47,7 +47,7 @@ def fake(monkeypatch):
 def test_every_review_card_links_to_find_with_the_artist(console):  # noqa: F811
     console.login()
     _, _, body = console.req("GET", "/review")
-    assert 'href="/find?item=cand-local%3A77&amp;artist=J.J.+Cale"' in body and "It was a different record" in body
+    assert 'href="/find?item=cand-local%3A77&amp;artist=J.J.+Cale"' in body and "It was a record that isn't in your catalog" in body
 
 
 def test_find_searches_then_one_click_answers_with_the_ref_or_your_record(console):  # noqa: F811
