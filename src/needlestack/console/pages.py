@@ -53,7 +53,7 @@ try{await fetch('/plan/order',{method:'POST',credentials:'same-origin',body:new 
 const r=await fetch('/requests.live',{credentials:'same-origin'});if(r.ok)document.getElementById('live').innerHTML=await r.text()}catch(_){}
 window.nsDrag=false})
 document.addEventListener('input',ev=>{const f=ev.target.form;if(!f||!f.classList.contains('addreq'))return;
-const o=[...f.querySelectorAll('datalist option')].find(x=>x.value===ev.target.value);
+const o=[...(ev.target.list||f).querySelectorAll('option')].find(x=>x.value===ev.target.value);
 f.record_id.value=o?o.dataset.id:'';f.querySelector('button').disabled=!o});
 function nsToast(t,bad){let d=document.getElementById('ns-toast');if(!d){d=document.createElement('div');d.id='ns-toast';document.body.appendChild(d)}
 d.textContent=t;d.className=bad?'bad':'';d.style.opacity=1;clearTimeout(d._t);d._t=setTimeout(()=>d.style.opacity=0,4000)}
