@@ -102,7 +102,7 @@ A lookup with `learn: false` is answered the same way but teaches the store noth
 
 ## <a id="backups"></a>Backups
 
-The library can't be rebuilt from anything else: it is every play you labelled. The store makes a consistent copy every day (`backup_dir`, default `<data>/backup`; `prints-YYYYMMDD.sqlite3` plus `prints-latest.sqlite3`) and keeps `backup_keep` (3). The component action `backup` makes one now. Its status turns yellow when the last backup is more than two days old or failed. Copy `backup_dir` off the host for real safety.
+The library can't be rebuilt from anything else: it is every play you labelled. It backs up like every component that keeps data ([backups.md](backups.md), decision 86): a daily snapshot `prints-YYYYMMDD/` (`prints.sqlite3`, integrity-checked, + `manifest.json`) in `backup_dir` (default `<data>/backup`), the newest `backup_keep` (3) kept, the `backup` action (Back up now), and status yellow when the last backup failed or is over two days old. On a Pi, `<data>/backup` is the same SD card: point `backup_dir` at a NAS mount or another disk.
 
 ## <a id="failure"></a>When the store is unreachable
 

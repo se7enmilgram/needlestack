@@ -171,10 +171,18 @@ class PrintsService:
     def logIdentifications(self, body):
         return 200, self.store.log_ids(body["entries"])
 
+    @property
+    def backups(self):
+        """The library's daily backup (decision 86): needlestack.backup, like every component that keeps data."""
+        if getattr(self, "_backups", None) is None:
+            from needlestack.backup import for_component
+            p = self.cfg["prints"]
+            self._backups = for_component("prints", p, p["data"], dbs=[("prints", str(Path(p["data"]) / "prints.sqlite3"))],
+                                          before=self.store.flush_stats)
+        return self._backups
+
     def backup(self):
-        self.store.flush_stats()
-        p = self.cfg["prints"]
-        return self.store.backup(p["backup_dir"] or str(Path(p["data"]) / "backup"), p["backup_keep"])
+        return self.backups.run()
 
     def record_for(self, marks):
         """The record a pending play's named songs belong to: most distinct titles on it (at least 2, or the only

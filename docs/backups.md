@@ -4,13 +4,13 @@ Every component that keeps data backs itself up (decision 86):
 
 | Component | What | Setting |
 |---|---|---|
-| **prints** | `prints.sqlite3`: `prints-YYYYMMDD.sqlite3` + `prints-latest.sqlite3` | `[prints] backup_dir`, `backup_keep` (3) |
+| **prints** | `prints.sqlite3` | `[prints] backup_dir`, `backup_keep` (3) |
 | **catalog** | `catalog.sqlite3` + `covers/` | `[catalog] backup_dir`, `backup_keep` (7) |
 | **web-api** | the event log, requests and party state (`events.sqlite3`) | `[web_api] backup_dir`, `backup_keep` (7) |
 | **intake** | `intake.sqlite3` + `photos/` + `crops/` | `[intake] backup_dir`, `backup_keep` (7) |
 
 An empty `backup_dir` means `<data>/backup`: on the same disk as the data, which protects against mistakes but not
-against losing the disk. Point it at another disk or a NAS mount if you can.
+against losing the disk. Point it at another disk or a NAS mount on the component's own host if you can (each component writes its own backups; none depends on another to keep them).
 
 Nothing else needs one:
 - **archive** and **sessions** write their audio to their destination (normally a NAS) already.
@@ -28,7 +28,7 @@ Nothing else needs one:
 
 ## What a snapshot is
 
-Each snapshot is a directory, `<backup_dir>/<component>-YYYYMMDD/`. Prints keeps its own single-file layout.
+Each snapshot is a directory, `<backup_dir>/<component>-YYYYMMDD/`.
 
 | Entry | What it is |
 |---|---|

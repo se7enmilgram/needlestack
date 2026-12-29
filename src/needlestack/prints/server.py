@@ -124,14 +124,13 @@ def serve(svc, listen="0.0.0.0:8087", token=None, comp=None):
     return srv
 
 
-BACKUP_STALE_S = 2 * 86400
 
 
 def component(svc, clock=time.time):
     """green: storing plays / N labelled plays. yellow: the catalog can't be read (plays close as pending), events
     pile up for web-api, or the last backup is over two days old or failed. An empty library is not a fault: it's a
     first play waiting (green). Action: backup."""
-    from needlestack.component import Action, Component
+    from needlestack.component import Component
 
     def active():
         st = svc.store.stats()
@@ -147,21 +146,17 @@ def component(svc, clock=time.time):
                     if svc.store.speed_prior else "whole grid"))
         h = svc.store.hit_stats()
         det.append(("hit statistics", f"{h['segments']} segments: {h['chances']} chances, {h['wins']} wins"))
-        last, berr = svc.store.last_backup()
-        det.append(("last backup", time.strftime("%Y-%m-%d %H:%M", time.localtime(last)) if last else "never",
-                    "green" if last and clock() - last < BACKUP_STALE_S and not berr else "yellow"))
-        if berr:
-            return "yellow", f"the last backup failed ({berr})", det
-        if st.get("labelled") and (not last or clock() - last >= BACKUP_STALE_S):
-            return "yellow", "no backup in two days: the library can't be rebuilt", det
+        line, problem = svc.backups.check()
+        det.append(line)
+        if problem and (st.get("labelled") or "failed" in problem):
+            return "yellow", f"{problem}: the library can't be rebuilt", det
         if svc._cat["error"]:
             return "yellow", f"the catalog can't be read ({svc._cat['error']}): plays wait as pending", det
         if waiting >= BACKLOG:
             return "yellow", f"{waiting} events waiting for web-api", det
         building = st.get("building", 0)
         return "green", (f"storing {building} play(s)" if building else f"{st.get('labelled', 0)} labelled plays"), det
-    return Component("prints", active, actions=[Action("backup", "Back up the library now",
-                                                       run=lambda: f"backed up to {svc.backup()}")])
+    return Component("prints", active, actions=[svc.backups.action()])
 
 
 def http_sender(web_api, token):
@@ -214,9 +209,8 @@ def main(argv=None):
                     for pid, rid, st in svc.attribute():
                         print(f"prints: play {pid} attributed to {rid}: {st}", flush=True)
                     svc.store.purge()
-                    last, _ = svc.store.last_backup()
-                    if not last or time.time() - last >= 86400:
-                        print(f"prints: backed up to {svc.backup()}", flush=True)
+                    if svc.backups.due():
+                        print(f"prints: {svc.backup()}", flush=True)
             except Exception as e:
                 print(f"prints: background: {type(e).__name__}: {e}", flush=True)
             time.sleep(3)

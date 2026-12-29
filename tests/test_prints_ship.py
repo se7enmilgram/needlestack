@@ -68,24 +68,25 @@ def test_one_named_song_on_two_records_is_not_attributed(tmp_path):
 def test_backups_are_consistent_and_kept(tmp_path):
     t = [1_800_000_000.0]
     svc = PrintsService(cfg(tmp_path, backup_keep=2), catalog_fetch=lambda: {"albums": [REC]})
-    svc.store.clock = lambda: t[0]
+    svc.backups.clock = lambda: t[0]
     comp = server.component(svc, clock=lambda: t[0])
+    assert comp.status()["active"]["state"] == "green"                      # empty: nothing to lose yet
     stored_play(svc.store, "first")
     s = comp.status()
     assert s["active"]["state"] == "yellow" and "no backup" in s["active"]["reason"]
     for _ in range(3):
         code, body = comp.act("backup")
-        assert code == 200 and "backed up" in body["message"]
+        assert code == 200 and body["message"].startswith("Backed up prints now to")
         t[0] += 86400
     t[0] -= 86400
     d = tmp_path / "prints" / "backup"
-    assert len(sorted(d.glob("prints-[0-9]*.sqlite3"))) == 2 and (d / "prints-latest.sqlite3").exists()
-    copy = sqlite3.connect(d / "prints-latest.sqlite3")
+    snaps = sorted(d.glob("prints-[0-9]*"))
+    assert len(snaps) == 2 and all((p / "manifest.json").exists() for p in snaps)            # backup_keep = 2
+    copy = sqlite3.connect(snaps[-1] / "prints.sqlite3")
     assert copy.execute("SELECT count(*) FROM takes WHERE status = 'labelled'").fetchone()[0] == 1
     assert comp.status()["active"]["state"] == "green"
     t[0] += 3 * 86400
     assert comp.status()["active"]["state"] == "yellow"
-
 
 def test_a_shadow_copy_says_nothing_on_the_feed(tmp_path):
     svc = PrintsService(cfg(tmp_path, events=False), catalog_fetch=lambda: {"albums": [REC]})

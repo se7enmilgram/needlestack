@@ -787,40 +787,6 @@ class PrintStore:
             self.c.commit()
             return {"logged": len(rows)}
 
-    # ---------- backups ----------
-    def backup(self, directory, keep=3):
-        """A consistent copy (SQLite online backup) -> directory/prints-YYYYMMDD.sqlite3 and prints-latest.sqlite3;
-        keeps the newest `keep` dated ones. -> the path."""
-        d = Path(directory)
-        d.mkdir(parents=True, exist_ok=True)
-        day = datetime.fromtimestamp(self.clock(), timezone.utc).strftime("%Y%m%d")
-        path, tmp = d / f"prints-{day}.sqlite3", d / f".prints-{day}.sqlite3.tmp"
-        try:
-            dst = sqlite3.connect(str(tmp))
-            with self.lock:
-                self.c.backup(dst)
-            dst.close()
-            tmp.replace(path)
-            shutil.copyfile(path, d / ".prints-latest.tmp")
-            (d / ".prints-latest.tmp").replace(d / "prints-latest.sqlite3")
-            for old in sorted(d.glob("prints-[0-9]*.sqlite3"))[:-keep]:
-                old.unlink()
-        except Exception as e:
-            with self.lock:
-                self._meta("backup_error", f"{type(e).__name__}: {e}"[:200])
-                self.c.commit()
-            raise
-        with self.lock:
-            self._meta("last_backup", str(self.clock()))
-            self._meta("backup_error", "")
-            self.c.commit()
-        return str(path)
-
-    def last_backup(self):
-        """-> (unix time or None, error or "")."""
-        t = self._meta("last_backup")
-        return (float(t) if t else None), (self._meta("backup_error") or "")
-
     # ---------- lookups ----------
     def rare_max(self):
         if self.clock() - self._rare["at"] < 600 and self._rare["max"] is not None:

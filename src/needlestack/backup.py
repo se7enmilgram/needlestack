@@ -12,6 +12,9 @@ A snapshot is built beside the others as ``.<name>-YYYYMMDD.tmp`` and renamed in
 half-made one never looks real; running again the same day replaces that day's. The newest ``keep`` stay.
 
 The component backs itself up once a day (``due()``, checked every few minutes) and on the ``backup`` action.
+Each component writes to its own ``backup_dir``: put it on another disk or a NAS mount on its host. No component
+depends on another to keep its backups.
+
 When and how the last one went is kept in its own data directory (``backup-state.json``), never at the
 destination, so status answers even when the destination (a NAS) is away: yellow when the last backup failed or is
 over two days old.
@@ -45,10 +48,10 @@ def _human(n):
 
 
 class Backups:
-    def __init__(self, name, dest, keep=7, dbs=(), dirs=(), state=None, clock=time.time, log=print):
+    def __init__(self, name, dest, keep=7, dbs=(), dirs=(), state=None, clock=time.time, log=print, before=None):
         """dbs = [(label, sqlite path)], dirs = [(label, directory)]; state = the JSON file remembering the last run
-        (in the component's own data directory)."""
-        self.name, self.dest, self.keep = name, Path(dest), keep
+        (in the component's own data directory); before() runs first (e.g. flush what's held in memory)."""
+        self.name, self.dest, self.keep, self.before = name, Path(dest), keep, before
         self.dbs, self.dirs = list(dbs), list(dirs)
         self.state_path = Path(state) if state else self.dest / f".{name}-backup-state.json"
         self.clock, self.log = clock, log
@@ -99,6 +102,8 @@ class Backups:
         day = datetime.fromtimestamp(self.clock(), timezone.utc).strftime("%Y%m%d")
         final = self.dest / f"{self.name}-{day}"
         tmp = self.dest / f".{self.name}-{day}.tmp"
+        if self.before:
+            self.before()
         prev = next((p for p in reversed(self.snapshots()) if p != final), None)
         self.dest.mkdir(parents=True, exist_ok=True)
         shutil.rmtree(tmp, ignore_errors=True)
@@ -129,7 +134,8 @@ class Backups:
             shutil.rmtree(p, ignore_errors=True)
         self._save(last=self.clock(), error="", failed_at=None, path=str(final), bytes=total)
         parts = ", ".join(f["name"] + (f" ({f['files']} files)" if "files" in f else "") for f in files) or "nothing yet"
-        return f"Backed up {self.name} now to {final} ({_human(total)}: {parts})."
+        msg = f"Backed up {self.name} now to {final} ({_human(total)}: {parts})."
+        return msg
 
     @staticmethod
     def _copy_db(src, dst):
@@ -218,9 +224,28 @@ class Backups:
             return ("last backup", when, "yellow"), "no backup in two days"
         return ("last backup", f"{when} -> {s.get('path', self.dest)}", "green"), None
 
+    def run_now(self, wait_s=8.0):
+        """The action: start one now; answer with how it went if it finishes within wait_s, else say it's running."""
+        out = {}
+
+        def go():
+            try:
+                out["msg"] = self.run()
+            except Exception as e:
+                out["err"] = e
+        t = threading.Thread(target=go, daemon=True, name=f"{self.name}-backup-now")
+        t.start()
+        t.join(wait_s)
+        if t.is_alive():
+            return (f"Backing up {self.name} now; it's still running. The 'last backup' line on its status shows "
+                    "the result when it's done (usually within a few minutes).")
+        if "err" in out:
+            raise out["err"]
+        return out["msg"]
+
     def action(self):
         from needlestack.component import Action
-        return Action("backup", "Back up now", run=self.run)
+        return Action("backup", "Back up now", run=self.run_now)
 
     def wrap(self, active):
         """A component's active() with the backup line added: a green turns yellow when backups are behind."""
@@ -236,8 +261,8 @@ class Backups:
         return wrapped
 
 
-def for_component(name, section, data_dir, dbs=(), dirs=(), log=print):
+def for_component(name, section, data_dir, dbs=(), dirs=(), log=print, before=None):
     """Backups from a config section with backup_dir / backup_keep (empty dir = <data_dir>/backup)."""
     dest = section.get("backup_dir") or os.path.join(data_dir, "backup")
     return Backups(name, dest, section.get("backup_keep", 7), dbs=dbs, dirs=dirs,
-                   state=os.path.join(data_dir, f"{name}-backup-state.json"), log=log)
+                   state=os.path.join(data_dir, f"{name}-backup-state.json"), log=log, before=before)
