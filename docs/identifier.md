@@ -252,6 +252,22 @@ If a different owned record starts on the same play (a second deck, a quick swap
 notes where to cut: the gap before the new record's first track, else that track's estimated start. The play is
 split there when it closes, and each part is labelled with its own record.
 
+Two more cuts (decision 89), so one play can't hold a record plus whatever was played around it:
+
+- **A side can't start before its first track.** When a record settles, the first of its songs heard must start no
+  later than the side's tracks before it add up to (start tolerance as above). Later than that, something else
+  played first: the play is cut where the side began, and the part before stays unnamed (2026-12-21: take 441,
+  fifty minutes of 45s, had Def3's *Small World* heard from 28 minutes in and was filed as that record,
+  `sequence-a-side-that-begins-late-splits`). Heard where the side puts it, or earlier (a needle dropped mid-side),
+  is no reason to cut (`sequence-a-mid-side-start-is-not-late`). Unknown lengths before the song: no check.
+- **Leaving a settled record ends it.** When a settled record is dropped (songs on none of your records, a
+  recognizer naming another album) or the side starts over undecided, the play is cut at the first song since the
+  last one that fit (`sequence-leaving-a-settled-record-splits`); the part after waits like any unnamed play. A
+  provisional record is dropped without a cut: one song is too little to say where it ended.
+
+The matcher reports these as a step's `split` (`rule`: `late_start` | `left_record`, `at`); `python -m
+needlestack.identifier.replay` replays the rules over the archive's takes and lists what they would change.
+
 ## 4. <a id="announce"></a>Announcements ("I'm putting this on")
 
 Someone says which record is going on: the console's **I'll put it on** for a request, or `announce`. The
@@ -326,7 +342,9 @@ building ──side over──▶ labelled        record + side known, not suspe
 - **Every play ends up attributed (2026-12-08).** A play that isn't labelled keeps the marks it was heard with. When
   its record arrives in the catalog (or after each side, at start-up, and on every catalog refresh), it is labelled
   from those marks: the record with the most distinct heard titles (at least 2, or the only one), a unique best only.
-  `play.labelled` with `how: attributed`.
+  That record must also **explain the play** (decision 89): it holds more than half of the distinct titles heard, and
+  the play fits on one of its sides (the keeper's limit: 1.25 x the side's catalog length + 90 s, else 10 / 15 / 32
+  minutes by format). A play that no record explains stays pending, on Review. `play.labelled` with `how: attributed`.
 - **Records that leave the catalog.** Missing from two catalog fetches in a row (never acted on when the catalog
   looks truncated: under 90% of the last one, or tiny), its plays are detached (`record.detached`) and wait to be
   re-attributed (an undone auto-commit, a renamed record).
@@ -506,6 +524,9 @@ lengths are the catalog's.
 | `sequence-songs-must-share-a-side` | [records](#resolution) | songs on different sides of a lettered record don't fit together |
 | `sequence-one-local-song-is-provisional` | [records](#resolution) | one print match is provisional: the next song not on it drops it |
 | `sequence-settled-record-keeps-through-a-stray` | [records](#resolution) | a settled record survives one song not on any record |
+| `sequence-a-side-that-begins-late-splits` | [records](#resolution) | a side's first track heard late: the play is cut where the side began |
+| `sequence-a-mid-side-start-is-not-late` | [records](#resolution) | a song heard where its side puts it is no reason to cut |
+| `sequence-leaving-a-settled-record-splits` | [records](#resolution) | a dropped settled record ends at the first song not on it |
 | `sequence-dropped-record-is-not-retaken` | [records](#resolution) | a second stray drops it, and it isn't taken again on the side |
 | `sequence-recognizer-album-votes-drop-a-record` | [records](#resolution) | a recognizer naming another album twice drops it sooner |
 | `sequence-local-only-ignores-recognizers` | [records](#resolution) | a source that isn't enabled is ignored |

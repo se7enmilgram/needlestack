@@ -813,6 +813,29 @@
        "settled": {
         "type": "boolean",
         "description": "settled_fit songs fit it in order."
+       },
+       "split": {
+        "type": "object",
+        "description": "Where the play splits after this song (decision 89); absent: no split. late_start: the side began `at` s in; left_record: the settled record stopped at `at` s (null: at this song).",
+        "required": [
+         "rule",
+         "at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+         "rule": {
+          "enum": [
+           "late_start",
+           "left_record"
+          ]
+         },
+         "at": {
+          "type": [
+           "number",
+           "null"
+          ]
+         }
+        }
        }
       }
      }

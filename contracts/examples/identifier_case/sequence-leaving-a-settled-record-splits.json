@@ -1,0 +1,120 @@
+{
+ "v": 1,
+ "case": "sequence-leaving-a-settled-record-splits",
+ "kind": "side_sequence",
+ "section": "resolution",
+ "summary": "A settled record dropped by songs on none of your records ends at the first of them: the play splits there.",
+ "origin": "synthetic",
+ "given": {
+  "catalog": [
+   {
+    "id": "rg:bf263855-1a85-3038-91c2-881becf5fb24",
+    "artist": "Das EFX",
+    "title": "Dead Serious",
+    "tracks": [
+     {
+      "n": "1",
+      "title": "Mic Checka"
+     },
+     {
+      "n": "2",
+      "title": "Jussummen"
+     },
+     {
+      "n": "3",
+      "title": "They Want EFX"
+     },
+     {
+      "n": "4",
+      "title": "Looseys"
+     },
+     {
+      "n": "5",
+      "title": "Dum Dums"
+     },
+     {
+      "n": "6",
+      "title": "East Coast"
+     },
+     {
+      "n": "7",
+      "title": "If Only"
+     },
+     {
+      "n": "8",
+      "title": "Brooklyn to T‐Neck"
+     },
+     {
+      "n": "9",
+      "title": "Klap Ya Handz"
+     },
+     {
+      "n": "10",
+      "title": "Straight Out the Sewer"
+     }
+    ]
+   }
+  ],
+  "config": {
+   "recognizers": [
+    "shazam"
+   ]
+  },
+  "announced": null,
+  "previous_side": null,
+  "songs": [
+   {
+    "source": "shazam",
+    "title": "Mic Checka",
+    "artist": "Das EFX",
+    "at": 0.0
+   },
+   {
+    "source": "shazam",
+    "title": "Jussummen",
+    "artist": "Das EFX",
+    "at": 215.0
+   },
+   {
+    "source": "shazam",
+    "title": "Rock the Bells",
+    "artist": "LL Cool J",
+    "at": 431.0
+   },
+   {
+    "source": "shazam",
+    "title": "I Can't Live Without My Radio",
+    "artist": "LL Cool J",
+    "at": 690.0
+   }
+  ]
+ },
+ "expect": {
+  "steps": [
+   {
+    "record_id": "rg:bf263855-1a85-3038-91c2-881becf5fb24",
+    "side": "?1",
+    "settled": false
+   },
+   {
+    "record_id": "rg:bf263855-1a85-3038-91c2-881becf5fb24",
+    "side": "?1",
+    "settled": true
+   },
+   {
+    "record_id": "rg:bf263855-1a85-3038-91c2-881becf5fb24",
+    "side": "?1",
+    "settled": true
+   },
+   {
+    "record_id": null,
+    "side": null,
+    "settled": false,
+    "split": {
+     "rule": "left_record",
+     "at": 431.0
+    }
+   }
+  ]
+ }
+}

@@ -150,7 +150,11 @@
    {
     "record_id": null,
     "side": null,
-    "settled": false
+    "settled": false,
+    "split": {
+     "rule": "left_record",
+     "at": null
+    }
    }
   ]
  }

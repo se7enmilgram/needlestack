@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import array
 import collections
-import copy
 import json
 import math
 import os
@@ -35,7 +34,7 @@ from .matcher import SideMatcher
 from .outbox import iso
 from .printsclient import Building, Rejected, ShadowBuilding, Unavailable
 from .quality import judge
-from .records import owns, positions, preferences, side_letter
+from .records import START_TOL_S, owns, positions, preferences, side_letter
 from .segment import DROP_DB, FLOOR_DB, SIDE_END_SECS, WIN, Segmenter
 from .titles import hit, key as title_key
 from . import trace as trace_mod
@@ -101,9 +100,7 @@ def track_len(rec, title):
 
 def _probe(m):
     """A copy of a SideMatcher to try a song on without changing the real one (no catalog copy)."""
-    p = copy.copy(m)
-    p.titles, p.pos, p.albums, p.not_this = list(m.titles), list(m.pos), collections.Counter(m.albums), set(m.not_this)
-    return p
+    return m.probe()
 
 
 def archive_status(closed, duration_s):
@@ -730,6 +727,8 @@ class Live:
         rid = st["record_id"]
         if before["record_id"] and rid and rid != before["record_id"]:
             self._record_changed(before, song["title"])
+        elif st.get("split"):
+            self._rule_split(st["split"], song["title"])
         if rid and not p.rejoin_checked:
             self._check_rejoin(p, m, st)
         if source != "local":
@@ -800,21 +799,45 @@ class Live:
     def _record_changed(self, before, title):
         """Another owned record started on this play: note where to cut (the gap before the new record's first
         track, else that track's estimated start). The play is split there when it closes."""
+        self._cut(self._song_start(title), before["record_id"], before["side"], title, "record changed")
+
+    def _rule_split(self, sp, title):
+        """Decision 89: the matcher says the play splits at sp["at"] - late_start (its side began there: what played
+        before isn't it, and stays unnamed) or left_record (the settled record ended there; what follows isn't it)."""
+        p = self.play
+        floor = p.cuts[-1]["t"] if p.cuts else 0.0
+        t0 = sp.get("at")
+        if t0 is None:
+            t0 = self._song_start(sp.get("title") or title)
+        if sp["rule"] == "late_start":
+            if t0 <= floor + START_TOL_S:
+                return                                                   # the side began where this part began
+            self._cut(t0, None, None, None, f"side began late ({sp['why']})")
+        else:
+            self._cut(t0, sp["record_id"], sp["side"], None, sp["why"])
+
+    def _song_start(self, title):
+        """Where `title` started on this play: its mark, else now less the track's elapsed time."""
+        p = self.play
+        starts = [mk["start_t"] for mk in p.marks if mk.get("title") and title_key(mk["title"]) == title_key(title)]
+        return starts[-1] if starts else self.play_t() - (self.t - self.track_start)
+
+    def _cut(self, t0, rid, side, title, why):
+        """Note a cut at t0 (snapped to a gap within 30 s before it): the marks before it, except `title`'s, go to the
+        part before, labelled rid/side (None: unnamed, it waits like any pending play). Split when the play closes."""
         p = self.play
         now_t = self.play_t()
-        starts = [mk["start_t"] for mk in p.marks if mk.get("title") and title_key(mk["title"]) == title_key(title)]
-        t0 = starts[-1] if starts else now_t - (self.t - self.track_start)
         floor = p.cuts[-1]["t"] if p.cuts else 0.0
         gaps = [mk["start_t"] for mk in p.marks if not mk.get("title") and t0 - 30 <= mk["start_t"] <= t0 + 5
                 and mk["start_t"] > floor]
         cut = max(floor + 1.0, min(now_t, gaps[-1] if gaps else t0))
-        mine = lambda mk: bool(mk.get("title")) and title_key(mk["title"]) == title_key(title)   # noqa: E731
-        p.cuts.append({"t": round(cut, 2), "record_id": before["record_id"], "side": before["side"],
-                       "how": p.how, "marks": [mk for mk in p.marks if mk["start_t"] < cut and not mine(mk)]})
+        mine = lambda mk: bool(title) and bool(mk.get("title")) and title_key(mk["title"]) == title_key(title)   # noqa: E731
+        p.cuts.append({"t": round(cut, 2), "record_id": rid, "side": side,
+                       "how": p.how if rid else None, "marks": [mk for mk in p.marks if mk["start_t"] < cut and not mine(mk)]})
         p.marks = [dict(mk, start_t=max(mk["start_t"], round(cut, 2))) for mk in p.marks
                    if mk["start_t"] >= cut or mine(mk)]
         self.fp_skip, self.local_prev = False, None
-        self.log(f"identifier: record changed on play {p.id}: split at {cut:.1f}s ({'gap' if gaps else 'track start'})")
+        self.log(f"identifier: {why} on play {p.id}: split at {cut:.1f}s ({'gap' if gaps else 'track start'})")
 
     def _check_library(self, title):
         """A recognizer named the record: with no labelled play of this side, local lookups can't succeed: stop them
@@ -1134,7 +1157,9 @@ class Live:
                   "current": self.current,
                   "matcher": {"titles": m.titles, "record_id": str(m.record["id"]) if m.record else None,
                               "pos": m.pos, "misfits": m.misfits, "albums": dict(m.albums),
-                              "not_this": sorted(m.not_this)}}
+                              "not_this": sorted(m.not_this), "starts": m.starts,
+                              "late_checked": sorted(m.late_checked), "misfit_at": m.misfit_at,
+                              "misfit_title": m.misfit_title}}
             f.write_text(json.dumps(st))
             self.log(f"identifier: play {p.id} suspended at {st['t']:.0f}s "
                      f"(resumable for {self.cfg['resume_max_gap']:.0f}s)")
@@ -1172,6 +1197,9 @@ class Live:
         ms, m = st["matcher"], self.matcher
         m.titles, m.pos, m.misfits = ms["titles"], ms["pos"], ms["misfits"]
         m.albums, m.not_this = collections.Counter(ms["albums"]), set(ms["not_this"])
+        m.starts = list(ms.get("starts") or [None] * len(m.titles))       # older files: start times unknown
+        m.late_checked = set(ms.get("late_checked") or ([str(ms["record_id"])] if ms["record_id"] else []))
+        m.misfit_at, m.misfit_title = ms.get("misfit_at"), ms.get("misfit_title")
         m.record = m.by_id.get(ms["record_id"]) if ms["record_id"] else None
         self.current = st.get("current")
         self.seg.playing = True

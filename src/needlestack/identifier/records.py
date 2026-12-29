@@ -123,9 +123,11 @@ def which(catalog, artist, titles, prefer=(), exclude=(), at=None, announced=Non
 
 
 def owns(catalog, artist, title):
-    """Is this song on any owned record by this artist?"""
+    """Is this song on any owned record by this artist, or on a compilation ("Various Artists": its songs name their
+    own artists, as fits() allows)? 2026-12-29: Pantera's "The Badge" on The Crow soundtrack counted as a song on
+    none of your records, and two of them dropped the soundtrack mid-side."""
     a = artist_key(artist)
-    return any((not a or a in key(r.get("artist"))) and any(hit(title, t.get("title")) for t in r.get("tracks") or [])
+    return any((not a or a in key(r.get("artist")) or various(r)) and any(hit(title, t.get("title")) for t in r.get("tracks") or [])
                for r in catalog)
 
 
@@ -133,3 +135,79 @@ def preferences(announced=None, previous_side=None, flip_secs=FLIP_SECS):
     """Record ids that win a tie, in order: the announced record, then a side that ended under flip_secs ago."""
     flip = previous_side["record_id"] if previous_side and previous_side["ended_s_ago"] < flip_secs else None
     return tuple(x for x in (announced, flip) if x)
+
+
+# ---------- how long a side can be (decision 80; the keeper's numbers, archive/keeper.py) ----------
+SLACK = (1.25, 90.0)                 # a take may hold 1.25 x its side's catalog length + 90 s ...
+FORMAT_CAP_S = {'7"': 600.0, '10"': 900.0}   # ... or, when that length isn't published, this much by format
+SIDE_CAP_S = 1920.0                  # (anything else: a long LP side; no vinyl side holds more)
+
+
+def side_cap(rec, side=None):
+    """The most music one take of rec's `side` can hold: SLACK over the side's catalog length when every track on it
+    has a published length, else the record's format cap. side=None: the record's longest side (any side it has)."""
+    fmt = FORMAT_CAP_S.get(rec.get("kind"), SIDE_CAP_S)
+    lens, unknown = {}, set()
+    for t in rec.get("tracks") or []:
+        s = side_letter(t.get("n"))
+        if not s:
+            unknown.add("")
+            continue
+        if t.get("len") is None:
+            unknown.add(s)
+        else:
+            lens[s] = lens.get(s, 0.0) + t["len"]
+    caps = {s: SLACK[0] * v + SLACK[1] for s, v in lens.items() if s not in unknown}
+    if side is not None:
+        return caps.get(side, fmt)
+    return max(list(caps.values()) + ([fmt] if unknown or not caps else []))
+
+
+def latest_start(rec, p):
+    """At most how far into its side track p starts: the side's tracks before it (lettered), or every track before it
+    (letterless: the side may open at the first). None when one of those lengths isn't published."""
+    tracks = rec.get("tracks") or []
+    letter = side_letter(tracks[p].get("n"))
+    first = next(i for i, t in enumerate(tracks) if side_letter(t.get("n")) == letter) if letter else 0
+    lens = [t.get("len") for t in tracks[first:p]]
+    return None if any(x is None for x in lens) else float(sum(lens))
+
+
+def late_by(rec, p, at):
+    """Seconds by which track p, heard `at` seconds into a play, starts later than its side allows (rule 1, decision
+    89): something else played before the side began. 0 within START_TOL; None when a length that matters is unknown."""
+    if at is None:
+        return None
+    exp = latest_start(rec, p)
+    if exp is None:
+        return None
+    late = at - exp
+    return late if late > START_TOL_S + START_TOL_FRAC * exp else 0.0
+
+
+def explains(albums, marks, duration=None, strict=True):
+    """The record a play's named songs belong to, or (None, why). The most distinct titles (at least 2, or the only
+    one named), a unique best. strict (decision 89, rule 3): it must hold MORE THAN HALF the titles heard, and the
+    play must fit on one of its sides (side_cap) - a record that holds 2 of 6 songs heard over 50 minutes isn't the
+    record that was played. strict=False: the older rule, for comparisons (identifier.replay)."""
+    titles = {key(m["title"]): m["title"] for m in marks if m.get("title")}
+    if not titles:
+        return None, "no song named"
+    need, scored = min(2, len(titles)), []
+    for a in albums:
+        ks = [keys(t.get("title")) for t in a.get("tracks") or []]
+        n = sum(1 for t in titles.values() if any(hit(t, against=k) for k in ks))
+        if n >= need:
+            scored.append((n, a))
+    if not scored:
+        return None, "no record holds the songs"
+    top = max(n for n, _ in scored)
+    best = [a for n, a in scored if n == top]
+    if len(best) > 1:
+        return None, f"{len(best)} records hold {top} of the songs"
+    rec = best[0]
+    if strict and top * 2 <= len(titles):
+        return None, f"{rec.get('title')} holds only {top} of the {len(titles)} songs heard"
+    if strict and duration and duration > side_cap(rec):
+        return None, f"{duration / 60:.0f} min is longer than any side of {rec.get('title')} ({side_cap(rec) / 60:.0f} min)"
+    return rec, f"{top} of the {len(titles)} songs heard are on {rec.get('title')}"

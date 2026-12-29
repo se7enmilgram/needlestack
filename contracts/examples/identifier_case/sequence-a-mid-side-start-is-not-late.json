@@ -1,0 +1,74 @@
+{
+ "v": 1,
+ "case": "sequence-a-mid-side-start-is-not-late",
+ "kind": "side_sequence",
+ "section": "resolution",
+ "summary": "A song heard where its side puts it (the tracks before it add up) is no reason to split; a needle drop mid-side neither.",
+ "origin": "synthetic",
+ "given": {
+  "catalog": [
+   {
+    "id": "rg:0d78f9b4-0000-4000-8000-000000000001",
+    "artist": "Joy Division",
+    "title": "Unknown Pleasures",
+    "tracks": [
+     {
+      "n": "A1",
+      "title": "Disorder",
+      "len": 209.0
+     },
+     {
+      "n": "A2",
+      "title": "Day of the Lords",
+      "len": 288.0
+     },
+     {
+      "n": "A3",
+      "title": "Candidate",
+      "len": 185.0
+     },
+     {
+      "n": "A4",
+      "title": "Insight",
+      "len": 244.0
+     }
+    ]
+   }
+  ],
+  "config": {
+   "recognizers": [
+    "shazam"
+   ]
+  },
+  "announced": null,
+  "previous_side": null,
+  "songs": [
+   {
+    "source": "shazam",
+    "title": "Candidate",
+    "artist": "Joy Division",
+    "at": 520.0
+   },
+   {
+    "source": "shazam",
+    "title": "Insight",
+    "artist": "Joy Division",
+    "at": 705.0
+   }
+  ]
+ },
+ "expect": {
+  "steps": [
+   {
+    "record_id": "rg:0d78f9b4-0000-4000-8000-000000000001",
+    "side": "A",
+    "settled": false
+   },
+   {
+    "record_id": "rg:0d78f9b4-0000-4000-8000-000000000001",
+    "side": "A",
+    "settled": true
+   }
+  ]
+ }
+}

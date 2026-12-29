@@ -763,15 +763,15 @@ class PrintStore:
             return {"record_id": str(record_id), "sides": out}
 
     def unattributed(self):
-        """Pending plays with prints and named songs but no record: [(play id, marks)], newest first."""
+        """Pending plays with prints and named songs but no record: [(play id, marks, duration_s)], newest first."""
         with self.lock:
             out = []
             for r in self.c.execute(
-                    "SELECT id, marks FROM takes WHERE side_id IS NULL AND marks IS NOT NULL AND status = 'pending' "
-                    "AND fp_count > 0 ORDER BY id DESC").fetchall():
+                    "SELECT id, marks, duration_s FROM takes WHERE side_id IS NULL AND marks IS NOT NULL "
+                    "AND status = 'pending' AND fp_count > 0 ORDER BY id DESC").fetchall():
                 m = json.loads(r[1])
                 if any(x.get("title") for x in m):
-                    out.append((r[0], m))
+                    out.append((r[0], m, r[2]))
             return out
 
     def log_ids(self, entries):

@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import needlestack.contracts as vc
-from needlestack.identifier.titles import artist_key, hit, key, keys as title_keys
+from needlestack.identifier.titles import artist_key, key
 
 from .store import PrintStore, Refused
 
@@ -184,23 +184,11 @@ class PrintsService:
     def backup(self):
         return self.backups.run()
 
-    def record_for(self, marks):
-        """The record a pending play's named songs belong to: most distinct titles on it (at least 2, or the only
-        one named), a unique best; None when unsure (the prototype's rule)."""
-        titles = {key(m["title"]): m["title"] for m in marks if m.get("title")}
-        if not titles:
-            return None
-        need, scored = min(2, len(titles)), []
-        for a in self.albums():
-            ks = [title_keys(t.get("title")) for t in a.get("tracks") or []]
-            n = sum(1 for t in titles.values() if any(hit(t, against=k) for k in ks))
-            if n >= need:
-                scored.append((n, a))
-        if not scored:
-            return None
-        top = max(n for n, _ in scored)
-        best = [a for n, a in scored if n == top]
-        return best[0] if len(best) == 1 else None
+    def record_for(self, marks, duration=None):
+        """The record a pending play's named songs belong to, or None when unsure: identifier.records.explains
+        (decision 89: it must hold most of the songs heard, and the play must fit one of its sides)."""
+        from needlestack.identifier.records import explains
+        return explains(self.albums(), marks, duration)[0]
 
     def join_runs(self):
         """Decision 82: pending plays, back to back, whose songs fit one side in order: joined into the first, then
@@ -233,8 +221,8 @@ class PrintsService:
     def attribute(self):
         """File pending plays whose record is now in the catalog. -> [(play id, record id, status)]."""
         out = []
-        for pid, marks in self.store.unattributed():
-            rec = self.record_for(marks)
+        for pid, marks, duration in self.store.unattributed():
+            rec = self.record_for(marks, duration)
             if rec is None:
                 continue
             try:

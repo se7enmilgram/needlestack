@@ -1,0 +1,106 @@
+{
+ "v": 1,
+ "case": "sequence-a-side-that-begins-late-splits",
+ "kind": "side_sequence",
+ "section": "resolution",
+ "summary": "A side's first track heard 28 minutes into a play: the side began there, and what played before isn't it.",
+ "origin": "2026-12-21: take 441, fifty minutes of 45s with Def3's Small World heard from 28 minutes in, was filed as that record",
+ "given": {
+  "catalog": [
+   {
+    "id": "rg:ab4706d3-5e4c-4f87-a373-bf8e6de1931f",
+    "artist": "Def3",
+    "title": "Small World",
+    "tracks": [
+     {
+      "n": "1",
+      "title": "Fill Your Soul"
+     },
+     {
+      "n": "2",
+      "title": "Small World"
+     },
+     {
+      "n": "3",
+      "title": "Serenity"
+     },
+     {
+      "n": "4",
+      "title": "Something Missing"
+     },
+     {
+      "n": "5",
+      "title": "Carry On"
+     },
+     {
+      "n": "6",
+      "title": "Sing"
+     },
+     {
+      "n": "7",
+      "title": "Life's a Trip"
+     },
+     {
+      "n": "8",
+      "title": "Big Picture"
+     },
+     {
+      "n": "9",
+      "title": "S.O.S."
+     },
+     {
+      "n": "10",
+      "title": "Prowl"
+     },
+     {
+      "n": "11",
+      "title": "El Fin Del Mundo"
+     },
+     {
+      "n": "12",
+      "title": "Carry On (remix)"
+     }
+    ]
+   }
+  ],
+  "config": {
+   "recognizers": [
+    "shazam"
+   ]
+  },
+  "announced": null,
+  "previous_side": null,
+  "songs": [
+   {
+    "source": "shazam",
+    "title": "Fill Your Soul",
+    "artist": "Def3",
+    "at": 1687.3
+   },
+   {
+    "source": "shazam",
+    "title": "Small World",
+    "artist": "Def3",
+    "at": 1855.7
+   }
+  ]
+ },
+ "expect": {
+  "steps": [
+   {
+    "record_id": "rg:ab4706d3-5e4c-4f87-a373-bf8e6de1931f",
+    "side": "?1",
+    "settled": false
+   },
+   {
+    "record_id": "rg:ab4706d3-5e4c-4f87-a373-bf8e6de1931f",
+    "side": "?1",
+    "settled": true,
+    "split": {
+     "rule": "late_start",
+     "at": 1687.3
+    }
+   }
+  ]
+ }
+}

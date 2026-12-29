@@ -23,7 +23,10 @@ def side_sequence(given):
     steps = []
     for ev in given["songs"]:
         s = m.heard(ev["source"], ev["title"], ev.get("artist", ""), ev.get("album"), ev.get("record_id"), ev.get("at"))
-        steps.append({k: s[k] for k in ("record_id", "side", "settled")})
+        step = {k: s[k] for k in ("record_id", "side", "settled")}
+        if s.get("split"):
+            step["split"] = {k: s["split"][k] for k in ("rule", "at")}
+        steps.append(step)
     return {"steps": steps}
 
 
