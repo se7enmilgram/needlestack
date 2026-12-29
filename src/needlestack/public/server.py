@@ -16,6 +16,8 @@ listeners: it follows web-api's private event feed and gives the internet a trim
 - ``POST /api/visit`` (postVisit): a page visit, one private log line (visits.py, decision 84).
 - ``GET /api/live/{name}`` (getLiveFile): a file from ``[public] live_dir`` (a document another component rewrites
   often, like the catalog's plays.json: live, so it needs no publish), cached a minute, with Last-Modified.
+- ``GET /hls/{name}`` (getHls): the hls component's playlist and segments from ``[public] hls_dir`` (read-only;
+  decision 85), any origin, CDN cache headers, Range.
 - ``GET /recent.rss`` (getRecent): recently identified tracks.
 - ``GET /...`` (getSite): the site bundle from ``[public] site_dir`` with Surrogate-Key / Surrogate-Control
   (site.py). Empty ``site_dir`` = the page lives elsewhere (GitHub Pages): 404 here.
@@ -53,6 +55,32 @@ VOTE = re.compile(r"^/api/requests/([^/]{1,300})/vote$")
 LIVE = re.compile(r"^/api/live/([A-Za-z0-9][A-Za-z0-9._-]{0,63})$")
 LIVE_TYPES = {".json": "application/json", ".txt": "text/plain; charset=utf-8", ".xml": "application/xml",
               ".rss": "application/rss+xml; charset=utf-8"}
+# /hls/* (getHls, decision 85): the hls component's playlist and segments. Any origin may play it; a CDN keeps
+# segments (epoch-numbered, never reused) for an hour and the playlist for 2 s.
+HLS = re.compile(r"^/hls/([A-Za-z0-9][A-Za-z0-9_-]{0,63}\.(m3u8|ts))$")
+HLS_CORS = (("Access-Control-Allow-Origin", "*"), ("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS"),
+            ("Access-Control-Allow-Headers", "Range"),
+            ("Access-Control-Expose-Headers", "Content-Length, Content-Range, Age, Date"),
+            ("Access-Control-Max-Age", "86400"), ("Timing-Allow-Origin", "*"))
+HLS_TYPES = {
+    "m3u8": ("application/vnd.apple.mpegurl",
+             (("Cache-Control", "no-cache"), ("Surrogate-Control", "max-age=2"), ("Surrogate-Key", "hls hls-playlist"))),
+    "ts": ("video/mp2t", (("Cache-Control", "public, max-age=3599, immutable"), ("Surrogate-Control", "max-age=3599"),
+                          ("Surrogate-Key", "hls hls-segment")))}
+RANGE = re.compile(r"^bytes=(\d*)-(\d*)$")
+
+
+def byte_range(header, size):
+    """A single Range header -> (start, end) inclusive, None for no/ignored range, or False when unsatisfiable."""
+    m = RANGE.match((header or "").strip())
+    if not m or not (m.group(1) or m.group(2)):
+        return None
+    a, b = m.group(1), m.group(2)
+    if not a:
+        n = int(b)
+        return (max(0, size - n), size - 1) if n and size else False
+    start, end = int(a), min(int(b), size - 1) if b else size - 1
+    return (start, end) if start < size and start <= end else False
 
 
 def project(now):
@@ -220,7 +248,8 @@ def component(pub):
 
     def active():
         det = [("following", pub.web), ("event", pub.seq), ("live clients", len(pub._clients)),
-               ("site", pub.site.root if pub.site else "elsewhere (pages)")]
+               ("site", pub.site.root if pub.site else "elsewhere (pages)"),
+               ("hls", pub.cfg["public"]["hls_dir"] or "not served here")]
         if pub.feed_error:
             return "red", f"web-api's feed can't be read ({pub.feed_error})", det
         if pub.now is None:
@@ -300,6 +329,9 @@ def make_handler(pub: Public):
             return body
 
         def do_OPTIONS(self):
+            if urlsplit(self.path).path.startswith("/hls/"):
+                return self._hls_send(204, b"", None, (("Cache-Control", "public, max-age=86400"),
+                                                        ("Surrogate-Control", "max-age=86400")))
             self.send_response(204)
             self._cors()
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
@@ -328,6 +360,8 @@ def make_handler(pub: Public):
             m = LIVE.match(path)
             if m:
                 return self._live(m.group(1))
+            if path == "/hls" or path.startswith("/hls/"):
+                return self._hls(path)
             if path.startswith("/api/") or path.startswith("/component/"):
                 return self._err(404, "no such operation")
             if not pub.site:
@@ -382,6 +416,49 @@ def make_handler(pub: Public):
                 self.send_header("Content-Length", "0")
                 return self.end_headers()
             self._send(200, body, ctype, extra)
+
+        # ---------- /hls/* ----------
+        def _hls_send(self, code, body, ctype, extra=()):
+            self.send_response(code)
+            if ctype:
+                self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            for k, v in HLS_CORS + tuple(extra):
+                self.send_header(k, v)
+            self.end_headers()
+            if self.command != "HEAD" and body:
+                self.wfile.write(body)
+
+        def _hls_err(self, code, text):
+            self._hls_send(code, f"{code} {text}".encode(), "text/plain; charset=utf-8",
+                           (("Cache-Control", "no-store"), ("Surrogate-Control", "max-age=1")))
+
+        def _hls(self, path):
+            import email.utils
+            d = pub.cfg["public"]["hls_dir"]
+            m = HLS.match(path)
+            if not d or not m:
+                return self._hls_err(404, "Not Found")
+            ctype, extra = HLS_TYPES[m.group(2)]
+            try:
+                with open(os.path.join(d, m.group(1)), "rb") as fh:
+                    st = os.fstat(fh.fileno())
+                    body = fh.read()
+            except OSError:
+                return self._hls_err(404, "Not Found")
+            etag = f'"{st.st_mtime_ns:x}-{st.st_size:x}"'
+            extra = extra + (("Last-Modified", email.utils.formatdate(st.st_mtime, usegmt=True)), ("ETag", etag),
+                             ("Accept-Ranges", "bytes"))
+            if self.headers.get("If-None-Match") == etag:
+                return self._hls_send(304, b"", None, extra)
+            r = byte_range(self.headers.get("Range"), len(body))
+            if r is False:
+                return self._hls_send(416, b"", None, (("Content-Range", f"bytes */{len(body)}"),
+                                                        ("Cache-Control", "no-store")))
+            if r:
+                return self._hls_send(206, body[r[0]:r[1] + 1], ctype,
+                                      extra + (("Content-Range", f"bytes {r[0]}-{r[1]}/{len(body)}"),))
+            self._hls_send(200, body, ctype, extra)
 
         def _sse(self):
             q = pub.subscribe()

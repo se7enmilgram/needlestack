@@ -5325,6 +5325,62 @@
      }
     ]
    }
+  },
+  "/hls/{name}": {
+   "get": {
+    "operationId": "getHls",
+    "summary": "The hls component's playlist (*.m3u8) or a segment (*.ts) from [public] hls_dir: any origin, CDN cache headers, Range",
+    "x-component": "public",
+    "x-access": "public",
+    "parameters": [
+     {
+      "name": "name",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}\\.(m3u8|ts)$"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "The playlist or segment",
+      "content": {
+       "application/vnd.apple.mpegurl": {
+        "schema": {
+         "type": "string"
+        }
+       },
+       "video/mp2t": {
+        "schema": {
+         "type": "string",
+         "format": "binary"
+        }
+       }
+      }
+     },
+     "206": {
+      "description": "A single byte range of it"
+     },
+     "304": {
+      "description": "Not modified (If-None-Match)"
+     },
+     "404": {
+      "description": "Error (text: \"404 Not Found\"), never cached",
+      "content": {
+       "text/plain": {
+        "schema": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "416": {
+      "description": "Range not satisfiable"
+     }
+    }
+   }
   }
  }
 }

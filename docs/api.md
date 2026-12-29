@@ -82,6 +82,7 @@ The only internet-facing component ([public.md](public.md)). It follows web-api'
 | `postPublicVote` | `POST /api/requests/{id}/vote` | public | +1 a request: forwarded to `voteRequest` |
 | `postPresence` | `POST /api/presence` | public | Listener heartbeat `{sid, ev, t}` (only when `[public] presence` is on) |
 | `postVisit` | `POST /api/visit` | public | A page visit `{v, p, r}`: one private log line (only when `[public] visits` is on; decision 84) |
+| `getHls` | `GET /hls/{name}` | public | The hls component's playlist (`*.m3u8`) and segments (`*.ts`) from `[public] hls_dir`: any origin, CDN cache headers, Range ([hls.md](hls.md), decision 85) |
 | `getLiveFile` | `GET /api/live/{name}` | public | A live document from `[public] live_dir` (the catalog publisher's plays.json), cached a minute, Last-Modified |
 | `getStream` | `GET /live.mp3` | public | Stream relay (`urls.stream`), at most `max_streams` |
 | `getRecent` | `GET /recent.rss` | public | Recently identified tracks as RSS 2.0 (contract: `needlestack.contracts.rss`); links to `base_url` |

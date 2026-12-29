@@ -33,7 +33,8 @@ Audience: someone with a Raspberry Pi, a USB audio interface and a turntable, wh
 │  sessions  (optional) listening sessions recorded from the tap            │
 │  archive   (optional) best take per side · music-library export           │
 │  console   private web UI over the admin APIs · Components page           │
-│  outputs   (each optional) site-publish · events (MQTT/webhooks) · hls ·  │
+│  hls       (optional) the stream as HLS segments; public serves them      │
+│  outputs   (each optional) site-publish · events (MQTT/webhooks) ·        │
 │            notify · discord · logs                                        │
 └───────────────────────────────────────────────────────────────────────────┘
    static site: GitHub Pages template repo (or served by web-api on the LAN), reads config.json + catalog.json
@@ -58,6 +59,7 @@ Who calls whom (all HTTP, all in [docs/api.md](docs/api.md)):
 | **prints** | next to the identifier (or anywhere) | `prints.sqlite3`: plays, their prints, labels ([docs/prints.md](docs/prints.md)) | core |
 | **web-api** | anywhere (near the stream for the relay) | live state, event log, requests/presence state | core |
 | **catalog** | anywhere | `catalog.db`, `catalog.json`, the review queue | core |
+| **hls** | anywhere that reads the stream | a rolling playlist + segments (tmpfs) for public's `/hls/*` ([docs/hls.md](docs/hls.md)) | optional |
 | **site** | GitHub Pages or web-api (LAN mode) | static assets only | core |
 | **console** | anywhere on the LAN | nothing: a client of the admin APIs | core |
 | **cli** (`needlestack`) | anywhere | nothing: a thin client of the admin APIs | core |
@@ -145,7 +147,7 @@ Docker Compose per component (arm64 + x86 images), profiles for optional parts:
 ```
 docker compose --profile pi up -d                    # capture, icecast, identifier
 docker compose --profile server up -d                # web-api, catalog (or both profiles on one Pi)
-docker compose --profile shazam --profile hls ...    # optional recognizers / outputs
+docker compose --profile hls up -d                   # optional: the stream as HLS (docs/hls.md)
 ```
 
 One `needlestack.toml` ([docs/config.md](docs/config.md)), a section per component; secrets in an env file. Image registry

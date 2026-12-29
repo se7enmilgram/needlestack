@@ -40,3 +40,6 @@ ci = "github"
 # url = "http://localhost:8000/api/v1"
 # model = "Qwen3-VL-8B-Instruct-GGUF"
 # body = { chat_template_kwargs = { enable_thinking = false } }
+
+# [hls]                         # optional (docs/hls.md): the stream as HLS; also set [public] hls_dir = "/hls"
+# enabled = true

@@ -84,3 +84,15 @@ Everything about who is listening and who visits the page happens here, the one 
 - **Live files** (`live_dir`): documents another component rewrites often - the catalog publisher's `plays.json` -
   served at `/api/live/<name>` (json, txt, xml, rss only) with `Cache-Control: public, max-age=60` and
   `Last-Modified` (304 to `If-Modified-Since`), so they change without a site publish.
+
+## HLS (decision 85)
+
+With `[public] hls_dir` set, public serves the hls component's directory read-only at `/hls/*` (getHls).
+
+- Only `*.m3u8` and `*.ts` names are served.
+- Any origin may fetch them (`Access-Control-Allow-Origin: *`).
+- Headers are made for a CDN: the playlist is cached 2 s, segments an hour (their names are never reused).
+- Errors are never cached.
+
+The packaging itself is the hls component's job ([hls.md](hls.md)), so ffmpeg never runs in the internet-facing
+process.

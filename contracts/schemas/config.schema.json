@@ -81,6 +81,12 @@
           "format": "uri",
           "default": "http://archive:8089",
           "description": "The archive component (python -m needlestack.archive.server): a record's takes, choosing a side's master."
+        },
+        "hls": {
+          "type": "string",
+          "format": "uri",
+          "default": "http://hls:8097",
+          "description": "The hls component's status (it serves nothing else; public serves its files)."
         }
       }
     },
@@ -781,6 +787,79 @@
             "::1/128"
           ],
           "description": "Addresses whose X-Forwarded-For is believed: the proxy in front of this component (Tailscale Funnel on the same host = loopback; a CDN or a container network = its addresses)."
+        },
+        "hls_dir": {
+          "type": "string",
+          "default": "",
+          "description": "The hls component's directory (mounted read-only), served at /hls/* (getHls, decision 85). Empty = no HLS here."
+        }
+      }
+    },
+    "hls": {
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "description": "The hls component (docs/hls.md, decision 85): the stream copied into a rolling HLS playlist by ffmpeg.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "upstream": {
+          "type": "string",
+          "default": "",
+          "description": "The MP3 stream to package. Empty = [urls] stream."
+        },
+        "dir": {
+          "type": "string",
+          "default": "/hls",
+          "description": "Where the playlist and segments go (a tmpfs; public serves it as [public] hls_dir)."
+        },
+        "playlist": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}\\.m3u8$",
+          "default": "live.m3u8"
+        },
+        "segment_s": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 10,
+          "default": 4
+        },
+        "list_size": {
+          "type": "integer",
+          "minimum": 3,
+          "maximum": 30,
+          "default": 6
+        },
+        "delete_threshold": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60,
+          "default": 15,
+          "description": "Segments kept after they leave the playlist (players and caches still fetching)."
+        },
+        "read_timeout_s": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 120,
+          "default": 15
+        },
+        "stale_s": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 600,
+          "default": 20,
+          "description": "A playlist older than this is not green; three times this while ffmpeg runs = restart it."
+        },
+        "user_agent": {
+          "type": "string",
+          "default": "needlestack-hls/1",
+          "description": "How it identifies itself to the stream; public's internal_agents skips needlestack-*."
+        },
+        "ffmpeg": {
+          "type": "string",
+          "default": "ffmpeg"
         }
       }
     },
@@ -810,6 +889,7 @@
             "postVisit",
             "getStream",
             "getLiveFile",
+            "getHls",
             "getRecent"
           ],
           "items": {
@@ -890,23 +970,6 @@
               "default": [
                 "*"
               ]
-            }
-          }
-        },
-        "hls": {
-          "type": "object",
-          "additionalProperties": false,
-          "default": {},
-          "properties": {
-            "enabled": {
-              "type": "boolean",
-              "default": false
-            },
-            "segment_s": {
-              "type": "integer",
-              "minimum": 2,
-              "maximum": 10,
-              "default": 6
             }
           }
         },

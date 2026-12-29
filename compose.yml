@@ -9,6 +9,7 @@
 # identifier). Secrets: secrets.env (mode 600), see docs/credentials.md.
 # prints = the fingerprint store: every labelled play's prints (back up its data/prints/backup off the host).
 # intake = photos of records you own, read and filed (a vision model is optional: [intake.reader]).
+# hls = the stream as HLS; public serves it at /hls/* (set [public] hls_dir = "/hls").
 # console = the private admin UI: it answers only from [console] allow, so publish it on a LAN address only.
 x-component: &component
   build: .
@@ -38,6 +39,24 @@ services:
     ports:
       - "${NEEDLESTACK_PUBLIC_PORT:-8094}:8094"
       - "${NEEDLESTACK_PUBLIC_STATUS_PORT:-8095}:8095"     # component status: bind this one to a LAN address
+    volumes:
+      - ${NEEDLESTACK_TOML:-./needlestack.toml}:/config/needlestack.toml:ro
+      - ${NEEDLESTACK_DATA:-./data}:/data
+      - hls:/hls:ro                                          # the hls component's files ([public] hls_dir)
+
+  hls:                          # optional (docs/hls.md): the stream as HLS segments, served by public
+    <<: *component
+    profiles: [hls]
+    build:
+      context: .
+      target: hls
+    image: ${NEEDLESTACK_HLS_IMAGE:-needlestack-hls:local}
+    command: ["python", "-m", "needlestack.hls.server", "--listen", "0.0.0.0:8097"]
+    volumes:
+      - ${NEEDLESTACK_TOML:-./needlestack.toml}:/config/needlestack.toml:ro
+      - hls:/hls
+    ports:
+      - "${NEEDLESTACK_HLS_BIND:-}${NEEDLESTACK_HLS_PORT:-8097}:8097"   # component status only: a LAN address
 
   catalog:
     <<: *component
@@ -69,3 +88,10 @@ services:
       - ${NEEDLESTACK_CONSOLE_DATA:-./console-data}:/data/console   # its own: the set planner; never the components' data
     ports:
       - "${NEEDLESTACK_CONSOLE_BIND:-}${NEEDLESTACK_CONSOLE_PORT:-8090}:8090"
+
+volumes:
+  hls:                          # tmpfs: segments live a minute or two
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=32m
