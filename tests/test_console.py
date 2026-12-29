@@ -20,7 +20,7 @@ OPS = {o["id"]: o for o in vc.operations()}
 CLI_FOR = {"setParty": "party", "fillRequest": "fill", "dropRequest": "drop", "answerQuestion": "answer",
            "confirmCandidate": "confirm", "rejectCandidate": "reject", "answerReview": "review", "lookupRecord": "lookup", "setCover": "cover", "setLengths": "lengths", "addRecord": "add", "updateRecord": "edit", "deleteRecord": "remove", **{o: "intake" for o in ("updateIntake", "fileIntake", "mergeIntake", "dismissIntake", "rotateIntakeItem", "readIntakeItem", "splitIntakeItem", "retryIntakePhoto")},
            "hostRequest": "request", "shareSession": "session", "unshareSession": "session", "startSession": "session", "stopSession": "session", "deleteSession": "session",
-           "pinTake": "take", "unpinTake": "take", "deleteTake": "take", "restorePlay": "restore", "rejectPlay": "discard"}
+           "pinTake": "take", "unpinTake": "take", "deleteTake": "take", "saveTakeSession": "take", "fileTake": "take", "restorePlay": "restore", "rejectPlay": "discard"}
 
 
 # ---------- the console only speaks the contract ----------
@@ -108,6 +108,9 @@ class FakeComponents:
                         {"n": "A3", "title": "Candidate", "heard": False},
                         {"n": "B1", "title": "Shadowplay", "len": 233.1, "heard": False}]
         self.records = {jd["id"]: jd}
+        self.incoming = fixture("api", "listIncoming", "response.json")
+        self.incoming["takes"][1]["take"] = "418"                  # the unnamed play q-21 on Review has a recording
+        self.incoming["takes"][1].pop("saving")
 
     def __call__(self, base, method, path, body=None, token=None, timeout=20):
         self.calls.append((method, path, body, token))
@@ -115,6 +118,12 @@ class FakeComponents:
             return 200, fixture("api", "listPlays", "response.record.json")
         if path.startswith("/takes?"):
             return 200, fixture("api", "listTakes", "response.json")
+        if path == "/incoming":
+            return 200, self.incoming
+        if path.startswith("/takes/") and path.endswith("/session"):
+            return 202, fixture("api", "saveTakeSession", "response.json")
+        if path.startswith("/takes/") and path.endswith("/file"):
+            return 200, fixture("api", "fileTake", "response.json")
         if path.startswith("/takes/"):
             op = "pinTake" if method == "POST" else "unpinTake" if path.endswith("/pin") else "deleteTake"
             return 200, fixture("api", op, "response.json")

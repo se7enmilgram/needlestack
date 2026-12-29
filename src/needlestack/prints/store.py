@@ -64,6 +64,21 @@ WIRE_SOURCE = {"recognizer": "shazam_offset"}           # contract name -> store
 LEN_K_RANGE = (0.9, 1.1)
 PROVISIONAL_HOLD = ("short", "long", "cut", "assumed")
 RETAIN_MIN_S = 60
+SET_ASIDE = "set aside by hand"     # reject()'s note: a person's choice, not the judge's
+
+
+def archive_status(status, note, side_known, duration_s):
+    """A play's status for the archive keeper (archive_index; the prototype's rule, plus set_aside)."""
+    note = note or ""
+    if status == "building":
+        return "recording"
+    if status == "rejected" and note.startswith(SET_ASIDE):
+        return "set_aside"
+    if side_known:
+        return "labelled" if status == "labelled" and not note.startswith("provisional:") else "provisional"
+    if status == "pending":
+        return "suspect" if note.startswith("suspect:") else "pending"
+    return "unknown" if (duration_s or 0) >= RETAIN_MIN_S and "too short" not in note else "rejected"
 
 
 class Refused(Exception):
@@ -475,7 +490,7 @@ class PrintStore:
                 raise Refused(404, f"no play {play_id}")
             if r["status"] in ("building", "rejected"):
                 raise Refused(409, f"play {play_id} is {'still playing' if r['status'] == 'building' else 'already set aside'}")
-            note = f"set aside by hand: {why}" if why else "set aside by hand"
+            note = f"{SET_ASIDE}: {why}" if why else SET_ASIDE
             self._drop(play_id, note[:300])
             self.emit("play.rejected", self._rejected_data(play_id, note))
             self.c.commit()
@@ -609,6 +624,23 @@ class PrintStore:
                     p["tracks"].append({"offset_s": max(0.0, t[0]), **({"title": t[1]} if t[1] else {})})
                 out.append(p)
             return {"plays": out}
+
+    def archive_index(self):
+        """The archive keeper's take index (archive_index contract, decision 81): what the store knows now about every
+        play, as the archive needs it. Archive status is about keeping AUDIO, not fingerprint trust: a play whose
+        side is known is keepable even when its prints are held back or superseded (it ranks against the side's other
+        takes); a play a person set aside is `set_aside` (the keeper keeps its audio unfiled until someone decides);
+        a long play nothing named is `unknown` (kept: rarities no recognizer knows); only noise is `rejected`."""
+        with self.lock:
+            rows = self.c.execute("SELECT k.id, k.status, k.note, k.duration_s, k.qscore, s.record_id, s.side "
+                                  "FROM takes k LEFT JOIN sides s ON s.id = k.side_id").fetchall()
+        takes = {}
+        for r in rows:
+            q = r["qscore"]
+            takes[str(r["id"])] = {"status": archive_status(r["status"], r["note"], bool(r["record_id"]), r["duration_s"]),
+                                   "record_id": r["record_id"], "side": r["side"],
+                                   "quality": None if q is None else max(0.0, min(1.0, float(q)))}
+        return {"v": 1, "generated": self.clock(), "takes": takes}
 
     # ---------- record changes, what's stored, the log ----------
     def split(self, play_id, at_s):

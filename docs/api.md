@@ -117,6 +117,7 @@ The fingerprint store (decision 65): plays and their prints, labelling, retentio
 | `detachRecord` | `POST /plays/detach` | admin | A record left the catalog: its plays go back to unattributed |
 | `splitPlay` | `POST /plays/{id}/split` | admin | Split a building play where another record started: the part before is a play of its own |
 | `listSides` | `GET /sides` | lan | Which sides of a record the library can recognise |
+| `getArchiveIndex` | `GET /archive-index` | lan | The archive keeper's take index (`archive_index` contract), straight from the store (decision 81): per play its archive status (`labelled` / `provisional` when its side is known, `set_aside` when a person set it aside, `pending` / `suspect`, `unknown` for a long play nothing named, `rejected` for noise, `recording`), record, side and quality |
 | `logIdentifications` | `POST /log` | admin | Record identification attempts (local and recognizer) for tuning |
 
 ## catalog
@@ -175,7 +176,11 @@ for no keeper run: while one holds the archive's lock the answer is 409, try aga
 | `listTakes` | `GET /takes?record_id=` | lan | A record's takes, side by side: the master (`best`), fills, spares (with `prune_after`), each with its length, music length, level and the songs heard; `waiting` = takes in `incoming/` already labelled with the record |
 | `pinTake` | `POST /takes/{take}/pin` | admin | Choose this take as its side's master: written beside the takes (`pin.json`); the keeper ranks it first from its next run (minutes: the keeper's gate notices a pin), and the music library export follows |
 | `unpinTake` | `DELETE /takes/{take}/pin` | admin | Let the keeper choose the master again |
-| `deleteTake` | `DELETE /takes/{take}` | admin | Delete a spare now instead of after the grace period; 409 for the master, a fill or a pinned take |
+| `deleteTake` | `DELETE /takes/{take}` | admin | Delete a spare now instead of after the grace period, or an unfiled take (decision 81); 409 for the master, a fill, a pinned take, a take still recording or one being saved as a session |
+| `listIncoming` | `GET /incoming` | lan | Takes the keeper hasn't filed under a side (decision 81), each with `why`: `overlong` (more music than the side holds), `set_aside` (its play was set aside by hand), `waiting` (record not known or not in the catalog yet), `unidentified` (nothing named it); `only_copy` = no session holds a copy. Takes still recording are left out |
+| `getTakeAudio` | `GET /takes/{take}/audio` | admin | The take's FLAC, filed or not, with byte ranges (`Range`) so a player can seek |
+| `saveTakeSession` | `POST /takes/{take}/session` | admin | `{title?}` -> 202: copy an unfiled take to a listening session (lossless `session.flac`, MP3 320k with chapters from the songs heard, cue sheet), then remove it from the archive; `listIncoming` says `saving` meanwhile. 409 while recording, being saved, or filed |
+| `fileTake` | `POST /takes/{take}/file` | admin | File an unfiled take under the record side it was labelled with, however long it is (a pin the keeper honours on its next run); 409 when it has no side, or its play is set aside (bring the play back first) |
 
 ## sessions
 

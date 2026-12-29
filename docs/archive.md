@@ -61,6 +61,26 @@ track lengths, 10 min for a 7", 15 min for a 10" and 32 min for anything else. S
 archive component is yellow while one waits. A pinned take is filed however long it is. To keep the audio, copy
 it to `sessions/` (it isn't a side); then set the play aside, or let a longer catalog length file it.
 
+## Unfiled recordings (decision 81)
+
+Takes the keeper leaves in `incoming/` - too long for their side, set aside by hand (`set_aside`), waiting for their
+record, or never named (`unknown`) - are listed by the archive component (`listIncoming`, with `why`) and shown on
+the console's **Unfiled** page, each with a player (`getTakeAudio`, the FLAC with byte ranges, through the console)
+and the choices:
+
+- **Keep as a session** (`saveTakeSession`): copied to `[sessions] dir` as a listening session - `session.flac`
+  (the take, lossless), `session.mp3` (320k, ID3 chapters from the songs heard), `session.cue`, and `session.json`
+  with `source_take` - then removed from the archive. Done in the background; a failed copy keeps the take.
+- **File it under the side anyway** (`fileTake`): a pin in the side's folder, so the keeper files it however long it is.
+- **Bring the play back** (a set-aside one): the store's `restorePlay`; the index says what it is again.
+- **Delete** (`deleteTake`): says whether a session holds a copy.
+
+Review shows the same player on the card of a play that has a recording, so an unnamed play can be named by ear.
+The archive component needs `[sessions] dir` and `[site] timezone` (session ids are local time) besides `[archive]`.
+
+The take index is the fingerprint store's `getArchiveIndex` (`--index http://<prints>/archive-index`); the gate
+hashes its answer. A file of the same shape still works.
+
 ## When the catalog changes later
 
 Recording happens before the catalog is right: a record gets added after its first play, a side is

@@ -32,8 +32,10 @@
     "provisional",
     "suspect",
     "rejected",
-    "unknown"
-   ]
+    "unknown",
+    "set_aside"
+   ],
+   "description": "What the identifier knows about the take's play. set_aside = a person set the play aside (a skip, a dirty record, a set): the keeper keeps its audio unfiled until someone decides; rejected = noise (too short to be a side): deleted."
   },
   "record_id": {
    "anyOf": [

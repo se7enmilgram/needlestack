@@ -4384,7 +4384,7 @@
   "/takes/{take}": {
    "delete": {
     "operationId": "deleteTake",
-    "summary": "Delete a spare take now (never the master, a fill or a pinned take)",
+    "summary": "Delete a spare or an unfiled take now (never the master, a fill or a pinned take)",
     "x-component": "archive",
     "x-access": "admin",
     "parameters": [
@@ -4889,6 +4889,265 @@
        "application/json": {
         "schema": {
          "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/incoming": {
+   "get": {
+    "operationId": "listIncoming",
+    "summary": "Takes the keeper hasn't filed under a side, and why",
+    "x-component": "archive",
+    "x-access": "lan",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/incoming_page"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/takes/{take}/audio": {
+   "get": {
+    "operationId": "getTakeAudio",
+    "summary": "A take's recording (FLAC), byte ranges for seeking",
+    "x-component": "archive",
+    "x-access": "admin",
+    "parameters": [
+     {
+      "name": "take",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[A-Za-z0-9_-]{1,64}$"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "FLAC",
+      "content": {
+       "audio/flac": {
+        "schema": {
+         "type": "string",
+         "format": "binary"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "416": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     }
+    ]
+   }
+  },
+  "/takes/{take}/session": {
+   "post": {
+    "operationId": "saveTakeSession",
+    "summary": "Move an unfiled take to a listening session",
+    "x-component": "archive",
+    "x-access": "admin",
+    "parameters": [
+     {
+      "name": "take",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[A-Za-z0-9_-]{1,64}$"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": false,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "../schemas/api.schema.json#/$defs/take_session_request"
+       }
+      }
+     }
+    },
+    "responses": {
+     "202": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/take_session"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "409": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     }
+    ]
+   }
+  },
+  "/takes/{take}/file": {
+   "post": {
+    "operationId": "fileTake",
+    "summary": "File an unfiled take under the side it was labelled with, however long",
+    "x-component": "archive",
+    "x-access": "admin",
+    "parameters": [
+     {
+      "name": "take",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[A-Za-z0-9_-]{1,64}$"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/take_changed"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     },
+     "409": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/api.schema.json#/$defs/error"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     }
+    ]
+   }
+  },
+  "/archive-index": {
+   "get": {
+    "operationId": "getArchiveIndex",
+    "summary": "What the store knows now about every take, for the archive keeper",
+    "x-component": "prints",
+    "x-access": "lan",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "../schemas/archive_index.schema.json"
         }
        }
       }

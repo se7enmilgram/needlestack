@@ -138,6 +138,9 @@ class PrintsService:
     def splitPlay(self, id, body):
         return self._do(self.store.split, int(id), body["at_s"])
 
+    def getArchiveIndex(self):
+        return 200, self.store.archive_index()
+
     def listSides(self, record_id):
         return 200, self.store.sides(record_id)
 

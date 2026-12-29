@@ -154,3 +154,9 @@ def test_cli_review_lists_ranked_guesses_and_answers_the_nth(monkeypatch):
     assert sent[-1] == ("POST", "/review/q-7/answer", {"answer": "record", "record": {"record_id": "local:77"}})
     cli.main(["review", "cand-local:77", "not-mine"], out=io.StringIO())
     assert sent[-1][2] == {"answer": "not_mine"}
+
+
+def test_review_plays_the_recording_of_an_unnamed_play(console):  # noqa: F811
+    console.login()
+    _, _, body = console.req("GET", "/review")
+    assert 'src="/takes/418/audio"' in body and body.count("<audio") == 1          # only the play with a recording

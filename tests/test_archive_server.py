@@ -139,3 +139,132 @@ def test_a_take_too_long_for_its_side_turns_the_archive_yellow(arch):
     st = server.component(svc_for(arch), every_s=0).status()
     assert st["active"]["state"] == "yellow" and "too long for their side" in st["active"]["reason"]
     assert {"label": "too long for their side", "value": "1", "state": "yellow"} in st["details"]
+
+
+# ---------- unfiled takes (decision 81) ----------
+
+def unfiled(root, take, **kw):
+    """A take in incoming/ with real-ish audio bytes, as the keeper leaves it."""
+    m = manifest(take, NOW - DAY, **kw)
+    m["marks"] = [{"t": 10.0, "title": "Holly Jolly Christmas", "artist": "Dolly Parton", "source": "shazam_offset"},
+                  {"t": 200.0, "title": "Christmas Is", "artist": "Dolly Parton", "source": "shazam_offset"},
+                  {"t": 230.0, "title": "Christmas Is", "artist": "Dolly Parton", "source": "shazam_offset"}]
+    drop(root, m)
+    (root / "incoming" / f"take-{take}.flac").write_bytes(b"fLaC" + bytes(range(256)) * 40)
+    return m
+
+
+def svc_with_sessions(root, tmp_path, encoded=None):
+    def encode(src, d, title, chs):
+        import shutil
+        shutil.copyfile(src, d / "session.flac")
+        (d / "session.mp3").write_bytes(b"ID3")
+        (d / "session.cue").write_text("TITLE")
+        if encoded is not None:
+            encoded.append((title, chs))
+    cfg = vc.load_config({"archive": {"root": str(root)}, "sessions": {"dir": str(tmp_path / "sessions")},
+                          "site": {"timezone": "America/Denver"}})
+    return server.ArchiveService(cfg, clock=lambda: NOW, encode=encode)
+
+
+def wait_saved(s, take):
+    import time
+    for _ in range(200):
+        if take not in s.saving:
+            return
+        time.sleep(0.01)
+    raise AssertionError("still saving")
+
+
+def test_list_incoming_says_why(arch, tmp_path):
+    unfiled(arch, "8", seconds=2200, music=(5, 2130))
+    Keeper(arch).run(now=NOW, limit=lambda rid, side: 600)                     # overlong: stays unfiled
+    unfiled(arch, "9", status="pending")
+    m = unfiled(arch, "10", status="pending")
+    m["status"] = "set_aside"
+    (arch / "incoming/take-10.json").write_text(json.dumps(m))
+    code, b = svc_with_sessions(arch, tmp_path).listIncoming()
+    assert code == 200 and not vc.errors("api#/$defs/incoming_page", b)
+    why = {t["take"]: t["why"] for t in b["takes"]}
+    assert why == {"8": "overlong", "9": "waiting", "10": "set_aside"}
+    t8 = next(t for t in b["takes"] if t["take"] == "8")
+    assert t8["overlong"]["limit_s"] == 600 and t8["only_copy"] and t8["songs"] == ["Holly Jolly Christmas", "Christmas Is"]
+
+
+def test_take_audio_is_served_in_ranges(arch, tmp_path):
+    unfiled(arch, "9", status="pending")
+    s = svc_with_sessions(arch, tmp_path)
+    srv = server.serve(s, "127.0.0.1:0", token="t")
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+    try:
+        req = urllib.request.Request(base + "/takes/9/audio", headers={"Authorization": "Bearer t", "Range": "bytes=4-9"})
+        with urllib.request.urlopen(req, timeout=5) as r:
+            assert r.status == 206 and r.read() == bytes(range(6)) and r.headers["Content-Range"].endswith(f"/{4 + 256 * 40}")
+        req = urllib.request.Request(base + "/takes/2/audio", headers={"Authorization": "Bearer t"})     # a filed one too
+        with urllib.request.urlopen(req, timeout=5) as r:
+            assert r.status == 200 and r.headers["Content-Type"] == "audio/flac"
+        with pytest.raises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(urllib.request.Request(base + "/takes/9/audio"), timeout=5)
+        assert e.value.code == 401
+    finally:
+        srv.shutdown()
+
+
+def test_save_as_session_copies_then_removes_the_take(arch, tmp_path):
+    unfiled(arch, "9", status="pending")
+    enc = []
+    s = svc_with_sessions(arch, tmp_path, enc)
+    code, b = s.saveTakeSession("9", body={"title": "A live set"})
+    assert code == 202 and not vc.errors("api#/$defs/take_session", b)
+    wait_saved(s, "9")
+    d = tmp_path / "sessions" / b["session"]
+    doc = json.loads((d / "session.json").read_text())
+    assert doc["source_take"] == "9" and doc["title"] == "A live set" and doc["id"] == b["session"]
+    off = 20.0                                                                  # manifest(): take_start = start + 20
+    assert [(c["title"], c["start_s"]) for c in doc["chapters"]] == [("Holly Jolly Christmas", 0.0), ("Christmas Is", 200 + off)]
+    assert not (arch / "incoming/take-9.flac").exists() and not (arch / "incoming/take-9.json").exists()
+    assert b["session"] == "20270114-010000"                                    # 08:00 UTC, in local time (America/Denver)
+
+
+def test_a_failed_save_keeps_the_take(arch, tmp_path):
+    unfiled(arch, "9", status="pending")
+    cfg = vc.load_config({"archive": {"root": str(arch)}, "sessions": {"dir": str(tmp_path / "sessions")}})
+
+    def broken(src, d, title, chs):
+        raise OSError("disk full")
+    s = server.ArchiveService(cfg, clock=lambda: NOW, encode=broken)
+    code, b = s.saveTakeSession("9")
+    wait_saved(s, "9")
+    assert (arch / "incoming/take-9.flac").exists() and not (tmp_path / "sessions" / b["session"]).exists()
+
+
+def test_file_a_take_however_long_and_never_a_set_aside_one(arch, tmp_path):
+    unfiled(arch, "8", seconds=2200, music=(5, 2130))
+    Keeper(arch).run(now=NOW, limit=lambda rid, side: 600)
+    s = svc_with_sessions(arch, tmp_path)
+    code, b = s.fileTake("8")
+    assert code == 200 and b["pinned"] and not vc.errors("api#/$defs/take_changed", b)
+    Keeper(arch).run(now=NOW, limit=lambda rid, side: 600)
+    assert kept(arch)["8"] == "best"
+    m = unfiled(arch, "10", status="pending")
+    m.update(status="set_aside", record_id=RID, side="A")
+    (arch / "incoming/take-10.json").write_text(json.dumps(m))
+    assert s.fileTake("10")[0] == 409
+    assert s.fileTake("2")[0] == 404                                            # filed already
+
+
+def test_delete_an_unfiled_take_but_not_one_still_recording(arch, tmp_path):
+    unfiled(arch, "9", status="pending")
+    s = svc_with_sessions(arch, tmp_path)
+    code, b = s.deleteTake("9")
+    assert code == 200 and b["deleted"] and b["record_id"] is None and not vc.errors("api#/$defs/take_changed", b)
+    m = unfiled(arch, "11", status="pending")
+    m["audio"]["chunks"] = ["take-11.c000.flac"]
+    (arch / "incoming/take-11.json").write_text(json.dumps(m))
+    assert s.deleteTake("11")[0] == 409
+
+
+def test_set_aside_takes_are_unfiled_and_kept(arch):
+    Keeper(arch).run(index={"2": {"status": "set_aside", "record_id": RID, "side": "A"}}, now=NOW + 400 * DAY)
+    assert (arch / "incoming/take-2.flac").exists() and kept(arch).get("2") is None

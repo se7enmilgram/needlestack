@@ -139,9 +139,12 @@ def parser():
     p.add_argument("-o", "--out", help="download: where to write it (default: the session's title in this directory)")
     p = sub.add_parser("takes", help="a record's archived recordings, side by side: the master, fills, spares")
     p.add_argument("record")
-    p = sub.add_parser("take", help="choose a side's master (pin), let the keeper choose again (unpin), or delete a spare now")
-    p.add_argument("action", choices=["pin", "unpin", "delete"])
+    p = sub.add_parser("take", help="choose a side's master (pin), let the keeper choose again (unpin), delete a spare or an "
+                       "unfiled take now, keep an unfiled take as a listening session, or file it under its side anyway")
+    p.add_argument("action", choices=["pin", "unpin", "delete", "session", "file"])
     p.add_argument("take")
+    p.add_argument("--title", help="session: the session's title")
+    sub.add_parser("unfiled", help="recordings the archive hasn't filed under a record side, and why (decision 81)")
     p = sub.add_parser("plays", help="plays the fingerprint store keeps (--record: one record's, set-aside ones too)")
     p.add_argument("--record")
     p.add_argument("--status", choices=["building", "labelled", "provisional", "pending", "rejected"])
@@ -197,8 +200,8 @@ def main(argv=None, out=None):
         except ValueError as e:
             out.write(f"error: {e}\n")
             return 2
-    if a.cmd in ("takes", "take", "plays", "restore", "discard"):
-        base = cfg["urls"]["archive" if a.cmd in ("takes", "take") else "prints"]
+    if a.cmd in ("takes", "take", "plays", "restore", "discard", "unfiled"):
+        base = cfg["urls"]["archive" if a.cmd in ("takes", "take", "unfiled") else "prints"]
         try:
             return recordings(a, base, os.environ.get("NEEDLESTACK_ADMIN_TOKEN") or None, out,
                               (lambda body: out.write(json.dumps(body, indent=1, ensure_ascii=False) + "\n")) if a.json else None)
@@ -332,16 +335,34 @@ def recordings(a, base, tok, out, show):
         if not b["sides"]:
             out.write("no recordings of this record\n")
         return 0
-    if a.cmd == "take":
-        method, path = {"pin": ("POST", f"/takes/{a.take}/pin"), "unpin": ("DELETE", f"/takes/{a.take}/pin"),
-                        "delete": ("DELETE", f"/takes/{a.take}")}[a.action]
-        code, b = call(base, method, path, None, tok)
+    if a.cmd == "unfiled":
+        code, b = call(base, "GET", "/incoming")
         if code != 200:
             return fail(out, code, b)
+        if show:
+            show(b)
+            return 0
+        for t in b["takes"]:
+            out.write(f"  {t['take']:>12}  {t['why']:<12}  {t['recorded'][:16]}  {_hms(t.get('music_s', t['seconds']))}"
+                      + (f"  {t['record_id']} side {t['side']}" if t.get("record_id") else "")
+                      + ("  (only copy)" if t["only_copy"] else "") + (f"  heard: {', '.join(t['songs'][:4])}" if t["songs"] else "") + "\n")
+        if not b["takes"]:
+            out.write("nothing unfiled\n")
+        return 0
+    if a.cmd == "take":
+        method, path = {"pin": ("POST", f"/takes/{a.take}/pin"), "unpin": ("DELETE", f"/takes/{a.take}/pin"),
+                        "delete": ("DELETE", f"/takes/{a.take}"), "session": ("POST", f"/takes/{a.take}/session"),
+                        "file": ("POST", f"/takes/{a.take}/file")}[a.action]
+        body = ({"title": a.title} if a.title else {}) if a.action == "session" else None
+        code, b = call(base, method, path, body, tok)
+        if code not in (200, 202):
+            return fail(out, code, b)
         out.write(json.dumps(b) + "\n" if show else {
-            "pin": f"take {a.take} is side {b['side']}'s master from the keeper's next run\n",
-            "unpin": f"the keeper chooses side {b['side']}'s master again\n",
-            "delete": f"deleted take {a.take} ({(b.get('bytes') or 0) / 1e6:.0f} MB)\n"}[a.action])
+            "pin": lambda: f"take {a.take} is side {b['side']}'s master from the keeper's next run\n",
+            "unpin": lambda: f"the keeper chooses side {b['side']}'s master again\n",
+            "delete": lambda: f"deleted take {a.take} ({(b.get('bytes') or 0) / 1e6:.0f} MB)\n",
+            "session": lambda: f"saving take {a.take} as session {b['session']} (it leaves the archive once copied)\n",
+            "file": lambda: f"take {a.take} goes under side {b['side']} on the keeper's next run\n"}[a.action]())
         return 0
     if a.cmd == "plays":
         q = {k: v for k, v in (("record_id", a.record), ("status", a.status)) if v}

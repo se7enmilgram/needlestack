@@ -5,7 +5,10 @@
     masters/<record>/<side>/take-N.{flac,json} attributed; one per side has kept = "best", the rest "spare" or "fill"
 
 `index` = what the identifier knows now about each take ({take: {status, record_id, side, quality}}): takes
-recorded before their record was in the catalog get attributed later. Spare takes are deleted `grace_days` after
+recorded before their record was in the catalog get attributed later. It is the fingerprint store's
+`getArchiveIndex` (a URL, decision 81) or a file of the same shape. `set_aside` takes (a person set the play aside)
+stay unfiled in incoming, never pruned, until someone decides (the console's Unfiled page); only `rejected` (noise)
+is deleted. Spare takes are deleted `grace_days` after
 they were recorded; best takes and unattributed takes never are. Records are never pruned.
 
 A best take can start late on the side (the needle went down on song 2). A spare that starts earlier holds songs the
@@ -271,7 +274,13 @@ def signature(root, index=None):
     inc = Path(root) / "incoming"
     entries = sorted([e.name, e.stat().st_size] for e in inc.iterdir() if not e.name.startswith(".")) if inc.is_dir() else []
     idx = None
-    if index and not str(index).startswith(("http://", "https://")) and Path(index).exists():
+    if index and str(index).startswith(("http://", "https://")):
+        import hashlib
+        try:                                 # the store's answer (decision 81): its takes, not its `generated` time
+            idx = hashlib.sha1(json.dumps(_load(str(index)).get("takes"), sort_keys=True).encode()).hexdigest()
+        except (OSError, ValueError):
+            idx = "unreachable"              # the store is down: a run would change nothing it doesn't know
+    elif index and Path(index).exists():
         st = Path(index).stat()
         idx = [st.st_size, round(st.st_mtime, 3)]
     pins = sorted([str(q.relative_to(root)), round(q.stat().st_mtime, 3)] for q in Path(root).glob("masters/*/*/pin.json"))

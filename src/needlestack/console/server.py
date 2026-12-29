@@ -96,9 +96,10 @@ def _lib_back(m, f):
 
 
 def _rec_back(m, f):
-    """Where a take / play change returns: the Library record page it came from (only that), else the Library."""
+    """Where a take / play change returns: the Library record page or the Unfiled page it came from (only those),
+    else the Library."""
     b = f.get("back") or ""
-    return b if re.fullmatch(r"/library/record\?id=[A-Za-z0-9%._~+-]+", b) else "/library"
+    return b if re.fullmatch(r"/library/record\?id=[A-Za-z0-9%._~+-]+|/unfiled", b) else "/library"
 
 
 def _record(f):
@@ -160,6 +161,9 @@ ACTIONS = {
     r"/plays/(?P<id>[0-9]{1,12})/reject": ("rejectPlay", lambda m, f: {"id": m["id"]},
                                           lambda f: {"reason": f["reason"].strip()[:200]} if f.get("reason", "").strip() else {}, _rec_back),
     r"/plays/(?P<id>[0-9]{1,12})/restore": ("restorePlay", lambda m, f: {"id": m["id"]}, lambda f: None, _rec_back),
+    r"/takes/(?P<take>[A-Za-z0-9_-]{1,64})/session": ("saveTakeSession", lambda m, f: {"take": m["take"]},
+                                                      lambda f: {"title": f["title"].strip()[:200]} if f.get("title", "").strip() else {}, "/unfiled"),
+    r"/takes/(?P<take>[A-Za-z0-9_-]{1,64})/file": ("fileTake", lambda m, f: {"take": m["take"]}, lambda f: None, "/unfiled"),
 }
 # a component's action (runComponentAction at that component's URL; the console's own card answers in-process)
 COMPONENT_ACTION = (r"/components/(?P<name>[a-z][a-z0-9-]{0,39})/(?P<action>[a-z][a-z0-9-]{0,39})", "runComponentAction")
@@ -167,9 +171,10 @@ COMPONENT_ACTION = (r"/components/(?P<name>[a-z][a-z0-9-]{0,39})/(?P<action>[a-z
 LOCAL_ACTIONS = {r"/plan/add": "add", r"/plan/clear": "clear", r"/plan/order": "order", r"/plan/(?P<id>[^/]+)/(?P<op>up|down|remove)": "item"}
 VIEWS = {"/requests": "getNow", "/requests.live": "getNow", "/review": "listReview", "/review.live": "listReview", "/library": "getCatalog", "/library/shelf": "getCatalog",
          "/library/shelf.live": "getCatalog", "/library/record": "getCatalog", "/intake": "listIntake", "/intake.live": "listIntake", "/questions": "listQuestions", "/candidates": "listCandidates",
-         "/sessions": "listSessions", "/sessions.live": "listSessions"}
+         "/sessions": "listSessions", "/sessions.live": "listSessions", "/unfiled": "listIncoming"}
 DOWNLOADS = {r"/sessions/(?P<id>[0-9]{8}-[0-9]{6})/audio": "getSessionAudio", r"/sessions/(?P<id>[0-9]{8}-[0-9]{6})/cue": "getSessionCue",
-             r"/covers/(?P<file>[A-Za-z0-9._-]{1,80})": "getCover", r"/intake/crops/(?P<file>[0-9]+-r[0-9]{1,3}\.jpg)": "getIntakeCrop"}
+             r"/covers/(?P<file>[A-Za-z0-9._-]{1,80})": "getCover", r"/intake/crops/(?P<file>[0-9]+-r[0-9]{1,3}\.jpg)": "getIntakeCrop",
+             r"/takes/(?P<take>[A-Za-z0-9_-]{1,64})/audio": "getTakeAudio"}
 # admin reads with a path parameter (each one page): console path -> operationId
 PICKERS = {r"/records/(?P<id>[^/]+)/covers": "listCoverOptions"}
 DONE = {"setParty": "Requests are now {mode}.", "fillRequest": "On deck: the identifier will expect it.", "fillRequest:archive": "Playing it from the archive.", "dropRequest": "Request declined.", "hostRequest": "Added to the queue.",
@@ -186,11 +191,30 @@ DONE = {"setParty": "Requests are now {mode}.", "fillRequest": "On deck: the ide
         "pinTake": "Chosen as the master: the archive keeper makes it so within a few minutes, and the music library follows.",
         "unpinTake": "The archive keeper chooses this side's master again (on its next run).",
         "deleteTake": "Recording deleted.",
+        "saveTakeSession": "Saving it as a session: it moves to Sessions in a minute or two (longer for a long one).",
+        "fileTake": "Filed: the archive keeper puts it under its side within a few minutes, and the music library follows.",
         "restorePlay": "Brought back: its prints are judged again.",
         "rejectPlay": "Set aside: its prints no longer count."}
 
 
 class Console:
+    RECORDED_S = 30.0                                  # how long the archive's list of unfiled takes is reused
+
+    def recorded(self):
+        """Take ids the archive has an unfiled recording of (Review shows a player for those plays); empty when the
+        archive doesn't answer. Cached briefly: Review refreshes every few seconds."""
+        import time
+        hit = getattr(self, "_recorded", None)
+        if hit and time.monotonic() - hit[0] < self.RECORDED_S:
+            return hit[1]
+        try:
+            code, out = self.api("listIncoming")
+            ids = {t["take"] for t in out["takes"]} if code == 200 else set()
+        except Exception:
+            ids = set()
+        self._recorded = (time.monotonic(), ids)
+        return ids
+
     def __init__(self, cfg, api, passphrase):
         c = cfg["console"]
         self.cfg, self.api, self.passphrase = cfg, api, passphrase
@@ -469,10 +493,12 @@ def make_handler(con):
             if path.startswith("/library"):
                 return self._library(path, out, s, msg, err)
             if path in ("/review", "/review.live"):
-                ph = self._review_photos()
+                ph, audio = self._review_photos(), con.recorded()
                 if path == "/review.live":
-                    return self._send(200, pages.review_live(out["items"], s["csrf"], con.tz, ph))
-                return self._send(200, self._page(pages.review(out["items"], s["csrf"], con.tz, con.albums(), ph), msg=msg, err=err))
+                    return self._send(200, pages.review_live(out["items"], s["csrf"], con.tz, ph, audio))
+                return self._send(200, self._page(pages.review(out["items"], s["csrf"], con.tz, con.albums(), ph, audio), msg=msg, err=err))
+            if path == "/unfiled":
+                return self._send(200, self._page(pages.unfiled(out["takes"], s["csrf"], con.tz, con.albums()), msg=msg, err=err))
             if path == "/questions":
                 return self._send(200, self._page(pages.questions(out["questions"], s["csrf"]), msg=msg, err=err))
             if path == "/sessions.live":
@@ -605,17 +631,19 @@ def make_handler(con):
                                               msg=msg, err=err))
 
         def _download(self, op_id, **params):
-            """Stream a file through from its component (never buffered: a session MP3 can be ~1 GB)."""
+            """Stream a file through from its component (never buffered: a session MP3 can be ~1 GB). A player's
+            Range is passed on, so it can seek in a recording."""
             import shutil
+            rng = self.headers.get("Range")
             try:
-                r = con.api.open(op_id, **params)
+                r = con.api.open(op_id, headers={"Range": rng} if rng and re.fullmatch(r"bytes=\d*-\d*", rng) else None, **params)
             except Exception as ex:
                 return self._send(502, self._page(f'<p class="msg err">{pages.e(ex)}</p>'))
             with r:
-                if r.status != 200:
+                if r.status not in (200, 206):
                     return self._send(r.status, self._page(f'<p class="msg err">{r.status}: {pages.e(r.read(500))}</p>'))
-                self.send_response(200)
-                for k in ("Content-Type", "Content-Length", "Content-Disposition", "ETag"):
+                self.send_response(r.status)
+                for k in ("Content-Type", "Content-Length", "Content-Disposition", "ETag", "Accept-Ranges", "Content-Range"):
                     if r.headers.get(k):
                         self.send_header(k, r.headers[k])
                 self.send_header("Cache-Control", "private, max-age=3600" if op_id == "getCover" else "no-store")

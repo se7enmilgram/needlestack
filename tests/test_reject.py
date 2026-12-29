@@ -40,3 +40,18 @@ def test_console_sets_a_play_aside(console):  # noqa: F811
     tok = re.search(r'name="csrf" value="([^"]+)"', body).group(1)
     st, h, _ = console.req("POST", "/plays/1/reject", {"csrf": tok, "back": f"/library/record?id={Q}"})
     assert st == 303 and "Set%20aside" in h["Location"] and console.fake.calls[-1][:3] == ("POST", "/plays/1/reject", {})
+
+
+def test_the_archive_index_keeps_a_set_aside_play_s_audio_for_a_person_to_decide(tmp_path):
+    from needlestack.prints.store import archive_status
+    st = PrintStore(tmp_path / "p.sqlite3", keep=3)
+    pid, _ = stored_play(st, "one")
+    doc = st.archive_index()
+    assert not vc.errors("archive_index", doc) and doc["takes"][str(pid)]["status"] in ("labelled", "provisional")
+    st.reject(pid, "a live set")
+    t = st.archive_index()["takes"][str(pid)]
+    assert t["status"] == "set_aside" and t["record_id"] == RID and t["side"]
+    assert archive_status("rejected", "too short (12 s)", False, 12) == "rejected"          # noise: deleted
+    assert archive_status("rejected", "unfinished", False, 600) == "unknown"                # a long unnamed play: kept
+    assert archive_status("building", None, False, 0) == "recording"
+    assert archive_status("pending", "suspect: thin", False, 300) == "suspect"

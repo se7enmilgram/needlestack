@@ -56,8 +56,9 @@ class Api:
             except ValueError:
                 return r.status, {"error": raw[:200].decode(errors="replace")}
 
-    def open(self, op_id, **params):
-        """A non-JSON GET (a download): -> an open response with .status/.headers/.read(); the caller closes it."""
+    def open(self, op_id, headers=None, **params):
+        """A non-JSON GET (a download): -> an open response with .status/.headers/.read(); the caller closes it.
+        headers: extra request headers (a player's Range)."""
         import urllib.error
         import urllib.request
         op = self.ops[op_id]
@@ -67,7 +68,7 @@ class Api:
             path = path.replace("{" + k + "}", _quote(str(v)))
         base = self.urls[op["component"].replace("-", "_")]
         req = urllib.request.Request(base.rstrip("/") + path,
-                                     headers={"Authorization": f"Bearer {self.token}"} if op["security"] else {})
+                                     headers={**(headers or {}), **({"Authorization": f"Bearer {self.token}"} if op["security"] else {})})
         try:
             return self._open(req)
         except urllib.error.HTTPError as e:

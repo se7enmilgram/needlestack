@@ -3118,10 +3118,24 @@
           "pattern": "^[A-Za-z0-9_-]{1,64}$"
         },
         "record_id": {
-          "$ref": "event.schema.json#/$defs/record_id"
+          "anyOf": [
+            {
+              "$ref": "event.schema.json#/$defs/record_id"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "side": {
-          "$ref": "event.schema.json#/$defs/side"
+          "anyOf": [
+            {
+              "$ref": "event.schema.json#/$defs/side"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "kept": {
           "enum": [
@@ -3175,6 +3189,154 @@
             ]
           }
         ]
+      }
+    },
+    "incoming_take": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "take",
+        "why",
+        "recorded",
+        "seconds",
+        "status",
+        "songs",
+        "only_copy"
+      ],
+      "description": "A take the keeper hasn't filed under a record side (decision 81), and why.",
+      "properties": {
+        "take": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "description": "The take's play id."
+        },
+        "why": {
+          "enum": [
+            "overlong",
+            "set_aside",
+            "waiting",
+            "unidentified"
+          ],
+          "description": "overlong = more music than its side holds; set_aside = its play was set aside by hand; waiting = its record isn't known (or in the catalog) yet; unidentified = nothing named it."
+        },
+        "recorded": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "seconds": {
+          "type": "number",
+          "minimum": 0
+        },
+        "music_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "status": {
+          "$ref": "archive.schema.json#/properties/status"
+        },
+        "record_id": {
+          "anyOf": [
+            {
+              "$ref": "event.schema.json#/$defs/record_id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "side": {
+          "anyOf": [
+            {
+              "$ref": "event.schema.json#/$defs/side"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "overlong": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "music_s",
+            "limit_s"
+          ],
+          "properties": {
+            "music_s": {
+              "type": "number"
+            },
+            "limit_s": {
+              "type": "number"
+            },
+            "why": {
+              "type": "string"
+            }
+          }
+        },
+        "songs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Songs the recognizer heard in it."
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "only_copy": {
+          "type": "boolean",
+          "description": "No session holds a copy: deleting it loses the audio."
+        },
+        "saving": {
+          "type": "boolean",
+          "description": "Being copied to a session right now."
+        }
+      }
+    },
+    "incoming_page": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "takes"
+      ],
+      "properties": {
+        "takes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/incoming_take"
+          }
+        }
+      }
+    },
+    "take_session_request": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
+    },
+    "take_session": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "take",
+        "session"
+      ],
+      "description": "The take is being copied to a listening session (lossless FLAC + MP3 with chapters); it leaves the archive once the copy is complete.",
+      "properties": {
+        "take": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "session": {
+          "type": "string",
+          "pattern": "^[0-9]{8}-[0-9]{6}$"
+        }
       }
     }
   }

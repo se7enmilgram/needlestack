@@ -79,7 +79,7 @@ if(window.nsDrag||document.querySelector('#live details[open]')||(a&&a.closest&&
 try{{const r=await fetch('{refresh}',{{credentials:'same-origin'}});
 if(r.ok){{document.getElementById('live').innerHTML=await r.text()}}}}catch(_){{}}}},4000)</script>""" if refresh else ""
     badge = f'<span class="badge">{review_n}</span>' if review_n else ""
-    links = (f'<nav><a href="/requests">Requests</a><a href="/review">Review{badge}</a><a href="/library">Library</a><a href="/intake">Intake</a><a href="/sessions">Sessions</a><a href="/components">Components</a></nav>'
+    links = (f'<nav><a href="/requests">Requests</a><a href="/review">Review{badge}</a><a href="/library">Library</a><a href="/intake">Intake</a><a href="/sessions">Sessions</a><a href="/unfiled">Unfiled</a><a href="/components">Components</a></nav>'
              '<form method="post" action="/logout"><button>Log out</button></form>') if nav else ""
     note = f'<p class="msg{" err" if err else ""}">{e(msg)}</p>' if msg else ""
     cls = ' class="wide"' if wide else ""
@@ -432,11 +432,18 @@ def _cand(it, c, csrf, act):
             + "</div>")
 
 
-def review_card(it, csrf, tz="UTC", ph=None):
+def player(take):
+    """Listen to an archived take (the archive's FLAC through the console; seeks with byte ranges)."""
+    return (f'<audio class="take" controls preload="none" src="{e(_act("takes", take, "audio"))}"></audio>')
+
+
+def review_card(it, csrf, tz="UTC", ph=None, audio=None):
     act = _act("review", it["id"], "answer")
     meta = [x for x in (_when(it.get("when"), tz), (_mmss(it["duration_s"]) + " played") if it.get("duration_s") else "",
                         ("heard: " + ", ".join(it["heard"])) if it["heard"] else "", "; ".join(it.get("evidence") or [])) if x]
     out = [f'<div class="card"><b>{e(it["prompt"])}</b>' + (f'<div class="muted">{e(" · ".join(meta))}</div>' if meta else "")]
+    if it.get("play_id") is not None and str(it["play_id"]) in (audio or ()):     # its recording, to name it by ear
+        out.append(f'<div class="row">{player(it["play_id"])}</div>')
     if it["kind"] == "which_side" and it.get("sides") and it["candidates"]:
         rid = it["candidates"][0]["record_id"]
         out.append('<div class="row">' + "".join(_btn(act, f'Side {x["side"]} – {x["title"]}', csrf, "go", answer="record",
@@ -472,18 +479,18 @@ def review_card(it, csrf, tz="UTC", ph=None):
     return "".join(out) + "</div>"
 
 
-def review_live(items, csrf, tz="UTC", photos=None):
+def review_live(items, csrf, tz="UTC", photos=None, audio=None):
     """The part of Review that refreshes while a photo is read or a lookup runs. photos = {item id: {"records": intake
-    records taken for it, "pending": photos not read yet}}."""
+    records taken for it, "pending": photos not read yet}}; audio = takes the archive has a recording of."""
     photos = photos or {}
-    return ("".join(review_card(it, csrf, tz, photos.get(it["id"])) for it in items) if items
+    return ("".join(review_card(it, csrf, tz, photos.get(it["id"]), audio) for it in items) if items
             else '<p class="muted">Nothing to review: every play is named and every heard record decided.</p>')
 
 
-def review(items, csrf, tz="UTC", albums=None, photos=None):
+def review(items, csrf, tz="UTC", albums=None, photos=None, audio=None):
     """Everything waiting for a decision, best guesses first, and the records still missing a cover."""
     from . import lookup as L
-    body = L.CSS + f'<div id="live">{review_live(items, csrf, tz, photos)}</div>'
+    body = L.CSS + f'<div id="live">{review_live(items, csrf, tz, photos, audio)}</div>'
     bare_ = bare(albums)
     if bare_:
         body += (f'<details class="card"><summary><b>Records without a cover</b> <span class="muted">({len(bare_)})</span></summary>'
@@ -528,3 +535,45 @@ def cover_picker(rec, options, csrf, left=None, from_library=False):
         how = '<div class="row"><a href="/review">← Review</a><span class="muted">picking one takes you back to Review</span></div>'
     return f'{how}<h3>{e(name)}</h3>{none}<div class="cgrid">{"".join(cards)}</div>'
 
+
+
+WHY = {"overlong": "Too long for its side", "set_aside": "Set aside", "waiting": "Waiting for its record",
+       "unidentified": "Nothing named it"}
+WHY_MORE = {"overlong": "More music than the side holds: a set, a skip that ran on, two sides without a gap.",
+            "set_aside": "Its play was set aside by hand (a skip, a dirty record, a set).",
+            "waiting": "Its record isn't known yet (or isn't in the catalog): name it in Review.",
+            "unidentified": "No recognizer knew it: listen, then name it in Review or keep it as a session."}
+
+
+def unfiled(takes, csrf, tz="UTC", albums=None):
+    """Recordings the archive keeper hasn't filed under a record side (decision 81): listen, then keep one as a
+    session, file it anyway, bring its play back, or delete it."""
+    names = {a["id"]: f'{a["artist"]} – {a["title"]}' for a in albums or []}
+    if not takes:
+        return '<p class="muted">Nothing unfiled: every recording is under its record side.</p>'
+    out = [f'<p class="muted">{len(takes)} recording(s) the archive hasn\'t filed under a record side. They are never '
+           'deleted or put in the music library by themselves.</p>']
+    for t in takes:
+        rec = names.get(t.get("record_id")) or t.get("record_id")
+        head = [_when(t["recorded"], tz), _mmss(t.get("music_s") or t["seconds"]) + " of music",
+                f'{t["bytes"] / 1e6:.0f} MB' if t.get("bytes") else ""]
+        out.append(f'<div class="card"><b>{e(WHY[t["why"]])}</b> <span class="muted">{e(" · ".join(x for x in head if x))}</span>'
+                   + f'<div class="muted">{e((t.get("overlong") or {}).get("why") or WHY_MORE[t["why"]])}</div>'
+                   + (f'<div>Labelled: {e(rec)}' + (f' side {e(t["side"])}' if t.get("side") else "") + "</div>" if rec else "")
+                   + (f'<div class="muted">Heard: {e(", ".join(t["songs"]))}</div>' if t["songs"] else ""))
+        if t.get("saving"):
+            out.append('<div class="muted">Saving as a session…</div></div>')
+            continue
+        out.append(f'<div class="row">{player(t["take"])}</div><div class="row">')
+        out.append(f'<form method="post" action="{e(_act("takes", t["take"], "session"))}" class="row">'
+                   f'<input type="hidden" name="csrf" value="{e(csrf)}"><input name="title" placeholder="Session title (optional)">'
+                   '<button class="go">Keep as a session</button></form>')
+        if t["why"] == "set_aside":
+            out.append(_btn(_act("plays", t["take"], "restore"), "Bring the play back", csrf, back="/unfiled"))
+        elif t.get("record_id") and t.get("side"):
+            out.append(_btn(_act("takes", t["take"], "file"), "File it under the side anyway", csrf))
+        warn = "Its audio exists nowhere else." if t["only_copy"] else "A session holds a copy."
+        out.append(f'<form method="post" action="{e(_act("takes", t["take"], "delete"))}" onsubmit="return confirm(\'Delete this '
+                   f'recording? {e(warn)}\')"><input type="hidden" name="csrf" value="{e(csrf)}">'
+                   '<input type="hidden" name="back" value="/unfiled"><button>Delete</button></form></div></div>')
+    return "".join(out)

@@ -9,7 +9,13 @@ By hand:
   - pinTake: this take is the side's master. Written as `pin.json` beside the takes; the keeper ranks a pinned take
     first on its next run (the gate notices the pin, so that is within minutes) and the library export follows.
   - unpinTake: the keeper chooses again.
-  - deleteTake: a spare, now rather than after the grace period. Never the master, a fill, or a pinned take.
+  - deleteTake: a spare, now rather than after the grace period, or an unfiled take. Never the master, a fill, or a
+    pinned take.
+Unfiled takes (decision 81): `incoming/` holds takes the keeper hasn't filed under a side - too long for it, set
+aside by hand, waiting for their record, or never named. listIncoming says which and why; getTakeAudio plays any
+take (byte ranges, so a player can seek); saveTakeSession moves one to a listening session (`[sessions] dir`:
+lossless session.flac + MP3 with chapters from the songs heard + cue sheet, then the take leaves the archive);
+fileTake files one under the side it was labelled with however long it is (a pin the keeper honours).
 Changes take the keeper's lock (`.keeper.lock` in the archive root) without waiting: while a keeper run holds it the
 answer is 409, try again in a minute. Reads never take it.
 
@@ -27,7 +33,7 @@ from pathlib import Path
 
 import needlestack.contracts as vc
 
-from .keeper import Busy, lock, read_pin, safe
+from .keeper import Busy, lock, music_s, read_pin, safe
 
 TAKE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 ORDER = {"best": 0, "fill": 1, "spare": 2, None: 3}
@@ -42,9 +48,14 @@ def err(code, msg):
 
 
 class ArchiveService:
-    def __init__(self, cfg, clock=time.time):
+    def __init__(self, cfg, clock=time.time, encode=None):
+        from zoneinfo import ZoneInfo
         a = cfg["archive"]
         self.root, self.grace_days, self.clock = Path(a["root"]), a["grace_days"], clock
+        self.sessions = Path(cfg["sessions"]["dir"])
+        self.tz = ZoneInfo(cfg["site"]["timezone"])
+        self.encode = encode or encode_session
+        self.saving = {}                                  # take -> session id, while a copy runs
 
     # ---------- reading ----------
     def _manifests(self, d):
@@ -99,10 +110,13 @@ class ArchiveService:
         waiting = sum(1 for _, m in self._manifests(self.root / "incoming") if m.get("record_id") == record_id)
         return 200, {"record_id": record_id, "sides": sides, "waiting": waiting, "grace_days": self.grace_days}
 
-    def _find(self, take):
+    def _find(self, take, incoming=False):
         if not TAKE.fullmatch(take or ""):
             return None
-        for p in (self.root / "masters").glob(f"*/*/take-{take}.json"):
+        where = [self.root / "incoming" / f"take-{take}.json"] if incoming else []
+        for p in where + list((self.root / "masters").glob(f"*/*/take-{take}.json")):
+            if not p.exists():
+                continue
             try:
                 return p, json.loads(p.read_text())
             except (OSError, ValueError):
@@ -110,7 +124,143 @@ class ArchiveService:
         return None
 
     def _changed(self, p, m, **extra):
-        return {"take": m["take"], "record_id": m["record_id"], "side": m["side"], **extra}
+        return {"take": m["take"], "record_id": m.get("record_id"), "side": m.get("side"), **extra}
+
+    # ---------- unfiled takes (decision 81) ----------
+    def _copies(self):
+        """Takes a session already holds a copy of (session.json `source_take`)."""
+        out = set()
+        for j in self.sessions.glob("*/session.json") if self.sessions.is_dir() else []:
+            try:
+                t = json.loads(j.read_text()).get("source_take")
+            except (OSError, ValueError):
+                continue
+            if t:
+                out.add(str(t))
+        return out
+
+    @staticmethod
+    def why(m):
+        if m.get("overlong"):
+            return "overlong"
+        st = m.get("status")
+        if st == "set_aside":
+            return "set_aside"
+        if st == "unknown":
+            return "unidentified"
+        return "waiting"
+
+    def listIncoming(self, **_):
+        """Takes in incoming/ the keeper hasn't filed, newest first, with why. Takes still recording (chunks not all
+        in) and noise about to be deleted are left out."""
+        copies, out = self._copies(), []
+        for p, m in self._manifests(self.root / "incoming"):
+            if m["audio"].get("chunks") or m.get("status") in ("recording", "rejected"):
+                continue
+            f = p.with_name(m["audio"]["file"])
+            if not f.exists():
+                continue
+            t = {"take": m["take"], "why": self.why(m), "recorded": _iso(m["recorded"]["start"]),
+                 "seconds": m["audio"]["seconds"], "status": m.get("status") or "pending",
+                 "record_id": m.get("record_id"), "side": m.get("side"),
+                 "songs": list(dict.fromkeys(x["title"] for x in m.get("marks") or [] if x.get("title")))[:30],
+                 "only_copy": m["take"] not in copies}
+            if m.get("trim"):
+                t["music_s"] = round(music_s(m), 1)
+            if m.get("overlong"):
+                t["overlong"] = m["overlong"]
+            size = m["audio"].get("bytes")
+            t["bytes"] = size if size is not None else f.stat().st_size
+            if m["take"] in self.saving:
+                t["saving"] = True
+            out.append(t)
+        out.sort(key=lambda t: t["recorded"], reverse=True)
+        return 200, {"takes": out}
+
+    def take_file(self, take):
+        """-> the take's FLAC path (filed or not), or None."""
+        hit = self._find(take, incoming=True)
+        if hit is None:
+            return None
+        f = hit[0].with_name(hit[1]["audio"]["file"])
+        return f if f.exists() and not hit[1]["audio"].get("chunks") else None
+
+    def getTakeAudio(self, take, **_):
+        return (200, self.take_file(take)) if self.take_file(take) else err(404, f"no recording of take {take}")
+
+    def fileTake(self, take, **_):
+        """File an unfiled take under the side it was labelled with, however long: a pin in that side's folder,
+        which the keeper honours on its next run (minutes: its gate notices pins)."""
+        try:
+            with lock(self.root, wait=False):
+                hit = self._find(take, incoming=True)
+                if hit is None or hit[0].parent != self.root / "incoming":
+                    return err(404, f"no unfiled take {take}")
+                p, m = hit
+                if m.get("status") == "set_aside":
+                    return err(409, f"take {take}'s play is set aside: bring the play back first")
+                if not (m.get("record_id") and m.get("side")):
+                    return err(409, f"take {take} isn't labelled with a record side yet: name it in Review")
+                d = self.root / "masters" / safe(m["record_id"]) / safe(m["side"])
+                d.mkdir(parents=True, exist_ok=True)
+                tmp = d / "pin.tmp"
+                tmp.write_text(json.dumps({"take": m["take"], "at": _iso(self.clock())}))
+                os.replace(tmp, d / "pin.json")
+                return 200, self._changed(p, m, pinned=True, kept=m.get("kept"))
+        except Busy:
+            return err(409, "the archive keeper is running: try again in a minute")
+
+    def saveTakeSession(self, take, body=None, **_):
+        """Copy an unfiled take to a listening session in the background, then remove it from the archive."""
+        import threading
+        try:
+            with lock(self.root, wait=False):
+                p = self.root / "incoming" / f"take-{take}.json"
+                if not TAKE.fullmatch(take or "") or not p.exists():
+                    return err(404, f"no unfiled take {take}")
+                m = json.loads(p.read_text())
+                if m["audio"].get("chunks"):
+                    return err(409, f"take {take} is still being recorded")
+                if take in self.saving:
+                    return err(409, f"take {take} is already being saved as session {self.saving[take]}")
+                sid = datetime.fromtimestamp(m["recorded"]["start"], self.tz).strftime("%Y%m%d-%H%M%S")
+                while (self.sessions / sid).exists():
+                    sid = datetime.fromtimestamp(datetime.strptime(sid, "%Y%m%d-%H%M%S").replace(tzinfo=self.tz).timestamp() + 1,
+                                                 self.tz).strftime("%Y%m%d-%H%M%S")
+                (self.sessions / sid).mkdir(parents=True)
+                self.saving[take] = sid
+        except Busy:
+            return err(409, "the archive keeper is running: try again in a minute")
+        title = (body or {}).get("title") or f"Recording {datetime.fromtimestamp(m['recorded']['start'], self.tz):%Y-%m-%d %H:%M}"
+        threading.Thread(target=self._save_session, args=(take, sid, m, title), daemon=True).start()
+        return 202, {"take": take, "session": sid}
+
+    def _save_session(self, take, sid, m, title):
+        d, src = self.sessions / sid, self.root / "incoming" / m["audio"]["file"]
+        try:
+            chs = take_chapters(m, title)
+            self.encode(src, d, title, chs)
+            if (d / "session.flac").stat().st_size != src.stat().st_size:
+                raise OSError("the copy's size differs from the take's")
+            doc = {"v": 1, "id": sid, "title": title, "status": "done", "started": _iso(m["recorded"]["start"]),
+                   "stopped": _iso(m["recorded"]["end"]), "audio_s": m["audio"]["seconds"], "segments": [], "parts": [],
+                   "connected": False, "dropouts": 0, "stopped_by": "you", "chapters": chs,
+                   "bytes": (d / "session.mp3").stat().st_size, "source_take": str(take)}
+            tmp = d / "session.json.tmp"
+            tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=1))
+            os.replace(tmp, d / "session.json")
+            with lock(self.root):                             # the copy is complete: the take leaves the archive
+                pj = self.root / "incoming" / f"take-{take}.json"
+                if pj.exists():
+                    src.unlink(missing_ok=True)
+                    pj.unlink()
+            print(f"saveTakeSession: take {take} -> session {sid}", flush=True)
+        except Exception as e:                                # the take stays; the half-made session goes
+            print(f"saveTakeSession: take {take}: {type(e).__name__}: {e}", flush=True)
+            import shutil
+            shutil.rmtree(d, ignore_errors=True)
+        finally:
+            self.saving.pop(take, None)
 
     # ---------- changes ----------
     def pinTake(self, take, **_):
@@ -145,14 +295,18 @@ class ArchiveService:
             return err(409, "the archive keeper is running: try again in a minute")
 
     def deleteTake(self, take, **_):
-        """A spare, deleted now (audio and manifest). The master, a fill and a pinned take are never deleted here."""
+        """A spare or an unfiled take, deleted now (audio and manifest). The master, a fill and a pinned take are never
+        deleted here, nor a take still recording or being saved as a session."""
         try:
             with lock(self.root, wait=False):
-                hit = self._find(take)
+                hit = self._find(take, incoming=True)
                 if hit is None:
-                    return err(404, f"no take {take} among the masters")
+                    return err(404, f"no take {take}")
                 p, m = hit
-                if m.get("kept") != "spare" or read_pin(p.parent) == m["take"]:
+                unfiled = p.parent == self.root / "incoming"
+                if unfiled and (m["audio"].get("chunks") or take in self.saving):
+                    return err(409, f"take {take} is {'being saved as a session' if take in self.saving else 'still being recorded'}")
+                if not unfiled and (m.get("kept") != "spare" or read_pin(p.parent) == m["take"]):
                     why = "the side's master" if m.get("kept") == "best" else "kept for songs the master lacks" \
                         if m.get("kept") == "fill" else "chosen by hand" if read_pin(p.parent) == m["take"] else "not ranked yet"
                     return err(409, f"take {take} is {why}: only spares are deleted")
@@ -176,6 +330,43 @@ class ArchiveService:
             waiting += 1
             overlong += bool(m.get("overlong"))
         return len(recs), takes, waiting, overlong
+
+
+def take_chapters(m, title):
+    """Chapters from the songs heard in a take (manifest marks: seconds after the identifier's take start), each at
+    its first mention; the first one starts at 0. None heard: one chapter, the title."""
+    rec = m.get("recorded") or {}
+    off = (rec["take_start"] - rec["start"]) if rec.get("take_start") is not None else 0.0
+    total, seen, chs = m["audio"]["seconds"], set(), []
+    for x in sorted(m.get("marks") or [], key=lambda x: x.get("t") or 0):
+        k = (x.get("artist") or "", x.get("title") or "")
+        if not k[1] or k in seen:
+            continue
+        seen.add(k)
+        at = 0.0 if not chs else round(min(max(0.0, x["t"] + off), total), 2)
+        chs.append({"start_s": at, "how": "heard", "play_id": None, "index": len(chs), "title": k[1],
+                    **({"artist": k[0]} if k[0] else {})})
+    chs = chs or [{"start_s": 0.0, "how": "start", "play_id": None, "index": 0, "title": title}]
+    for a, b in zip(chs, chs[1:] + [None]):
+        a["end_s"] = b["start_s"] if b else total
+    return chs
+
+
+def encode_session(src, d, title, chs):
+    """session.flac (a copy), session.mp3 (320k, ID3 chapters), session.cue in folder d."""
+    import shutil
+    import subprocess
+    from .sessions import cue_sheet, ffmetadata
+    shutil.copyfile(src, d / "session.flac")
+    meta = d / ".meta.txt"
+    meta.write_text(ffmetadata(title, chs))
+    try:
+        subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(d / "session.flac"), "-f", "ffmetadata",
+                        "-i", str(meta), "-map", "0:a", "-map_metadata", "1", "-map_chapters", "1", "-c:a", "libmp3lame",
+                        "-b:a", "320k", "-id3v2_version", "3", "-write_xing", "1", str(d / "session.mp3")], check=True)
+    finally:
+        meta.unlink(missing_ok=True)
+    (d / "session.cue").write_text(cue_sheet(title, "session.mp3", chs))
 
 
 # ---------- HTTP ----------
@@ -262,12 +453,68 @@ def make_handler(svc, token=None, comp=None):
                     return self._send(401, {"error": "admin token required"})
             if op["id"] == "listTakes":
                 kw["record_id"] = (query.get("record_id") or [""])[-1][:300]
+            if op["request"]:
+                n = int(self.headers.get("Content-Length") or 0)
+                if n > 65536:
+                    return self._send(413, {"error": "too large"})
+                try:
+                    body = json.loads(self.rfile.read(n) or b"{}") if n else {}
+                except ValueError:
+                    return self._send(422, {"error": "not JSON"})
+                bad = vc.errors(op["request"], body)
+                if bad:
+                    return self._send(422, {"error": bad[0]})
+                kw["body"] = body
             try:
                 code, out = getattr(svc, op["id"])(**kw)
             except Exception as e:                        # never leak a traceback; log it
                 print(f"{op['id']}: {type(e).__name__}: {e}", flush=True)
                 code, out = err(500, "internal error")
+            if code == 200 and isinstance(out, Path):
+                return self._sendfile(out)
             self._send(code, out)
+
+        def _sendfile(self, f):
+            """The FLAC, or one byte range of it (Range: bytes=a-b, a-, -n) so a player can seek."""
+            size = f.stat().st_size
+            start, end, code = 0, size - 1, 200
+            rng = (self.headers.get("Range") or "").replace(" ", "")
+            m = re.fullmatch(r"bytes=(\d*)-(\d*)", rng)
+            if rng and m and (m[1] or m[2]):
+                if m[1]:
+                    start, end = int(m[1]), min(int(m[2]) if m[2] else size - 1, size - 1)
+                else:
+                    start = max(0, size - int(m[2]))
+                if start > end or start >= size:
+                    self.send_response(416)
+                    self.send_header("Content-Range", f"bytes */{size}")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                code = 206
+            self.send_response(code)
+            self.send_header("Content-Type", "audio/flac")
+            self.send_header("Content-Length", str(end - start + 1))
+            self.send_header("Accept-Ranges", "bytes")
+            if code == 206:
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Disposition", f'inline; filename="{f.name}"')
+            self.end_headers()
+            if self.command == "HEAD":
+                return
+            try:
+                with open(f, "rb") as fh:
+                    fh.seek(start)
+                    left = end - start + 1
+                    while left > 0:
+                        b = fh.read(min(1 << 20, left))
+                        if not b:
+                            break
+                        self.wfile.write(b)
+                        left -= len(b)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
 
         do_GET = do_HEAD = do_POST = do_DELETE = do_PUT = do_PATCH = _dispatch
 

@@ -1,0 +1,37 @@
+{
+ "takes": [
+  {
+   "take": "1765900000",
+   "why": "overlong",
+   "recorded": "2026-12-14T00:33:17Z",
+   "seconds": 2125.0,
+   "music_s": 2046.0,
+   "status": "labelled",
+   "record_id": "rg:0d78f9b4-0000-4000-8000-000000000001",
+   "side": "A",
+   "overlong": {
+    "music_s": 2046.0,
+    "limit_s": 600.0,
+    "why": "34.1 min of music, the side holds at most 10.0"
+   },
+   "songs": [
+    "Holly Jolly Christmas"
+   ],
+   "bytes": 219000000,
+   "only_copy": false
+  },
+  {
+   "take": "1765910000",
+   "why": "unidentified",
+   "recorded": "2026-12-15T02:10:00Z",
+   "seconds": 641.5,
+   "music_s": 610.0,
+   "status": "unknown",
+   "record_id": null,
+   "side": null,
+   "songs": [],
+   "only_copy": true,
+   "saving": true
+  }
+ ]
+}
