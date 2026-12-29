@@ -1,0 +1,126 @@
+# Interfaces (proposal)
+
+Status: **proposal**, not yet a decision. It describes how components could offer and meet contracts that other
+components consume, without a plugin framework, a registry service or a message bus.
+
+## Why
+
+Every API operation names one owning component (`x-component` in `contracts/api/openapi.json`) and callers reach it
+through `[urls].<component>`. That ties a contract to a *component name* rather than a *role*. It works while each
+role has one implementation, and it gets in the way as soon as a second one appears:
+
+- The archive keeper's take index had two producers (a prototype file, then the fingerprint store). The swap was
+  easy only because `archive_index` is a document schema that nobody owns.
+- `now` has two producers already: web-api (full, LAN) and public (trimmed, internet).
+- Planned notifiers (web push to open pages, SMS to subscribers) would both consume the feed and offer the same
+  subscribe/unsubscribe surface, with different addresses and delivery.
+
+The aim is to let a component say "I provide X" and "I consume Y", and to test X once for every provider, while
+keeping everything as plain data and configuration.
+
+## Principles
+
+1. **Light.** Interfaces are declarations in `contracts/`, bindings are configuration, compliance is tests.
+   No discovery service, no dynamic loading, no bus.
+2. **Most operations stay private.** A component's own API (catalog curation, intake, sessions, the archive's
+   choices) has one provider by nature and keeps `x-component`. Only boundaries with several providers, several
+   consumers or a real chance of being swapped become interfaces.
+3. **The feed is the bus.** web-api's event feed is already ordered, durable, replayable (`?since=`) and writable
+   (`postEvent`). Fan-out to end users (browsers, phones) is each consuming component's own job.
+4. **Strict out, tolerant in** (unchanged): producers are checked strictly, consumers ignore what they don't know.
+5. **Versions in the name.** `events/1`; a breaking change is `events/2`, and a provider may offer both for a while.
+
+## Inventory: three kinds of boundary
+
+### Component-private APIs (keep as they are)
+
+| Component | Operations | Why private |
+|---|---|---|
+| catalog | 25 (records, review, covers, lengths, lookups, questions, candidates) | one catalog per install |
+| intake | 11 | one intake per install |
+| sessions | 11 (incl. share links) | one owner of the sessions folder |
+| archive | 8 (takes, unfiled, pins) | one owner of the archive's files |
+| prints (lifecycle) | `openPlay` … `rejectPlay`, `splitPlay`, `logIdentifications` | one writer of the store |
+| web-api (party) | requests, votes, party | one party at a time |
+| identifier | `getState`, `announce` | per turntable |
+
+### Shared interfaces (candidates)
+
+| Interface | Operations / documents | Providers today | Consumers today |
+|---|---|---|---|
+| `component/1` | `getComponentStatus`, `runComponentAction` | every component (`x-component: any`) | console Components page, CLI |
+| `events/1` | `getEvents` (JSON + SSE, `?since=`), `postEvent`; `event` schema | web-api; `tests/fakes/feed.py` | outputs, panel, public, catalog, prints, archive, presence bridge |
+| `now/1` | `getNow` / `getPublicNow`; `now` schema | web-api (LAN), public (trimmed) | console, panel, the page, presence bridge |
+| `catalog/1` (read) | `getCatalog`, `getRecord`, `getCover`; `catalog` schema | catalog component; a static `catalog.json` (Pages) | identifier, prints, panel, web-api, intake, archive keeper/export |
+| `take-index/1` | `getArchiveIndex`; `archive_index` schema | prints store; a file of the same shape | archive keeper |
+| `audio/1` | a PCM/MP3 stream: Icecast mount, `getCaptureAudio`, `getStream` (relay) | Icecast, capture tap, public relay | identifier, sessions, outputs |
+| `recent/1` | `getRecent` (RSS with the extension namespace) | public | feed readers, conformance |
+
+`audio/1` is the loosest: it describes a byte stream and its format, not JSON.
+
+### In-process hooks (Python protocols)
+
+| Hook | Shape | Where |
+|---|---|---|
+| recognizer | `name`, `clip_s`, `offsets`, `identify(pcm, rate)` | `identifier/recognizers.py` |
+| output sink | `Sink(types)`: `wants(event)`, `offer(event)`, `latest_only` | `outputs/follow.py` |
+| catalog source | `make_sources(cfg, http)`: MusicBrainz, Discogs, links | `catalog/resolve.py` |
+| panel source | `FeedSource`, `DemoSource` | `panel/feed.py`, `panel/demo.py` |
+| purger | `purge(keys)` (`FastlyPurger`) | `public/site.py` |
+
+These are interfaces too, one process deep. They get the same treatment: a documented protocol, a fake in
+`testkit`, and one test suite every implementation runs.
+
+## Mechanics
+
+1. **`contracts/interfaces.json`**: one entry per interface: name, version, the operations (by operationId), the
+   document schemas, the event types it carries, and a description.
+2. **`x-interface`** on an operation that belongs to an interface; `x-component` stays for private operations. An
+   interface operation can be served by any component that declares the interface.
+3. **Declarations**: each component's `Component(...)` gets `provides=[...]` and `consumes=[...]`, reported on
+   `/component/status`. The Components page shows the wiring and flags a consumer whose interface has no provider.
+4. **Binding**: a consumer resolves an interface to a base URL from `[interfaces] <name> = "<url>"`, falling back to
+   today's `[urls].<component>` for its default provider. Existing installs don't change.
+5. **Conformance per interface**: `tests/contract/interfaces/` holds one suite per interface, parametrized over every
+   provider in the tree (and the fakes). `tools/conformance.py` gains `kind = "interface"` to check a live provider.
+
+## `events/1`: what it adds
+
+- **Consumer positions.** A follower keeps the last `seq` it processed in its own state, so delivery is at least
+  once across restarts, and `seq` is the idempotency key (no duplicate text message after a restart). Today a
+  follower without a position starts at the end and delivery is at most once.
+- **Derived events.** A component may post its own event types (namespaced, e.g. `notify.*`) with `postEvent`;
+  consumers filter by type. Nothing else is needed for components to talk through the feed.
+
+## Worked example: notifiers
+
+Two planned components, web notifications to open pages and SMS to subscribers, both about "on air" moments.
+
+- Both **consume** `events/1` (with a position) and `now/1`, and **provide** `component/1`.
+- Each **owns its fan-out**: the web notifier keeps its connected or subscribed browsers and pushes over SSE or
+  WebSocket (or Web Push); the SMS notifier keeps its subscribers and sends through its provider's own mechanisms
+  (messaging service, opt-out handling, delivery callbacks). Retries live in each one's own outbox.
+- **One rule for "on air"**, documented with the event types (`docs/events.md`) so both announce the same moments.
+  If their rules start to drift, the rule can become a derived event (`notify.on_air`) posted once.
+- **Optional `subscriptions/1`**: subscribe to topics, confirm, unsubscribe, list topics; an admin count and a test
+  send. Each notifier meets it with its own address type (push subscription, phone number) and confirmation step,
+  so the page can offer one consistent flow.
+- **Exposure**: subscribing is an internet-facing write, so it goes through the public component (decision 77),
+  which forwards `/api/notify/*` to the notifier the way it forwards requests and votes.
+- **Privacy**: addresses (phone numbers, push endpoints) stay inside the notifier: never on the feed, in `now`, or
+  in a repository; unsubscribing deletes them.
+
+## Migration (incremental)
+
+1. `component/1` (formalise what `any` already is) and `take-index/1` (two providers exist).
+2. `events/1` with consumer positions; move outputs onto it.
+3. `now/1` and `catalog/1` (static catalog.json as the second provider).
+4. The in-process hooks: protocols + testkit fakes + shared suites.
+5. New components (the notifiers) are written against interfaces from the start.
+
+## Not doing
+
+- A message bus (Redis, NATS, MQTT as the core): the feed covers ordering, replay and fan-in at this scale;
+  MQTT stays an output.
+- A registry or discovery service: configuration says where things are.
+- Dynamic plugin loading: in-process hooks are chosen in configuration from what is installed.

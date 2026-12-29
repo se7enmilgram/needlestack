@@ -86,6 +86,8 @@
 
 ## Open
 
+- **Interfaces: components offering and meeting shared contracts** (proposal, [docs/interfaces.md](docs/interfaces.md)). Most operations stay private to their component; boundaries with several providers or consumers (component status, the event feed with consumer positions, now, catalog reads, the take index, audio, recent) become named, versioned interfaces declared in contracts, bound in configuration and tested once per interface for every provider. No message bus, registry or plugin loader. First users: the planned web and SMS notifiers.
+
 - **Track identification and album identification as separate, linked judgements.** Track ID stays aggressive (every lookup, fast). Album ID builds confidence across tracks; as it rises, track selection weights the album's expected next songs in sequence much more heavily (a prior on the candidates, not a replacement for evidence). Hardest case: albums by the same artist sharing 2-3 tracks in sequence on one side (how common this is in a collection is unmeasured; count it from the catalog). A flip should disambiguate them. Publish both confidences (track, album) on the web API. Builds on the expectation rules (flip / next side / recency / frequency) still to be designed.
 
 - Capture encoder: keep darkice, or ffmpeg only.
