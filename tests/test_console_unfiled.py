@@ -48,3 +48,9 @@ def test_take_audio_streams_through_with_ranges(console, monkeypatch):  # noqa: 
     assert seen == [("http://archive:8089/takes/418/audio", "Bearer admin-tok", "bytes=4-7")]
     console.req("GET", "/takes/418/audio", headers={"Range": "bytes=0-1, 5-6"})                       # odd ranges aren't passed on
     assert seen[-1][2] is None
+
+
+def test_the_page_lets_the_player_load_its_audio(console):  # noqa: F811
+    console.login()
+    _, h, _ = console.req("GET", "/unfiled")
+    assert "media-src 'self'" in h["Content-Security-Policy"]          # default-src none blocks <audio> otherwise

@@ -385,7 +385,7 @@ def make_handler(con):
             self.send_header("Referrer-Policy", "same-origin")   # no-referrer makes browsers send Origin: null on form POSTs
             self.send_header("Content-Security-Policy",
                              "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
-                             "img-src 'self' https: data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'")
+                             "img-src 'self' https: data:; media-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'")
             for k, v in headers:
                 self.send_header(k, v)
             self.end_headers()
