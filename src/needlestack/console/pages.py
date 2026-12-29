@@ -568,7 +568,7 @@ def unfiled(takes, csrf, tz="UTC", albums=None):
         out.append(f'<form method="post" action="{e(_act("takes", t["take"], "session"))}" class="row">'
                    f'<input type="hidden" name="csrf" value="{e(csrf)}"><input name="title" placeholder="Session title (optional)">'
                    '<button class="go">Keep as a session</button></form>')
-        if t["why"] in ("waiting", "unidentified") and albums:                  # identified by ear: name it
+        if albums:                    # identified by ear, or named wrongly: name it (also brings a set-aside play back)
             out.append(f'<form method="post" action="{e(_act("plays", t["take"], "label"))}" class="row addreq">'
                        f'<input type="hidden" name="csrf" value="{e(csrf)}"><input type="hidden" name="record_id" value="">'
                        '<input name="pick" list="ns-albums" placeholder="It was… (artist or title)" autocomplete="off" size="30">'
