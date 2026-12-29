@@ -50,6 +50,9 @@ def test_owned_fit():
     owned = [{"id": RUMOURS, "artist": "Fleetwood Mac", "tracks": T}]
     assert rules.owned_fit(owned, "Fleetwood Mac", SIDE_A[1:3])["id"] == RUMOURS
     assert rules.owned_fit(owned, "Fleetwood Mac", [SIDE_A[2], SIDE_A[1]]) is None
+    again = [SIDE_A[1], SIDE_A[2], SIDE_A[3] + " (Remastered)", SIDE_A[3]]      # one song named twice running
+    assert rules.owned_fit(owned, "Fleetwood Mac", again)["id"] == RUMOURS
+    assert rules.owned_fit(owned, "Fleetwood Mac", [SIDE_A[1], SIDE_A[2], SIDE_A[1]]) is None    # back again: no
     assert rules.owned_fit(owned, "Stevie Nicks", SIDE_A[1:3]) is None
 
 

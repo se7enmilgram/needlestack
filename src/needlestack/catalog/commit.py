@@ -61,7 +61,8 @@ def whole_side(tracks, heard):
 
 
 def owned_fit(records, artist, heard):
-    """An owned record the songs fit (2+ in order, at most one stray), best first; None if none."""
+    """An owned record the songs fit (2+ in order, at most one stray), best first; None if none. The same song named
+    twice in a row (a remaster and the original, 2026-12-29: OK Computer added again) is that song going on."""
     a0 = norm(main_artist(artist))
     best = None
     for r in records:
@@ -69,7 +70,7 @@ def owned_fit(records, artist, heard):
             continue
         idx = positions(r["tracks"], heard)
         pos = [i for i in idx if i is not None]
-        if len(pos) < min(2, len(heard)) or sum(i is None for i in idx) > 1 or not all(b > a for a, b in zip(pos, pos[1:])):
+        if len(pos) < min(2, len(heard)) or sum(i is None for i in idx) > 1 or not all(b >= a for a, b in zip(pos, pos[1:])):
             continue
         if best is None or len(pos) > best[1]:
             best = (r, len(pos))
