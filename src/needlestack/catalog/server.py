@@ -160,7 +160,16 @@ def component(svc, feed=None):
         if waiting >= BACKLOG:
             return "yellow", f"{n} records; {waiting} events waiting for web-api", det
         return "green", f"{n} records", det
-    return Component("catalog", active)
+    bk = getattr(svc, "backups", None)
+    return Component("catalog", bk.wrap(active) if bk else active, actions=[bk.action()] if bk else [])
+
+
+def backups_for(cfg, log=print):
+    """The catalog's daily backup: its database and covers (decision 86)."""
+    from needlestack.backup import for_component
+    c = cfg["catalog"]
+    return for_component("catalog", c, os.path.dirname(os.path.abspath(c["db"])), dbs=[("catalog", c["db"])],
+                         dirs=[("covers", c["covers"])], log=log)
 
 
 def http_sender(web_api, token):
@@ -200,6 +209,7 @@ def main():
     token = os.environ.get("NEEDLESTACK_ADMIN_TOKEN") or None
     svc = CatalogService(cfg, outbox_send=http_sender(cfg["urls"]["web_api"], token) if token else None,
                          label_send=http_labeller(cfg["urls"]["prints"], token) if token else None)
+    svc.backups = backups_for(cfg, log=lambda m: print(m, flush=True)).start()
     gone = svc.sweep_candidates()
     if gone:
         print(f"catalog: {len(gone)} candidate(s) are plays of records you own; removed: {', '.join(gone)}", flush=True)

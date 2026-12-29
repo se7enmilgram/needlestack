@@ -163,7 +163,16 @@ def component(svc, worker=None, check=reader_ok, every_s=60.0, clock=None):
         if busy:
             return "green", f"reading ({busy} waiting)", det
         return "green", "ready for photos", det
-    return Component("intake", active)
+    bk = getattr(svc, "backups", None)
+    return Component("intake", bk.wrap(active) if bk else active, actions=[bk.action()] if bk else [])
+
+
+def backups_for(cfg, log=print):
+    """intake's daily backup: its database, the photos and their crops (decision 86)."""
+    from needlestack.backup import for_component
+    d = cfg["intake"]["data"]
+    return for_component("intake", cfg["intake"], d, dbs=[("intake", os.path.join(d, "intake.sqlite3"))],
+                         dirs=[("photos", os.path.join(d, "photos")), ("crops", os.path.join(d, "crops"))], log=log)
 
 
 def http_proposer(catalog, token):
@@ -202,6 +211,7 @@ def main(argv=None):
     svc = IntakeService(cfg, readers.make(cfg), http_proposer(cfg["urls"]["catalog"], token),
                         lookup=http_lookup(cfg["urls"]["catalog"], token) if token else None)
     worker = svc.start()
+    svc.backups = backups_for(cfg, log=lambda m: print(m, flush=True)).start()
     srv = serve(svc, a.listen, token, component(svc, worker))
     print(f"intake on {a.listen}, reader {svc.reader.name}", flush=True)
     srv.serve_forever()

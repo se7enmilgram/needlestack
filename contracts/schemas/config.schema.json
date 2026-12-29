@@ -563,6 +563,17 @@
           "minimum": 30,
           "default": 600,
           "description": "A single's second side must start within this many seconds of the first side ending."
+        },
+        "backup_dir": {
+          "type": "string",
+          "default": "",
+          "description": "Where daily backups go (docs/backups.md; empty = <data>/backup). Put it on another disk or a NAS if you can."
+        },
+        "backup_keep": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 7,
+          "description": "Daily backups kept."
         }
       }
     },
@@ -613,6 +624,17 @@
             "::1/128"
           ],
           "description": "Addresses whose X-Forwarded-For is believed besides the public component (which proves itself with NEEDLESTACK_PUBLIC_TOKEN). The default is enough when only the public component forwards."
+        },
+        "backup_dir": {
+          "type": "string",
+          "default": "",
+          "description": "Where daily backups go (docs/backups.md; empty = <data>/backup). Put it on another disk or a NAS if you can."
+        },
+        "backup_keep": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 7,
+          "description": "Daily backups kept."
         }
       }
     },
@@ -1334,6 +1356,17 @@
               "description": "Merged into every request, e.g. {chat_template_kwargs = {enable_thinking = false}} for a reasoning model."
             }
           }
+        },
+        "backup_dir": {
+          "type": "string",
+          "default": "",
+          "description": "Where daily backups go (docs/backups.md; empty = <data>/backup). Put it on another disk or a NAS if you can."
+        },
+        "backup_keep": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 7,
+          "description": "Daily backups kept."
         }
       }
     }

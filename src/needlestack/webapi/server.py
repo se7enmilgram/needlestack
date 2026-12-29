@@ -111,7 +111,15 @@ def component(api):
     def active():
         seq, n = api.now["seq"], len(api._clients)
         return "green", f"event {seq}; {n} following live", [("events", seq), ("following live", n)]
-    return Component("web-api", active)
+    bk = getattr(api, "backups", None)
+    return Component("web-api", bk.wrap(active) if bk else active, actions=[bk.action()] if bk else [])
+
+
+def backups_for(cfg, log=print):
+    """web-api's daily backup: the event log, requests and party state (decision 86)."""
+    from needlestack.backup import for_component
+    w = cfg["web_api"]
+    return for_component("web-api", w, os.path.dirname(os.path.abspath(w["db"])), dbs=[("events", w["db"])], log=log)
 
 
 def make_handler(api: WebApi, comp=None):
@@ -359,6 +367,7 @@ def main():
             except Exception as e:
                 print(f"web-api: party tick: {type(e).__name__}: {e}", flush=True)
     threading.Thread(target=tick, daemon=True).start()
+    api.backups = backups_for(cfg, log=lambda m: print(m, flush=True)).start()
 
     def purge():
         while True:

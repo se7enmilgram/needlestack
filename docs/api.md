@@ -25,6 +25,8 @@ side is identified locally.
 
 ## every component
 
+Components that keep data (prints, catalog, web-api, intake) also offer the `backup` action: one snapshot now ([backups.md](backups.md), decision 86).
+
 Decision 60. Each component serves these at its own URL (`x-component: any`).
 
 | operationId | call | access | purpose |

@@ -1,0 +1,51 @@
+# Backups
+
+Every component that keeps data backs itself up (decision 86):
+
+| Component | What | Setting |
+|---|---|---|
+| **prints** | `prints.sqlite3`: `prints-YYYYMMDD.sqlite3` + `prints-latest.sqlite3` | `[prints] backup_dir`, `backup_keep` (3) |
+| **catalog** | `catalog.sqlite3` + `covers/` | `[catalog] backup_dir`, `backup_keep` (7) |
+| **web-api** | the event log, requests and party state (`events.sqlite3`) | `[web_api] backup_dir`, `backup_keep` (7) |
+| **intake** | `intake.sqlite3` + `photos/` + `crops/` | `[intake] backup_dir`, `backup_keep` (7) |
+
+An empty `backup_dir` means `<data>/backup`: on the same disk as the data, which protects against mistakes but not
+against losing the disk. Point it at another disk or a NAS mount if you can.
+
+Nothing else needs one:
+- **archive** and **sessions** write their audio to their destination (normally a NAS) already.
+- **public**, **identifier** and **hls** keep only state that rebuilds itself.
+
+## When
+
+- **Daily:** a component backs itself up when its last backup is a day old, checked every 10 minutes. The first one
+  happens right after it starts.
+- **On demand:** each of these components has a **Back up now** action on the console's Components page (or
+  `needlestack status <component> backup`). It makes the snapshot right away and answers once it's
+  written.
+- **Status:** turns yellow when the last backup failed or is over two days old. The time and any error are kept in
+  the component's own data directory, so status still answers when the destination is unreachable.
+
+## What a snapshot is
+
+Each snapshot is a directory, `<backup_dir>/<component>-YYYYMMDD/`. Prints keeps its own single-file layout.
+
+| Entry | What it is |
+|---|---|
+| `manifest.json` | the component, its version, the time and sizes |
+| `<name>.sqlite3` | each database, from SQLite's online backup: a consistent copy taken while the component runs. It only counts if it passes `PRAGMA integrity_check`. |
+| `<name>/` | each directory, copied. A file unchanged since the previous snapshot is hard-linked to it, so a day costs only what changed. |
+
+- A snapshot is built as `.<component>-YYYYMMDD.tmp` and renamed when it is complete, so a half-made one never looks
+  real.
+- Backing up again the same day replaces that day's snapshot.
+- The newest `backup_keep` snapshots are kept.
+
+## Restoring
+
+1. Stop the component.
+2. Copy `<name>.sqlite3` over its database and delete any `-wal` / `-shm` files beside it.
+3. Copy the directories back.
+4. Start the component.
+
+The catalog tells web-api what changed while it was down (`catch_up`), so a restored catalog republishes itself.
