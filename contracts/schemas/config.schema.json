@@ -1089,6 +1089,11 @@
           "minimum": 0,
           "default": 30,
           "description": "The keeper's --grace-days: when a spare take will be pruned (shown on each spare)."
+        },
+        "index": {
+          "type": "string",
+          "default": "",
+          "description": "The fingerprint store's take index URL (the keeper's --index, e.g. http://prints:8087/archive-index). Set: Unfiled shows what's already decided for a take (filed, joined, thrown out) before the keeper's next run makes it so. Empty: it doesn't."
         }
       }
     },

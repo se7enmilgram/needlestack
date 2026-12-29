@@ -33,7 +33,7 @@ from pathlib import Path
 
 import needlestack.contracts as vc
 
-from .keeper import Busy, lock, music_s, read_pin, safe
+from .keeper import KEEPABLE, Busy, lock, music_s, read_pin, safe
 
 TAKE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 ORDER = {"best": 0, "fill": 1, "spare": 2, None: 3}
@@ -56,6 +56,8 @@ class ArchiveService:
         self.tz = ZoneInfo(cfg["site"]["timezone"])
         self.encode = encode or encode_session
         self.saving = {}                                  # take -> session id, while a copy runs
+        self.index_url = (a.get("index") or "").strip()
+        self._index = (0.0, {})
 
     # ---------- reading ----------
     def _manifests(self, d):
@@ -141,6 +143,8 @@ class ArchiveService:
 
     @staticmethod
     def why(m):
+        if m.get("short"):
+            return "incomplete"
         if m.get("overlong"):
             return "overlong"
         st = m.get("status")
@@ -150,11 +154,43 @@ class ArchiveService:
             return "unidentified"
         return "waiting"
 
+    INDEX_S = 15.0                                        # how long a fetched take index is reused
+
+    def take_index(self):
+        """The fingerprint store's take index ({take: info}), fetched at most every INDEX_S; {} when not set or not
+        reachable (Unfiled then shows only what the keeper has done)."""
+        import urllib.request
+        at, idx = self._index
+        if not self.index_url or self.clock() - at < self.INDEX_S:
+            return idx
+        try:
+            with urllib.request.urlopen(self.index_url, timeout=3) as r:
+                idx = json.loads(r.read()).get("takes") or {}
+        except (OSError, ValueError):
+            idx = {}
+        self._index = (self.clock(), idx)
+        return idx
+
+    @staticmethod
+    def coming(m, info, here):
+        """What the keeper's next run does with an unfiled take, by the take index -> {"what", ...} | None."""
+        st = info.get("status")
+        if st == "joined" and info.get("into") in here:
+            return {"what": "join", "into": info["into"]}
+        if st == "rejected":
+            return {"what": "delete"}
+        if st in KEEPABLE and info.get("record_id") and info.get("side") and not m.get("overlong") and not m.get("short"):
+            return {"what": "file", "record_id": info["record_id"], "side": info["side"]}
+        return None
+
     def listIncoming(self, **_):
         """Takes in incoming/ the keeper hasn't filed, newest first, with why. Takes still recording (chunks not all
         in) and noise about to be deleted are left out."""
         copies, out = self._copies(), []
-        for p, m in self._manifests(self.root / "incoming"):
+        index = self.take_index()
+        listed = list(self._manifests(self.root / "incoming"))
+        here = {m["take"] for _, m in listed} | {m["take"] for _, m in self._manifests_all()}
+        for p, m in listed:
             if m["audio"].get("chunks") or m.get("status") in ("recording", "rejected"):
                 continue
             f = p.with_name(m["audio"]["file"])
@@ -172,6 +208,11 @@ class ArchiveService:
                 t["music_s"] = round(music_s(m), 1)
             if m.get("overlong"):
                 t["overlong"] = m["overlong"]
+            if m.get("short"):
+                t["short"] = m["short"]
+            c = self.coming(m, index.get(m["take"]) or {}, here) if m["take"] in index else None
+            if c:
+                t["coming"] = c
             size = m["audio"].get("bytes")
             t["bytes"] = size if size is not None else f.stat().st_size
             if m["take"] in self.saving:
@@ -179,6 +220,11 @@ class ArchiveService:
             out.append(t)
         out.sort(key=lambda t: t["recorded"], reverse=True)
         return 200, {"takes": out}
+
+    def _manifests_all(self):
+        masters = self.root / "masters"
+        for d in sorted(masters.glob("*/*")) if masters.is_dir() else []:
+            yield from self._manifests(d)
 
     def take_file(self, take):
         """-> the take's FLAC path (filed or not), or None."""
@@ -192,8 +238,8 @@ class ArchiveService:
         return (200, self.take_file(take)) if self.take_file(take) else err(404, f"no recording of take {take}")
 
     def fileTake(self, take, **_):
-        """File an unfiled take under the side it was labelled with, however long: a pin in that side's folder,
-        which the keeper honours on its next run (minutes: its gate notices pins)."""
+        """File an unfiled take under the side it was labelled with, however long or incomplete, now: it moves into
+        that side's folder with a pin there (so the keeper keeps it, and ranks it first on its next run)."""
         try:
             with lock(self.root, wait=False):
                 hit = self._find(take, incoming=True)
@@ -209,7 +255,15 @@ class ArchiveService:
                 tmp = d / "pin.tmp"
                 tmp.write_text(json.dumps({"take": m["take"], "at": _iso(self.clock())}))
                 os.replace(tmp, d / "pin.json")
-                return 200, self._changed(p, m, pinned=True, kept=m.get("kept"))
+                f = p.with_name(m["audio"]["file"])
+                if f.exists():
+                    os.replace(f, d / f.name)
+                m.update(kept=None, overlong=None, short=None)
+                tmp = d / (p.name + ".tmp")
+                tmp.write_text(json.dumps(m, indent=1))
+                os.replace(tmp, d / p.name)
+                p.unlink(missing_ok=True)
+                return 200, self._changed(d / p.name, m, pinned=True, kept=None)
         except Busy:
             return err(409, "the archive keeper is running: try again in a minute")
 

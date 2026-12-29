@@ -289,6 +289,32 @@
    ],
    "description": "Set by the keeper: the take holds more music than its side can (a continuous set, a skip that ran on, two sides without a gap), so it is not filed under the side and stays in incoming, never pruned, until someone looks at it."
   },
+  "short": {
+   "anyOf": [
+    {
+     "type": "null"
+    },
+    {
+     "type": "object",
+     "required": [
+      "why"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "music_s": {
+       "type": "number"
+      },
+      "side_s": {
+       "type": "number"
+      },
+      "why": {
+       "type": "string"
+      }
+     }
+    }
+   ],
+   "description": "Set by the keeper (decision 83): a side the identifier split into several plays that didn't come out whole (a joined take more than 30 s short of its side's catalog length, or a piece whose first part isn't in the archive). Not filed: it stays in incoming, listed as incomplete, until someone deletes it or files it anyway."
+  },
   "joined": {
    "type": "array",
    "items": {

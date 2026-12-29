@@ -150,6 +150,8 @@ def parser():
                    "set-aside play back, file a too-long one anyway)")
     g.add_argument("--flush", action="store_true", help="delete every one nothing identified (no song heard, no record "
                    "named, not next to other recordings)")
+    g.add_argument("--incomplete", action="store_true", help="delete every split side that didn't come out whole "
+                   "(decision 83)")
     p = sub.add_parser("plays", help="plays the fingerprint store keeps (--record: one record's, set-aside ones too)")
     p.add_argument("--record")
     p.add_argument("--status", choices=["building", "labelled", "provisional", "pending", "rejected"])
@@ -356,7 +358,7 @@ def recordings(a, base, tok, out, show):
         code, b = call(base, "GET", "/incoming")
         if code != 200:
             return fail(out, code, b)
-        if a.accept or a.flush:
+        if a.accept or a.flush or a.incomplete:
             from needlestack.identifier import joins
             prints = getattr(a, "prints_base", None) or base
             if a.accept:
@@ -369,7 +371,8 @@ def recordings(a, base, tok, out, show):
                 todo = [(prints, "POST", f"/plays/{t['take']}/restore") if joins.acceptable(t, limit) == "restore"
                         else (base, "POST", f"/takes/{t['take']}/file") for t in b["takes"] if joins.acceptable(t, limit)]
             else:
-                todo = [(base, "DELETE", f"/takes/{t['take']}") for t in joins.flushable(b["takes"])]
+                pick = joins.incomplete if a.incomplete else joins.flushable
+                todo = [(base, "DELETE", f"/takes/{t['take']}") for t in pick(b["takes"])]
             ok = bad = 0
             for where, method, path in todo:
                 code, r = call(where, method, path, {} if method == "POST" else None, tok)
@@ -387,7 +390,8 @@ def recordings(a, base, tok, out, show):
         for t in b["takes"]:
             out.write(f"  {t['take']:>12}  {t['why']:<12}  {t['recorded'][:16]}  {_hms(t.get('music_s', t['seconds']))}"
                       + (f"  {t['record_id']} side {t['side']}" if t.get("record_id") else "")
-                      + ("  (only copy)" if t["only_copy"] else "") + (f"  heard: {', '.join(t['songs'][:4])}" if t["songs"] else "") + "\n")
+                      + ("  (only copy)" if t["only_copy"] else "")
+                      + (f"  decided: {t['coming']['what']}" if t.get("coming") else "") + (f"  heard: {', '.join(t['songs'][:4])}" if t["songs"] else "") + "\n")
         if not b["takes"]:
             out.write("nothing unfiled\n")
         return 0

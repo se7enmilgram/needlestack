@@ -89,7 +89,7 @@ def acceptable(t, limit=None):
     set aside by hand: bring it back) or "file" (too long for its side: file it there anyway). None otherwise.
     limit(record_id, side) = the most music a take of that side may hold (the keeper's rule): a set-aside take holding
     more (a set that ended on that record) isn't that side, so accepting it isn't offered."""
-    if not (t.get("record_id") and t.get("side")) or t.get("saving"):
+    if not (t.get("record_id") and t.get("side")) or t.get("saving") or t.get("coming"):
         return None
     if t.get("why") == "set_aside":
         cap = limit(t["record_id"], t["side"]) if limit else None
@@ -106,4 +106,9 @@ def flushable(takes):
     other takes (a silent piece between parts of one side is joined, not deleted)."""
     chained = {t["take"] for run in chains(takes) for t in run}
     return [t for t in takes if t.get("why") in ("waiting", "unidentified") and not t.get("songs") and not t.get("marks")
-            and not t.get("record_id") and not t.get("saving") and t["take"] not in chained]
+            and not t.get("record_id") and not t.get("saving") and not t.get("coming") and t["take"] not in chained]
+
+
+def incomplete(takes):
+    """Decision 83: split sides that didn't come out whole, nothing decided for them yet."""
+    return [t for t in takes if t.get("why") == "incomplete" and not t.get("saving") and not t.get("coming")]

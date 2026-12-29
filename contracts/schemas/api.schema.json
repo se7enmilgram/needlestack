@@ -3213,11 +3213,12 @@
         "why": {
           "enum": [
             "overlong",
+            "incomplete",
             "set_aside",
             "waiting",
             "unidentified"
           ],
-          "description": "overlong = more music than its side holds; set_aside = its play was set aside by hand; waiting = its record isn't known (or in the catalog) yet; unidentified = nothing named it."
+          "description": "overlong = more music than its side holds; incomplete = a side split into several plays that didn't come out whole (decision 83); set_aside = its play was set aside by hand; waiting = its record isn't known (or in the catalog) yet; unidentified = nothing named it."
         },
         "recorded": {
           "type": "string",
@@ -3270,6 +3271,52 @@
             },
             "why": {
               "type": "string"
+            }
+          }
+        },
+        "short": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "why"
+          ],
+          "properties": {
+            "music_s": {
+              "type": "number"
+            },
+            "side_s": {
+              "type": "number"
+            },
+            "why": {
+              "type": "string"
+            }
+          }
+        },
+        "coming": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "what"
+          ],
+          "description": "Already decided, not done yet: the fingerprint store's take index says what the archive keeper does with it on its next run (minutes). file = under record_id side; join = spliced onto take `into`; delete = it was thrown out.",
+          "properties": {
+            "what": {
+              "enum": [
+                "file",
+                "join",
+                "delete"
+              ]
+            },
+            "record_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "side": {
+              "$ref": "event.schema.json#/$defs/side"
+            },
+            "into": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$"
             }
           }
         },

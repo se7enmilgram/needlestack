@@ -217,47 +217,82 @@ def test_a_play_set_aside_by_hand_is_never_joined_by_itself(tmp_path):
     assert svc.join_runs() == []
 
 
-def split_take(take, seconds, joined=("11",), record=RID, side="A"):
-    m = manifest(take, 1000.0, seconds=seconds, music=(0, seconds), status="labelled")
+def split_take(take, seconds, joined=("11",), record=RID, side="A", start=1000.0):
+    m = manifest(take, start, seconds=seconds, music=(0, seconds), status="labelled")
     m.update(record_id=record, side=side, joined=list(joined))
     return m
 
 
-def test_a_split_side_that_came_out_short_is_deleted(tmp_path):
+def side(rid, s):
+    return 1350.0
+
+
+def names(d):
+    return sorted(f.name for f in d.iterdir()) if d.is_dir() else []
+
+
+def test_a_split_side_that_came_out_short_goes_to_unfiled_not_away(tmp_path):
     put(tmp_path, split_take(10, 1122.0))                     # 18.7 min of a 22.5 min side: a piece never arrived
-    put(tmp_path, split_take(20, 1340.0))                     # 30 s short or less: whole enough
-    put(tmp_path, split_take(30, 600.0, joined=()))           # one play, not a split: not this rule's business
-    k = Keeper(tmp_path, log=lambda *a: None)
-    gone = k.drop_short_splits({}, lambda r, s: 1350.0, now=10_000.0)
-    assert [t for t, _ in gone] == ["10"]
-    assert sorted(f.name for f in (tmp_path / "incoming").iterdir()) == [
-        "take-20.flac", "take-20.json", "take-30.flac", "take-30.json"]
+    put(tmp_path, split_take(20, 1340.0, start=5000.0))       # 30 s short or less: whole enough
+    put(tmp_path, split_take(30, 600.0, joined=(), start=9000.0))     # one play, not a split: not this rule's business
+    idx = {t: {"status": "labelled", "record_id": RID, "side": "A"} for t in ("10", "20", "30")}
+    rep = Keeper(tmp_path, log=lambda *a: None).run(idx, expected=side, now=10_000.0)
+    assert rep["short"] == 1
+    assert names(tmp_path / "incoming") == ["take-10.flac", "take-10.json"]           # kept, not filed, not deleted
+    m = json.loads((tmp_path / "incoming/take-10.json").read_text())
+    assert m["short"]["music_s"] == 1122.0 and m["short"]["side_s"] == 1350.0 and not vc.errors("archive", m)
+    assert len(names(tmp_path / "masters" / RID.replace(":", "_") / "A")) == 4       # 20 and 30 filed
 
 
-def test_a_short_split_waits_for_its_pieces_and_a_pin_keeps_it(tmp_path):
+def test_a_short_split_waits_for_its_pieces_and_filing_it_by_hand_keeps_it(tmp_path):
     put(tmp_path, split_take(10, 600.0))
     _, b = two_takes()
     put(tmp_path, b)
     k = Keeper(tmp_path, log=lambda *a: None)
-    idx = {"11": {"status": "joined", "into": "10"}}
-    assert k.drop_short_splits(idx, lambda r, s: 1350.0, now=10_000.0) == []        # 11 still to splice onto it
-    d = tmp_path / "masters" / "x"
-    d.mkdir(parents=True)
-    m = split_take(40, 600.0)
-    (d / "take-40.flac").write_bytes(b"fLaC")
-    (d / "take-40.json").write_text(json.dumps(m))
-    (d / "pin.json").write_text(json.dumps({"take": "40"}))
-    assert k.drop_short_splits({}, lambda r, s: 1350.0, now=10_000.0) == [("10", "10.0 min of music, the side is 22.5")]
-    assert (d / "take-40.json").exists()
-    assert k.drop_short_splits({}, None, now=10_000.0) == []                          # no catalog lengths: no rule
+    assert k.short_splits({"11": {"status": "joined", "into": "10"}}, side) == {}     # 11 still to splice onto it
+    assert set(k.short_splits({}, side)) == {"10"}
+    assert k.short_splits({}, None) == {}                                              # no catalog lengths: no rule
+    idx = {"10": {"status": "labelled", "record_id": RID, "side": "A"}}
+    k.run(idx, expected=side, now=10_000.0)
+    import needlestack.archive.server as server
+    s = server.ArchiveService(vc.load_config({"archive": {"root": str(tmp_path)}, "sessions": {"dir": str(tmp_path / "s")}}))
+    code, body = s.fileTake("10")
+    assert code == 200 and body["pinned"]
+    d = tmp_path / "masters" / RID.replace(":", "_") / "A"
+    assert "take-10.json" in names(d) and "take-10.json" not in names(tmp_path / "incoming")   # moved now
+    k.run(idx, expected=side, now=10_000.0)
+    assert json.loads((d / "take-10.json").read_text())["kept"] == "best"             # the pin keeps it filed
 
 
-def test_a_piece_whose_first_part_is_gone_is_deleted_after_an_hour(tmp_path):
+def test_a_piece_whose_first_part_is_gone_is_listed_as_incomplete(tmp_path):
     _, b = two_takes()
     put(tmp_path, b)
-    k = Keeper(tmp_path, log=lambda *a: None)
-    idx = {"11": {"status": "joined", "into": "10"}}
-    end = b["recorded"]["end"]
-    assert k.drop_short_splits(idx, None, now=end + 60) == []
-    assert [t for t, _ in k.drop_short_splits(idx, None, now=end + 4000)] == ["11"]
-    assert not (tmp_path / "incoming" / "take-11.json").exists()
+    Keeper(tmp_path, log=lambda *a: None).run({"11": {"status": "joined", "into": "10"}}, now=10_000.0)
+    m = json.loads((tmp_path / "incoming/take-11.json").read_text())
+    assert "isn't in the archive" in m["short"]["why"]
+    import needlestack.archive.server as server
+    s = server.ArchiveService(vc.load_config({"archive": {"root": str(tmp_path)}, "sessions": {"dir": str(tmp_path / "s")}}))
+    code, out = s.listIncoming()
+    assert code == 200 and out["takes"][0]["why"] == "incomplete" and not vc.errors("api#/$defs/incoming_take", out["takes"][0])
+
+
+def test_unfiled_says_what_the_take_index_has_decided(tmp_path):
+    import needlestack.archive.server as server
+    a, b = two_takes()
+    c = manifest(12, 3000.0, seconds=200.0, music=(0, 190), status="set_aside")
+    c.update(record_id=RID, side="A")
+    d = manifest(13, 4000.0, seconds=200.0, music=(0, 190), status="pending")
+    for m in (a, b, c, d):
+        put(tmp_path, m)
+    s = server.ArchiveService(vc.load_config({"archive": {"root": str(tmp_path), "index": "http://prints.invalid/x"},
+                                              "sessions": {"dir": str(tmp_path / "s")}}))
+    s._index = (s.clock(), {"10": {"status": "pending"}, "11": {"status": "joined", "into": "10"},
+                            "12": {"status": "labelled", "record_id": RID, "side": "A"}, "13": {"status": "rejected"}})
+    code, out = s.listIncoming()
+    got = {t["take"]: t.get("coming") for t in out["takes"]}
+    assert got == {"10": None, "11": {"what": "join", "into": "10"},
+                   "12": {"what": "file", "record_id": RID, "side": "A"}, "13": {"what": "delete"}}
+    for t in out["takes"]:
+        assert not vc.errors("api#/$defs/incoming_take", t)
+    s2 = server.ArchiveService(vc.load_config({"archive": {"root": str(tmp_path)}, "sessions": {"dir": str(tmp_path / "s")}}))
+    assert all("coming" not in t for t in s2.listIncoming()[1]["takes"])            # no index set: only what's done

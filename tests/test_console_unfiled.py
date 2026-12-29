@@ -179,7 +179,8 @@ def test_the_unfiled_page_accepts_all_and_flushes_in_one_go(console):  # noqa: F
     console.login()
     _, _, body = console.req("GET", "/unfiled")
     assert "2 labelled with a record and side" in body and "Accept all 2" in body
-    assert "Accept: Luciano Pavarotti – O Holy Night side A" in body and 'action="/plays/1/restore"' in body
+    assert "Accept as Luciano Pavarotti – O Holy Night side A" in body and 'action="/plays/1/restore"' in body
+    assert "File under Luciano Pavarotti – O Holy Night side B now" in body
     assert "2 nothing identified" in body and "Delete these 2" in body and "1 exist nowhere else" in body
     assert "Bring the play back" in body                                  # take 7: set aside, unnamed
     tok = console.csrf()
@@ -222,3 +223,47 @@ def test_the_cli_accepts_and_flushes_like_the_console(monkeypatch):
     out = io.StringIO()
     assert cli.main(["unfiled", "--flush"], out=out) == 0 and "deleted 2 of 2" in out.getvalue()
     assert [(m, p) for _, m, p in sent] == [("DELETE", "/takes/3"), ("DELETE", "/takes/4")]
+
+
+def test_every_unfiled_choice_says_what_it_does_and_when(console):  # noqa: F811
+    import re
+    import time as _t
+    console.fake.incoming = {"takes": MIX}
+    console.con._catalog = (_t.time(), [PAV])
+    console.login()
+    _, _, body = console.req("GET", "/unfiled")
+    body = body[body.index("recording(s) the archive hasn"):]                      # the page, not the nav bar
+    rows = re.findall(r'<div class="row">(<form.*?</form>)<span class="muted">([^<]+)</span></div>', body, re.S)
+    buttons = re.findall(r"<button[^>]*>([^<]+)</button>", body)
+    explained = {re.search(r"<button[^>]*>([^<]+)</button>", f).group(1) for f, _ in rows}
+    assert set(buttons) <= explained                                              # no button without its sentence
+    for _, note in rows:
+        assert re.search(r"\bnow\b|within 5 minutes|a minute or two", note), note      # ... and its timescale
+
+
+def test_a_decided_take_says_so_and_offers_nothing(console):  # noqa: F811
+    import time as _t
+    done = dict(MIX[0], coming={"what": "file", "record_id": PAV["id"], "side": "A"})
+    console.fake.incoming = {"takes": [done, MIX[2]]}
+    console.con._catalog = (_t.time(), [PAV])
+    console.login()
+    _, _, body = console.req("GET", "/unfiled")
+    import html
+    body = html.unescape(body)
+    assert "Decided: filed under Luciano Pavarotti – O Holy Night side A at the archive keeper's next run" in body
+    assert 'action="/plays/1/restore"' not in body and "labelled with a record and side" not in body
+
+
+def test_incomplete_sides_can_all_be_deleted(console):  # noqa: F811
+    import time as _t
+    cut = dict(_u("8", "incomplete", PAV["id"], "A", ["O Holy Night"]), short={"why": "18.3 min of music, the side is 25.0"})
+    console.fake.incoming = {"takes": [cut] + MIX[2:3]}
+    console.con._catalog = (_t.time(), [PAV])
+    console.login()
+    _, _, body = console.req("GET", "/unfiled")
+    assert "1 incomplete side(s)" in body and "Part of a side" in body and "18.3 min of music" in body
+    assert "File under Luciano Pavarotti – O Holy Night side A now anyway" in body
+    n = len(console.fake.calls)
+    st, h, _ = console.req("POST", "/unfiled/incomplete", {"csrf": console.csrf(), "takes": "8,3"})
+    assert st == 303 and "Deleted%201" in h["Location"]
+    assert [c[:2] for c in console.fake.calls[n:] if c[0] == "DELETE"] == [("DELETE", "/takes/8")]

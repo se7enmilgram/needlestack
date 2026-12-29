@@ -537,61 +537,110 @@ def cover_picker(rec, options, csrf, left=None, from_library=False):
 
 
 
-WHY = {"overlong": "Too long for its side", "set_aside": "Set aside", "waiting": "Waiting for its record",
-       "unidentified": "Nothing named it"}
+WHY = {"overlong": "Too long for its side", "incomplete": "Part of a side", "set_aside": "Set aside",
+       "waiting": "Waiting for its record", "unidentified": "Nothing named it"}
 WHY_MORE = {"overlong": "More music than the side holds: a set, a skip that ran on, two sides without a gap.",
+            "incomplete": "Pieced together from several plays of one side, but part of the side never reached the archive.",
             "set_aside": "Its play was set aside by hand (a skip, a dirty record, a set).",
-            "waiting": "Its record isn't known yet (or isn't in the catalog): name it in Review.",
-            "unidentified": "No recognizer knew it: listen, then name it in Review or keep it as a session."}
+            "waiting": "Its record isn't known yet (or isn't in the catalog): name it here or in Review.",
+            "unidentified": "No recognizer knew it: listen, then name it or keep it as a session."}
+NEXT_RUN = "at the archive keeper's next run (within 5 minutes)"
+# what each choice does, and when: shown beside every button (decision 83: no button leaves you guessing)
+DOES = {
+    "file": "Moves it under that side now, however long or incomplete. The music library picks it up within 5 minutes.",
+    "restore": f"Brings the play back with that label; the recording is filed under the side {NEXT_RUN}.",
+    "restore_bare": "Brings the play back and judges its prints again now. If they name a record side, the recording "
+                    f"is filed {NEXT_RUN}; if not, it waits here for a name.",
+    "name": f"Labels the play now; the recording is filed under that side {NEXT_RUN} (it comes back here if it's too "
+            "long for that side).",
+    "join": f"Makes them one play of that side now; the recordings are spliced into one and filed {NEXT_RUN}.",
+    "join_next": f"Makes the two one play now; the recordings are spliced into one {NEXT_RUN}.",
+    "session": "Copies it to Sessions (a minute or two, longer for a long one), then removes it from here. "
+               "Sessions are never in the music library.",
+    "delete": "Deletes the audio now. Permanent.",
+}
+
+
+def _choice(form, note):
+    return f'<div class="row">{form}<span class="muted">{e(note)}</span></div>'
+
+
+def _coming(c, names, by_take, tz):
+    if c["what"] == "file":
+        return (f'Decided: filed under {names.get(c["record_id"]) or c["record_id"]} side {c["side"]} {NEXT_RUN}. '
+                'Nothing more to do here.')
+    if c["what"] == "join":
+        into = by_take.get(c["into"])
+        when = f'the recording of {_when(into["recorded"], tz)}' if into else f'take {c["into"]}'
+        return f"Decided: spliced onto {when} {NEXT_RUN}. Nothing more to do here."
+    return f"Decided: its play was thrown out, so the recording is deleted {NEXT_RUN}."
 
 
 def unfiled(takes, csrf, tz="UTC", albums=None):
-    """Recordings the archive keeper hasn't filed under a record side (decision 81): listen, then keep one as a
-    session, file it anyway, bring its play back, or delete it."""
+    """Recordings the archive keeper hasn't filed under a record side (decisions 81-83): listen, then file, name, join,
+    keep as a session or delete one. Every choice says what it does and when; a take already decided says so."""
     names = {a["id"]: f'{a["artist"]} – {a["title"]}' for a in albums or []}
     if not takes:
         return '<p class="muted">Nothing unfiled: every recording is under its record side.</p>'
-    out = [f'<p class="muted">{len(takes)} recording(s) the archive hasn\'t filed under a record side. They are never '
-           'deleted or put in the music library by themselves.</p>']
+    out = [f'<p class="muted">{len(takes)} recording(s) the archive hasn\'t filed under a record side. Nothing here is '
+           'deleted or put in the music library unless you choose it. Each button says what it does and when.</p>']
     from needlestack.identifier import joins
     by_take = {t["take"]: t for t in takes}
+    live = [t for t in takes if not t.get("coming")]                   # decided already: not offered again
     # decision 82: runs whose songs fit one side. The fingerprint store joins pending ones by itself; a run holding a
     # play set aside by hand is offered on its first card, beside that card's other choices
-    found = [s for s in joins.suggest(takes, albums or []) if any(by_take[x]["why"] == "set_aside" for x in s["takes"])]
+    found = [s for s in joins.suggest(live, albums or []) if any(by_take[x]["why"] == "set_aside" for x in s["takes"])]
     starts = {s["takes"][0]: s for s in found}
     part_of = {x: s["takes"][0] for s in found for x in s["takes"][1:]}
     names_of = lambda t: f'{names.get(t["record_id"]) or t["record_id"]} side {t["side"]}'   # noqa: E731
     from needlestack.archive.keeper import side_limits
     limit = side_limits({"albums": albums or []})
-    ok = [t for t in takes if joins.acceptable(t, limit)]
-    gone = joins.flushable(takes)
+    ok = [t for t in live if joins.acceptable(t, limit)]
+    gone = joins.flushable(live)
+    cut = joins.incomplete(live)
+
+    def bulk(action, label, items, confirm):
+        only = sum(1 for t in items if t["only_copy"])
+        return (f'<form method="post" action="{action}" onsubmit="return confirm(\'{confirm} {len(items)} recording(s)? '
+                f'{only} exist nowhere else.\')"><input type="hidden" name="csrf" value="{e(csrf)}">'
+                f'<input type="hidden" name="takes" value="{e(",".join(t["take"] for t in items))}">'
+                f'<button>{e(label)}</button></form>')
     if ok:
         out.append(f'<div class="card"><b>{len(ok)} labelled with a record and side</b>'
                    f'<div class="muted">{e("; ".join(names_of(t) for t in ok))}</div>'
-                   + _btn("/unfiled/accept", f"Accept all {len(ok)}", csrf, cls="go", takes=",".join(t["take"] for t in ok))
+                   + _choice(_btn("/unfiled/accept", f"Accept all {len(ok)}", csrf, cls="go", takes=",".join(t["take"] for t in ok)),
+                             "Each set-aside play is brought back and filed under its side " + NEXT_RUN
+                             + "; each too-long one is moved under its side now.")
+                   + '</div>')
+    if cut:
+        out.append(f'<div class="card"><b>{len(cut)} incomplete side(s)</b> <span class="muted">pieced together from '
+                   f'several plays, part of the side missing: {e("; ".join(names_of(t) for t in cut if t.get("record_id")))}'
+                   '</span>' + _choice(bulk("/unfiled/incomplete", f"Delete these {len(cut)}", cut, "Delete"), DOES["delete"])
                    + '</div>')
     if gone:
-        only = sum(1 for t in gone if t["only_copy"])
         out.append(f'<div class="card"><b>{len(gone)} nothing identified</b> <span class="muted">no song heard, no record '
                    'named, not next to other recordings</span>'
-                   f'<form method="post" action="/unfiled/flush" onsubmit="return confirm(\'Delete {len(gone)} recording(s)? '
-                   f'{only} exist nowhere else.\')"><input type="hidden" name="csrf" value="{e(csrf)}">'
-                   f'<input type="hidden" name="takes" value="{e(",".join(t["take"] for t in gone))}">'
-                   f'<button>Delete these {len(gone)}</button></form></div>')
+                   + _choice(bulk("/unfiled/flush", f"Delete these {len(gone)}", gone, "Delete"), DOES["delete"]) + '</div>')
     nxt = {}
-    for run in joins.chains(takes):
-        for a, b in zip(run, run[1:]):
-            nxt[a["take"]] = b
+    for run in joins.chains(live):
+        for x, y in zip(run, run[1:]):
+            nxt[x["take"]] = y
     for t in takes:
         rec = names.get(t.get("record_id")) or t.get("record_id")
         head = [_when(t["recorded"], tz), _mmss(t.get("music_s") or t["seconds"]) + " of music",
                 f'{t["bytes"] / 1e6:.0f} MB' if t.get("bytes") else ""]
+        more = (t.get("short") or {}).get("why") or (t.get("overlong") or {}).get("why") or WHY_MORE[t["why"]]
         out.append(f'<div class="card"><b>{e(WHY[t["why"]])}</b> <span class="muted">{e(" · ".join(x for x in head if x))}</span>'
-                   + f'<div class="muted">{e((t.get("overlong") or {}).get("why") or WHY_MORE[t["why"]])}</div>'
+                   + f'<div class="muted">{e(more)}</div>'
                    + (f'<div>Labelled: {e(rec)}' + (f' side {e(t["side"])}' if t.get("side") else "") + "</div>" if rec else "")
                    + (f'<div class="muted">Heard: {e(", ".join(t["songs"]))}</div>' if t["songs"] else ""))
         if t.get("saving"):
-            out.append('<div class="muted">Saving as a session…</div></div>')
+            out.append('<div><b>Decided: being copied to Sessions</b> <span class="muted">(a minute or two, longer for a '
+                       'long one); it leaves this page when done.</span></div></div>')
+            continue
+        if t.get("coming"):
+            out.append(f'<div><b>{e(_coming(t["coming"], names, by_take, tz))}</b></div>'
+                       f'<div class="row">{player(t["take"])}</div></div>')
             continue
         s = starts.get(t["take"])
         if s:
@@ -600,38 +649,44 @@ def unfiled(takes, csrf, tz="UTC", albums=None):
         if t["take"] in part_of:
             out.append(f'<div class="muted">Fits one side with the recording of '
                        f'{e(_when(by_take[part_of[t["take"]]]["recorded"], tz))}: join them there.</div>')
-        out.append(f'<div class="row">{player(t["take"])}</div><div class="row">')
+        out.append(f'<div class="row">{player(t["take"])}</div>')
         how = joins.acceptable(t, limit)
-        if how:
-            out.append(_btn(_act("plays", t["take"], "restore") if how == "restore" else _act("takes", t["take"], "file"),
-                            f"Accept: {names_of(t)}", csrf, cls="go", back="/unfiled"))
-        out.append(f'<form method="post" action="{e(_act("takes", t["take"], "session"))}" class="row">'
-                   f'<input type="hidden" name="csrf" value="{e(csrf)}"><input name="title" placeholder="Session title (optional)">'
-                   '<button class="go">Keep as a session</button></form>')
-        if albums:                    # identified by ear, or named wrongly: name it (also brings a set-aside play back)
-            out.append(f'<form method="post" action="{e(_act("plays", t["take"], "label"))}" class="row addreq">'
-                       f'<input type="hidden" name="csrf" value="{e(csrf)}"><input type="hidden" name="record_id" value="">'
-                       '<input name="pick" list="ns-albums" placeholder="It was… (artist or title)" autocomplete="off" size="30">'
-                       '<input name="side" placeholder="Side" size="3"><button class="go" disabled>Name it</button></form>')
+        if how == "restore":
+            out.append(_choice(_btn(_act("plays", t["take"], "restore"), f"Accept as {names_of(t)}", csrf, cls="go",
+                                    back="/unfiled"), DOES["restore"]))
+        elif how == "file" or (t["why"] == "incomplete" and t.get("record_id") and t.get("side")):
+            out.append(_choice(_btn(_act("takes", t["take"], "file"), f"File under {names_of(t)} now"
+                                    + (" anyway" if t["why"] == "incomplete" else ""), csrf, cls="go"), DOES["file"]))
         if s:
-            out.append(f'<form method="post" action="{e(_act("plays", t["take"], "join"))}">'
-                       f'<input type="hidden" name="csrf" value="{e(csrf)}">'
-                       f'<input type="hidden" name="plays" value="{e(",".join(s["takes"][1:]))}">'
-                       f'<input type="hidden" name="record_id" value="{e(s["record_id"])}">'
-                       f'<input type="hidden" name="side" value="{e(s["side"])}">'
-                       '<button class="go">Join them as one play of this side</button></form>')
+            out.append(_choice(f'<form method="post" action="{e(_act("plays", t["take"], "join"))}">'
+                               f'<input type="hidden" name="csrf" value="{e(csrf)}">'
+                               f'<input type="hidden" name="plays" value="{e(",".join(s["takes"][1:]))}">'
+                               f'<input type="hidden" name="record_id" value="{e(s["record_id"])}">'
+                               f'<input type="hidden" name="side" value="{e(s["side"])}">'
+                               '<button class="go">Join them as one play of this side</button></form>', DOES["join"]))
         elif t["take"] in nxt and t["take"] not in part_of:
-            b = nxt[t["take"]]
-            out.append(f'<form method="post" action="{e(_act("plays", t["take"], "join"))}">'
-                       f'<input type="hidden" name="csrf" value="{e(csrf)}"><input type="hidden" name="plays" value="{e(b["take"])}">'
-                       f'<button title="The next recording started right after this one: the same side going on">'
-                       f'Join with the next recording ({e(_when(b["recorded"], tz)[-5:])})</button></form>')
+            nb = nxt[t["take"]]
+            out.append(_choice(f'<form method="post" action="{e(_act("plays", t["take"], "join"))}">'
+                               f'<input type="hidden" name="csrf" value="{e(csrf)}"><input type="hidden" name="plays" value="{e(nb["take"])}">'
+                               f'<button>Join with the next recording ({e(_when(nb["recorded"], tz)[-5:])})</button></form>',
+                               DOES["join_next"]))
+        if albums and t["why"] != "incomplete":   # identified by ear, or named wrongly: name it (also brings a set-aside play back)
+            out.append(_choice(f'<form method="post" action="{e(_act("plays", t["take"], "label"))}" class="row addreq">'
+                               f'<input type="hidden" name="csrf" value="{e(csrf)}"><input type="hidden" name="record_id" value="">'
+                               '<input name="pick" list="ns-albums" placeholder="It was… (artist or title)" autocomplete="off" size="30">'
+                               '<input name="side" placeholder="Side" size="3"><button class="go" disabled>Name it</button></form>',
+                               DOES["name"]))
         if t["why"] == "set_aside" and not how:
-            out.append(_btn(_act("plays", t["take"], "restore"), "Bring the play back", csrf, back="/unfiled"))
+            out.append(_choice(_btn(_act("plays", t["take"], "restore"), "Bring the play back", csrf, back="/unfiled"),
+                               DOES["restore_bare"]))
+        out.append(_choice(f'<form method="post" action="{e(_act("takes", t["take"], "session"))}" class="row">'
+                           f'<input type="hidden" name="csrf" value="{e(csrf)}"><input name="title" placeholder="Session title (optional)">'
+                           '<button>Keep as a session</button></form>', DOES["session"]))
         warn = "Its audio exists nowhere else." if t["only_copy"] else "A session holds a copy."
-        out.append(f'<form method="post" action="{e(_act("takes", t["take"], "delete"))}" onsubmit="return confirm(\'Delete this '
-                   f'recording? {e(warn)}\')"><input type="hidden" name="csrf" value="{e(csrf)}">'
-                   '<input type="hidden" name="back" value="/unfiled"><button>Delete</button></form></div></div>')
+        out.append(_choice(f'<form method="post" action="{e(_act("takes", t["take"], "delete"))}" onsubmit="return confirm(\'Delete this '
+                           f'recording? {e(warn)}\')"><input type="hidden" name="csrf" value="{e(csrf)}">'
+                           '<input type="hidden" name="back" value="/unfiled"><button>Delete now</button></form>',
+                           f'{DOES["delete"]} {warn}') + '</div>')
     if albums:                                                                     # one list for every "Name it"
         label = lambda a: f'{a["artist"]} – {a["title"]}' + (f' ({a["kind"]})' if a.get("kind") and a["kind"] != "LP" else "")
         mine = sorted((a for a in albums if not a.get("visitor")), key=lambda a: (a["artist"].lower(), a["title"].lower()))

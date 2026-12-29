@@ -63,9 +63,9 @@ it to `sessions/` (it isn't a side); then set the play aside, or let a longer ca
 
 ## Joined takes (decision 82)
 
-When the fingerprint store joins plays (one side the identifier took for several), the take index reports each later take as `joined` with `into`. The keeper splices it onto that take before anything else in a run: all of the earlier take, silence for any audio the recorder missed between them, then the later take after its pre-roll (which overlaps the earlier take's tail: sample for sample the same audio, checked on real takes). Decoded and re-encoded, lossless and sample-exact, into a new `take-N.jK.flac`; the manifest switches to it in one write and lists the takes in `joined`, then the later take's files go. A run cut short never splices twice. The songs heard move onto the joined take's clock; levels, envelope and trim cover both. A take joined into one that isn't in the archive stays as it is for an hour, then goes (decision 83).
+When the fingerprint store joins plays (one side the identifier took for several), the take index reports each later take as `joined` with `into`. The keeper splices it onto that take before anything else in a run: all of the earlier take, silence for any audio the recorder missed between them, then the later take after its pre-roll (which overlaps the earlier take's tail: sample for sample the same audio, checked on real takes). Decoded and re-encoded, lossless and sample-exact, into a new `take-N.jK.flac`; the manifest switches to it in one write and lists the takes in `joined`, then the later take's files go. A run cut short never splices twice. The songs heard move onto the joined take's clock; levels, envelope and trim cover both. A take joined into one that isn't in the archive stays in `incoming/`, listed as incomplete (decision 83).
 
-**A split side is kept only whole (decision 83).** Once nothing is left to splice onto it, a joined take holding more than 30 s less music than its side's catalog length is deleted: a piece of the side never reached the archive, so it's a part of a side, not a recording of it. A pinned take stays; with no catalog length for the side there is nothing to measure against, so it stays too. A take that was one play all along isn't touched.
+**A split side is filed only whole (decision 83).** Once nothing is left to splice onto it, a joined take holding more than 30 s less music than its side's catalog length isn't filed: part of the side never reached the archive. It goes to (or stays in) `incoming/` with a `short` note, as does a piece whose first part isn't in the archive, and Unfiled lists it as **Part of a side**. Nothing deletes it by itself: Unfiled's "Delete these N" (CLI `needlestack unfiled --incomplete`) or its own Delete does, or "File under … now anyway" keeps it. No catalog length for the side, no rule; a take that was one play all along isn't touched.
 
 ## Unfiled recordings (decision 81)
 
@@ -77,11 +77,17 @@ and the choices:
 - **Keep as a session** (`saveTakeSession`): copied to `[sessions] dir` as a listening session - `session.flac`
   (the take, lossless), `session.mp3` (320k, ID3 chapters from the songs heard), `session.cue`, and `session.json`
   with `source_take` - then removed from the archive. Done in the background; a failed copy keeps the take.
-- **File it under the side anyway** (`fileTake`): a pin in the side's folder, so the keeper files it however long it is.
+- **File under … now** (`fileTake`): moved into the side's folder at once, with a pin there, so the keeper keeps it however long or incomplete it is (and ranks it first).
 - **Bring the play back** (a set-aside one): the store's `restorePlay`; the index says what it is again.
 - **Delete** (`deleteTake`): says whether a session holds a copy.
 
 Review shows the same player on the card of a play that has a recording, so an unnamed play can be named by ear.
+
+**Every choice says what it does and when (decision 83).** Beside each button: what happens and on what timescale -
+*now* (file, delete, the label or join itself) or *at the archive keeper's next run (within 5 minutes)* (moving the
+recording after a play is named, brought back or joined; splicing). With `[archive] index` set to the fingerprint
+store's take index, a take whose fate is already decided shows "Decided: …" (filed under X side B / spliced onto the
+recording of … / deleted) instead of its buttons until the keeper makes it so, and the bulk actions leave it out.
 
 Two things at the top of the page do many at once (CLI `needlestack unfiled --accept` / `--flush`), each only on the recordings the page listed that still qualify, one operation each:
 

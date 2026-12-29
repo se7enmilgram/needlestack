@@ -201,12 +201,15 @@ DONE = {"setParty": "Requests are now {mode}.", "fillRequest": "On deck: the ide
         "unshareSession": "Stopped sharing: that link no longer works.",
         "pinTake": "Chosen as the master: the archive keeper makes it so within a few minutes, and the music library follows.",
         "unpinTake": "The archive keeper chooses this side's master again (on its next run).",
-        "deleteTake": "Recording deleted.",
-        "saveTakeSession": "Saving it as a session: it moves to Sessions in a minute or two (longer for a long one).",
-        "fileTake": "Filed: the archive keeper puts it under its side within a few minutes, and the music library follows.",
-        "labelPlay": "Named: the archive files the recording under that side within a few minutes.",
-        "joinPlays": "Joined into one play: the archive splices the recordings within a few minutes.",
-        "restorePlay": "Brought back: its prints are judged again.",
+        "deleteTake": "Recording deleted: gone now.",
+        "saveTakeSession": "Copying it to Sessions: there in a minute or two (longer for a long one), then it leaves Unfiled.",
+        "fileTake": "Filed under its side now. The music library picks it up within 5 minutes.",
+        "labelPlay": "Named. Its recording is filed under that side at the archive keeper's next run (within 5 minutes); "
+                     "until then its card says so.",
+        "joinPlays": "Joined into one play. The recordings are spliced into one at the archive keeper's next run (within "
+                     "5 minutes); until then the cards say so.",
+        "restorePlay": "Brought back and judged again. If it carries a record side, its recording is filed at the archive "
+                       "keeper's next run (within 5 minutes); until then its card says so.",
         "rejectPlay": "Set aside: its prints no longer count."}
 
 
@@ -702,7 +705,7 @@ def make_handler(con):
                 m = re.fullmatch(pat, path)
                 if m:
                     return self._local(what, m, f)
-            if path in ("/unfiled/accept", "/unfiled/flush"):
+            if path in ("/unfiled/accept", "/unfiled/flush", "/unfiled/incomplete"):
                 return self._unfiled_bulk(path.rsplit("/", 1)[1], f)
             m = re.fullmatch(COMPONENT_ACTION[0], path)
             if m:
@@ -827,7 +830,8 @@ def make_handler(con):
                 calls = [("restorePlay", {"id": t["take"]}) if how == "restore" else ("fileTake", {"take": t["take"]})
                          for t, how in todo]
             else:
-                calls = [("deleteTake", {"take": t["take"]}) for t in joins.flushable(takes) if t["take"] in listed]
+                pick = joins.incomplete if what == "incomplete" else joins.flushable
+                calls = [("deleteTake", {"take": t["take"]}) for t in pick(takes) if t["take"] in listed]
             done, bad = 0, []
             for op_id, params in calls:
                 try:
@@ -839,8 +843,9 @@ def make_handler(con):
                 else:
                     bad.append(f"{next(iter(params.values()))}: {(out or {}).get('error', code)}")
             con._recorded = None
-            note = (f"Accepted {done}: the archive files them within a few minutes." if what == "accept"
-                    else f"Deleted {done} recording(s).") + (f" {len(bad)} failed: " + "; ".join(bad[:3]) if bad else "")
+            note = (f"Accepted {done}: too-long ones are under their sides now, the rest are filed at the archive "
+                    f"keeper's next run (within 5 minutes)." if what == "accept"
+                    else f"Deleted {done} recording(s): gone now.") + (f" {len(bad)} failed: " + "; ".join(bad[:3]) if bad else "")
             return self._go("/unfiled?" + ("err=1&" if bad else "") + "msg=" + urllib.parse.quote(note))
 
         def _local(self, what, m, f):
