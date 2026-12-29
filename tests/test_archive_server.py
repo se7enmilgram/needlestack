@@ -131,3 +131,11 @@ def test_http_reads_open_changes_admin(arch):
 def test_status_red_when_the_share_is_gone(tmp_path):
     c = server.component(svc_for(tmp_path / "missing"), every_s=0)
     assert c.status()["active"]["state"] == "red"
+
+
+def test_a_take_too_long_for_its_side_turns_the_archive_yellow(arch):
+    drop(arch, manifest("9", NOW, seconds=2200, music=(5, 2130)))
+    Keeper(arch).run(now=NOW, limit=lambda rid, side: 600)
+    st = server.component(svc_for(arch), every_s=0).status()
+    assert st["active"]["state"] == "yellow" and "too long for their side" in st["active"]["reason"]
+    assert {"label": "too long for their side", "value": "1", "state": "yellow"} in st["details"]

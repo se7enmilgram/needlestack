@@ -21,7 +21,7 @@ import subprocess
 
 from .keeper import side_of
 
-VERSION = 2          # bump when the algorithm changes: cached cuts are recomputed
+VERSION = 3          # bump when the algorithm changes: cached cuts are recomputed
 HOP_S = 0.05         # loudness resolution
 RATE = 8000          # analysis rate (mono)
 SMOOTH = 5           # frames averaged (power) before looking for a valley: 0.25 s
@@ -245,6 +245,70 @@ def refine_span(m, s, music_db):
     return round(start, 2), round(max(end, start), 2)
 
 
+LOUD_DB = 15.0       # music = at least this close to the side's music level for LOUD_MIN_S
+LOUD_MIN_S = 1.0
+GROOVE_DB = 20.0     # lead-in groove (after the drop thump) = this far below the music for GROOVE_MIN_S or more
+GROOVE_MIN_S = 0.5
+LEAD_MAX_S = 45.0    # longest lead-in looked at
+TAIL_MAX_S = 60.0    # run-out: looked for this far back from the end
+KEEP_S = 0.25        # left before the first song / after the last
+DROP_S = 1.5         # the needle drop: anything may be loud this long after the span starts ...
+SOUND_DB = 12.0      # ... after it, a frame within this of the music is music, however brief
+
+
+def needle(s, music_db, start, end):
+    """Trim the needle drop and the run-out groove off the music span: (start, end).
+
+    Lead-in: the drop thump is about as loud as the music and the groove noise after it sits ~25 dB under, so a
+    threshold over the needle-up floor counts both as music. The first second within LOUD_DB of the music level is
+    where the music starts (or the first frame within SOUND_DB of it after the drop, DROP_S, so the peaks of a quiet
+    uneven intro count); the span starts at the end of the last stretch of groove before it (GROOVE_DB under the
+    music), less KEEP_S. Only when nothing before that point lasts a second at music level, so a song that opens
+    loudly is never cut, and a quiet intro that never drops to groove level is kept whole.
+    Run-out: after the last second at music level, the first second of silence (SILENT_DB under) ends the side,
+    if nothing after it comes back above groove level (a quiet coda after a pause is kept)."""
+    import numpy as np
+    H = HOP_S
+    a, b = int(start / H), int(end / H)
+    rel = np.asarray(s[a:b]) - music_db
+    n, w = len(rel), int(LOUD_MIN_S / H)
+    if n < 4 * w:
+        return start, end
+    loud = rel > -LOUD_DB
+    run = np.convolve(loud.astype(int), np.ones(w, int), mode="valid") == w      # run[i]: frames i..i+w all loud
+    lim = min(len(run), int(LEAD_MAX_S / H))
+    on = int(np.argmax(run[:lim])) if run[:lim].any() else None
+    d = int(DROP_S / H)
+    sound = np.nonzero(rel[d:lim] > -SOUND_DB)[0]
+    if on is not None and len(sound):
+        on = min(on, d + int(sound[0]))          # a quiet, uneven intro has peaks: never cut past the first one
+    new_start = start
+    if on:
+        groove = [(i, j) for i, j in _runs(rel[:on] < -GROOVE_DB) if (j - i) * H >= GROOVE_MIN_S]
+        if groove:
+            new_start = start + max(0.0, groove[-1][1] * H - KEEP_S)
+    new_end = end
+    lo = max(0, len(run) - int(TAIL_MAX_S / H))
+    hits = np.nonzero(run[lo:])[0]
+    if len(hits):
+        off = lo + int(hits[-1]) + w                                              # frame after the last loud second
+        quiet = [(i + off, j + off) for i, j in _runs(rel[off:] < -SILENT_DB) if (j - i) * H >= 1.0]
+        if quiet and not (rel[quiet[0][0]:] > -GROOVE_DB).any():
+            new_end = start + quiet[0][0] * H + KEEP_S
+    return round(new_start, 2), round(max(new_end, new_start), 2)
+
+
+def span(m, loud):
+    """The music span of a take (it has a trim) from its loudness, needle drop and run-out off:
+    (start, end, music_db, smoothed loudness)."""
+    import numpy as np
+    s = _smooth(np.asarray(loud))
+    music = s[int(m["trim"]["start_s"] / HOP_S):int(m["trim"]["end_s"] / HOP_S)]
+    music_db = float(np.percentile(music, 60)) if len(music) else -20.0
+    a, b = needle(s, music_db, *refine_span(m, s, music_db))
+    return a, b, music_db, s
+
+
 def cuts(m, tracks, loud):
     """-> {"songs": [{"n", "title", "start_s", "end_s", "cut", ...}], "ratio", "first"} or {"why": reason}.
 
@@ -254,14 +318,16 @@ def cuts(m, tracks, loud):
     import numpy as np
     if not m.get("trim"):
         return {"why": "no music found in the take"}
-    s = _smooth(np.asarray(loud))
-    music = s[int(m["trim"]["start_s"] / HOP_S):int(m["trim"]["end_s"] / HOP_S)]
-    music_db = float(np.percentile(music, 60)) if len(music) else -20.0
-    a, b = refine_span(m, s, music_db)
+    a, b, music_db, s = span(m, loud)
+    whole = {"span": [a, b], "music_db": round(music_db, 1)}
+    if len(tracks) < 2:
+        return {"why": "one song" if tracks else "no songs listed for this side", **whole}
+    if not any(t["len"] for t in tracks) and not m.get("marks"):
+        return {"why": "no published lengths and nothing heard to place the songs", **whole}
     try:
         p = predict({**m, "trim": {"start_s": a, "end_s": b}}, tracks)
     except ValueError as e:
-        return {"why": str(e)}
+        return {"why": str(e), **whole}
     start, end, lens, pins, first = p["start"], p["end"], p["lens"], p["pins"], p["first"]
     k = len(lens)
     bounds, left = [], (0, start)
@@ -278,8 +344,8 @@ def cuts(m, tracks, loud):
             left = (i, c)
     # cuts on a 10 ms grid: a whole number of samples at 44.1/48 kHz, so every tool cuts at the same sample
     edges = [round(x, 2) for x in [start] + [b["t"] for b in bounds] + [end]]
-    if any(b - a < MIN_SONG_S for a, b in zip(edges, edges[1:])):
-        return {"why": "boundaries too close together (a song under 15 s)"}
+    if any(y - x < MIN_SONG_S for x, y in zip(edges, edges[1:])):
+        return {"why": "boundaries too close together (a song under 15 s)", **whole}
     songs = []
     for i in range(k):
         tr, b = tracks[first + i], bounds[i - 1] if i else None
@@ -291,13 +357,9 @@ def cuts(m, tracks, loud):
 
 
 def split_side(flac, m, tracks):
-    """cuts() for one take, decoding the FLAC only when the side can be predicted at all."""
+    """cuts() for one take. Sides that can't be split still get their `span` (needle drop and run-out trimmed)."""
     if not m.get("trim"):
         return {"why": "no music found in the take"}
-    if len(tracks) < 2:
-        return {"why": "one song" if tracks else "no songs listed for this side"}
-    if not any(t["len"] for t in tracks) and not m.get("marks"):
-        return {"why": "no published lengths and nothing heard to place the songs"}
     try:
         import numpy  # noqa: F401
     except ImportError:

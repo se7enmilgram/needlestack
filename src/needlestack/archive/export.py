@@ -6,8 +6,9 @@
     <out>/<Artist>/<Album> (<Year>)/cover.jpg                the catalog's cover, when it has one
 
 Song boundaries come from `split` (catalog lengths + Shazam marks, snapped to the gaps in the audio). The songs cover
-the whole side, cut sample-exact with no fades, so gapless playback sounds like the record; songs that run into each
-other are cut at the estimate. A side `split` can't place (no lengths, lengths that don't fit) stays one file
+the whole side, cut sample-exact with no fades between songs, so gapless playback sounds like the record; songs that
+run into each other are cut at the estimate. The side's own ends lose the needle drop and the run-out groove
+(`split.needle`) and get a 20 ms fade, as the cut is in groove noise. A side `split` can't place (no lengths, lengths that don't fit) stays one file
 ("Side A: song / song", numbered as its first song) so nothing heard is ever missing from the library.
 A best take that starts late on the side gets its missing songs from the keeper's "fill" takes, song by song.
 Tags come from the catalog, so a renamed record or a better take rewrites its files on the next run. Only files this
@@ -111,13 +112,18 @@ def plan(manifests, catalog, splits=None):
                     pieces.append((sg["n"], sg["title"], {"start_s": sg["start_s"], "end_s": sg["end_s"]}, sg["cut"]))
             else:
                 on_side = [n for n in nums if side_of(n) == side]
+                whole = {"start_s": r["span"][0], "end_s": r["span"][1]} if r.get("span") else m.get("trim")
                 if len(on_side) == 1:                   # one song (a 45): its file is the song
-                    pieces.append((on_side[0], side_title(a, side), m.get("trim"), "side"))
+                    pieces.append((on_side[0], side_title(a, side), whole, "side"))
                 else:
-                    pieces.append((on_side[0] if on_side else None, side_title(a, side), m.get("trim"), None))
+                    pieces.append((on_side[0] if on_side else None, side_title(a, side), whole, None))
                 have.update(on_side)                    # the whole side is in this file
             have.update(pc[0] for pc in pieces)
+            edge = r.get("span")
             for pos, title, trim, how in pieces:
+                if trim and edge:                       # the take's own ends (needle drop, run-out): no click
+                    trim = {**trim, **({"fade_in_s": FADE_S} if trim["start_s"] == edge[0] else {}),
+                            **({"fade_out_s": FADE_S} if trim["end_s"] == edge[1] else {})}
                 if pos in nums:
                     d, n, total = nums[pos]
                 else:                                   # a side the catalog lists no songs for: after the rest
@@ -138,11 +144,20 @@ def plan(manifests, catalog, splits=None):
     return jobs, skipped
 
 
+FADE_S = 0.02        # at a take's outer edges only: the cut is in groove noise, which can click
+
+
 def ffmpeg_export(src, dest, trim, tags):
     cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y"]
+    fades = []
     if trim:
         cmd += ["-ss", f"{trim['start_s']:.3f}", "-to", f"{trim['end_s']:.3f}"]   # sample-accurate (decoded)
-    cmd += ["-i", str(src), "-map", "0:a", "-map_metadata", "-1", "-c:a", "flac", "-compression_level", "5"]
+        if trim.get("fade_in_s"):
+            fades.append(f"afade=t=in:st=0:d={trim['fade_in_s']}")
+        if trim.get("fade_out_s"):
+            fades.append(f"afade=t=out:st={trim['end_s'] - trim['start_s'] - trim['fade_out_s']:.3f}:d={trim['fade_out_s']}")
+    cmd += ["-i", str(src), "-map", "0:a", "-map_metadata", "-1", *(["-af", ",".join(fades)] if fades else []),
+            "-c:a", "flac", "-compression_level", "5"]
     for k, v in tags.items():
         cmd += ["-metadata", f"{k}={v}"]
     subprocess.run(cmd + ["-f", "flac", str(dest)], check=True)

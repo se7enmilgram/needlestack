@@ -53,6 +53,14 @@ that takes.
 
 Records already in another library are kept as well, with `overlap: true`, so they can be told apart.
 
+**Too long for its side** (decision 80): a take holding more music than its side can is not filed under it, however
+the identifier labelled it - a continuous DJ set credited to the record it ended on, a skip that ran on for half an
+hour, two sides played without a gap. The limit is 1.25 x the side's catalog length + 90 s; without a full set of
+track lengths, 10 min for a 7", 15 min for a 10" and 32 min for anything else. Such a take stays in (or goes back to)
+`incoming` with an `overlong` note (`music_s`, `limit_s`, `why`), is never pruned and never exported, and the
+archive component is yellow while one waits. A pinned take is filed however long it is. To keep the audio, copy
+it to `sessions/` (it isn't a side); then set the play aside, or let a longer catalog length file it.
+
 ## When the catalog changes later
 
 Recording happens before the catalog is right: a record gets added after its first play, a side is
@@ -95,6 +103,13 @@ Navidrome) expect:
   10 ms grid (whole samples), songs are contiguous and unfaded, so gapless playback sounds like the record.
 - The music span is refined from the 1 s trim: anything before a silence in the recorder's pre-roll is the tail of
   the previous play; the end runs on to the first silence (a quiet outro is never cut short).
+- **Needle drop and run-out** (decision 80, `split.needle`): the trim's threshold sits over the needle-up floor, so
+  the drop thump and the lead-in groove counted as music. The first second within 15 dB of the side's music level
+  (or, after the first 1.5 s, any frame within 12 dB: the peaks of a quiet intro) is where the music starts; the
+  span starts 0.25 s before the end of the last 0.5 s+ of groove (20 dB under) before it. After the last second of
+  music the first second of silence (30 dB under) ends the side, unless something comes back above groove level
+  after it (a coda after a pause). Applies to every exported file, one-song 45s and unsplit sides too; the take's
+  outer edges get a 20 ms fade (the cut is in groove noise), song boundaries none.
 - **Needle down mid-side:** a Shazam mark at the take's start naming a later song, and the songs from there to the
   side's end fitting the take, exports just those songs.
 - A side that can't be placed stays **one file** ("Side A: song / song", numbered as its first song, the reason in

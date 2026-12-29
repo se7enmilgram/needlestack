@@ -293,3 +293,47 @@ def test_first_song_comes_from_the_split_prediction():
     assert first("rg:prince", "B", late) is None                    # one song on the side
     assert first("rg:none", "A", late) is None
     assert first("rg:prince", "A", manifest(320, 1000, music=(20, 100), rid="rg:prince")) is None   # doesn't fit
+
+
+# ---------- overlong takes (a continuous set, a skip that ran on) ----------
+
+def test_a_take_too_long_for_its_side_is_not_filed(tmp_path):
+    k = Keeper(tmp_path, validate=lambda m: vc.validate("archive", m), log=lambda *a: None)
+    drop(tmp_path, manifest(1, 1000, seconds=2200, music=(5, 2130)))       # 35 min under a 4 min side
+    r = k.run(now=2000, limit=lambda rid, side: 1.25 * 240 + 90)
+    m = json.loads((tmp_path / "incoming/take-1.json").read_text())
+    assert r["overlong"] == 1 and m["overlong"]["music_s"] == 2125 and m["overlong"]["limit_s"] == 390
+    assert not list((tmp_path / "masters").glob("*/*/take-1.json"))
+    k.run(now=2000 + 400 * DAY, limit=lambda rid, side: 390)
+    assert (tmp_path / "incoming/take-1.flac").exists()                    # never pruned
+
+
+def test_a_filed_take_found_overlong_goes_back_and_a_fitting_one_is_filed(tmp_path):
+    k = Keeper(tmp_path, log=lambda *a: None)
+    drop(tmp_path, manifest(1, 1000, seconds=2200, music=(5, 2130)))
+    drop(tmp_path, manifest(2, 3000))
+    k.run(now=4000)                                                         # no limit yet: both filed
+    assert kept(tmp_path) == {"1": "best", "2": "spare"} or kept(tmp_path) == {"1": "spare", "2": "best"}
+    k.run(now=5000, limit=lambda rid, side: 900)
+    assert kept(tmp_path) == {"1": None, "2": "best"} and (tmp_path / "incoming/take-1.flac").exists()
+    k.run(now=6000, limit=lambda rid, side: 2400)                           # the catalog learned a longer side
+    m = json.loads((tmp_path / "masters/local_1/A/take-1.json").read_text())
+    assert m["overlong"] is None
+
+
+def test_a_pinned_take_is_filed_however_long(tmp_path):
+    k = Keeper(tmp_path, log=lambda *a: None)
+    drop(tmp_path, manifest(1, 1000, seconds=2200, music=(5, 2130)))
+    k.run(now=2000)
+    (tmp_path / "masters/local_1/A/pin.json").write_text(json.dumps({"take": "1", "at": 2500}))
+    k.run(now=3000, limit=lambda rid, side: 600)
+    assert kept(tmp_path) == {"1": "best"}
+
+
+def test_side_limits_use_the_catalog_length_else_the_format():
+    from needlestack.archive.keeper import side_limits
+    cat = {"albums": [{"id": "a", "kind": "LP", "tracks": [{"n": "A1", "len": 200}, {"n": "A2", "len": 200}]},
+                      {"id": "b", "kind": '7"', "tracks": [{"n": "A", "len": None}]},
+                      {"id": "c", "kind": "LP", "tracks": [{"n": "A1", "len": None}]}]}
+    lim = side_limits(cat)
+    assert (lim("a", "A"), lim("b", "A"), lim("c", "A"), lim("zz", "A")) == (590.0, 600.0, 1920.0, 1920.0)

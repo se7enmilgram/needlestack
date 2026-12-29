@@ -171,8 +171,11 @@ class ArchiveService:
         masters = self.root / "masters"
         recs = [d for d in (masters.iterdir() if masters.is_dir() else []) if d.is_dir() and not d.name.startswith(("@", "."))]
         takes = sum(1 for d in recs for _ in d.glob("*/take-*.json"))
-        waiting = sum(1 for _ in (self.root / "incoming").glob("take-*.json"))
-        return len(recs), takes, waiting
+        waiting = overlong = 0
+        for _, m in self._manifests(self.root / "incoming"):
+            waiting += 1
+            overlong += bool(m.get("overlong"))
+        return len(recs), takes, waiting, overlong
 
 
 # ---------- HTTP ----------
@@ -188,7 +191,8 @@ def routes():
 
 
 def component(svc, every_s=60.0, clock=time.monotonic):
-    """Status: the archive root readable (red when not: the share is down), with its records, takes and waiting takes."""
+    """Status: the archive root readable (red when not: the share is down), with its records, takes and waiting takes;
+    yellow while a take the keeper found too long for its side waits for someone to look at it."""
     from needlestack.component import Component
     seen = {"at": None, "v": None}
 
@@ -202,9 +206,13 @@ def component(svc, every_s=60.0, clock=time.monotonic):
         v = seen["v"]
         if isinstance(v, OSError):
             return "red", f"can't read the archive at {svc.root}: {v.strerror or v}", [("archive", str(svc.root), "red")]
-        recs, takes, waiting = v
-        det = [("archive", str(svc.root)), ("records", recs), ("takes", takes), ("waiting for their record", waiting)]
-        return "green", f"{recs} records, {takes} takes" + (f", {waiting} waiting" if waiting else ""), det
+        recs, takes, waiting, overlong = v
+        det = [("archive", str(svc.root)), ("records", recs), ("takes", takes),
+               ("waiting for their record", waiting - overlong), ("too long for their side", overlong, "yellow" if overlong else None)]
+        why = f"{recs} records, {takes} takes" + (f", {waiting - overlong} waiting" if waiting - overlong else "")
+        if overlong:
+            return "yellow", why + f"; {overlong} take(s) too long for their side, not filed (a set? a skip?)", det
+        return "green", why, det
     return Component("archive", active)
 
 

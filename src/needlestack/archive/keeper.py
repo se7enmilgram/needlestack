@@ -27,6 +27,9 @@ from contextlib import contextmanager
 from pathlib import Path
 
 KEEPABLE = {"labelled", "provisional"}
+SLACK = (1.25, 90.0)     # a take may hold up to 1.25 x its side's catalog length + 90 s of music ...
+FORMAT_CAP_S = {'7"': 600.0, '10"': 900.0}   # ... or, when the side's length isn't known, this much by format
+SIDE_CAP_S = 1920.0      # (anything else: a long LP side)
 ORPHAN_S = 6 * 3600      # a chunk with no manifest this long after it arrived belongs to a discarded or crashed take
 
 
@@ -82,6 +85,20 @@ def score(m, expected_s=None, longest_s=None):
     complete = max(0.0, 1 - abs(dur - ref) / ref) if expected_s else min(1.0, dur / ref)
     return (m["levels"]["clipped"] <= 4, complete >= 0.97, round(complete, 3), m.get("quality") or 0,
             -m["levels"]["floor_db"], m["recorded"]["start"])
+
+
+def music_s(m):
+    t = m.get("trim") or {"start_s": 0, "end_s": m["audio"]["seconds"]}
+    return t["end_s"] - t["start_s"]
+
+
+def overlong(m, limit_s):
+    """The `overlong` note for a take holding more music than limit_s, else None."""
+    dur = music_s(m)
+    if not limit_s or dur <= limit_s:
+        return None
+    return {"music_s": round(dur, 1), "limit_s": round(limit_s, 1),
+            "why": f"{dur / 60:.1f} min of music, the side holds at most {limit_s / 60:.1f}"}
 
 
 class Keeper:
@@ -143,19 +160,22 @@ class Keeper:
         path.unlink()
         return new
 
-    def run(self, index=None, expected=None, now=None, grace_days=30, overlap=None, first=None):
+    def run(self, index=None, expected=None, now=None, grace_days=30, overlap=None, first=None, limit=None):
         """index: {take: info}; expected(record_id, side) -> seconds | None; overlap(record_id) -> bool | None;
-        first(record_id, side, manifest) -> first song index | None."""
+        first(record_id, side, manifest) -> first song index | None; limit(record_id, side) -> most seconds of music
+        a take of that side may hold | None (no check). An overlong take is not filed: it stays in (or goes back to)
+        incoming with an `overlong` note, unless it is the side's pinned take."""
         import time
         now = time.time() if now is None else now
-        index, report = index or {}, {"attributed": 0, "best": 0, "pruned": 0, "waiting": 0, "rejected": 0, "fill": 0}
+        index, report = index or {}, {"attributed": 0, "best": 0, "pruned": 0, "waiting": 0, "rejected": 0, "fill": 0,
+                                      "overlong": 0}
         report["joined"], report["orphan_chunks"] = self.join_chunks()
         sides = {}
         for path, m in list(self.manifests()):
             if m["audio"].get("chunks"):                 # not all its chunks are here yet: next run
                 report["waiting"] += 1
                 continue
-            info = index.get(m["take"])
+            info, changed = index.get(m["take"]), {}
             if info:
                 changed = {k: info[k] for k in ("status", "record_id", "side", "quality") if k in info and m.get(k) != info[k]}
                 m.update(changed)
@@ -166,13 +186,22 @@ class Keeper:
                 continue
             where = self.masters / safe(m["record_id"]) / safe(m["side"]) if (
                 m["status"] in KEEPABLE and m.get("record_id") and m.get("side")) else None
+            note = None
+            if where and limit and read_pin(where) != m["take"]:
+                note = overlong(m, limit(m["record_id"], m["side"]))
+                if note:
+                    where = None
+                    report["overlong"] += 1
+            if m.get("overlong") != note:
+                m["overlong"] = note
+                changed = {**changed, "overlong": note}
             if where and path.parent != where:
                 path = self._move(path, m, where)
                 report["attributed"] += 1
             elif not where and path.parent != self.root / "incoming":
                 m["kept"] = None                 # un-attributed or re-labelled as not keepable: back to incoming, kept
                 path = self._move(path, m, self.root / "incoming")
-            elif info and changed:
+            elif changed:
                 self._save(path, m)
             if where:
                 sides.setdefault((m["record_id"], m["side"]), []).append((path, m))
@@ -208,7 +237,8 @@ class Keeper:
         self.log(f"archive keeper: {report['best']} side(s) with a best take, {report['attributed']} newly attributed, "
                  f"{report['waiting']} waiting for their record, {report['pruned']} spare take(s) pruned, "
                  f"{report['fill']} kept for songs the best take lacks, "
-                 f"{report['rejected']} rejected take(s) deleted")
+                 f"{report['rejected']} rejected take(s) deleted, "
+                 f"{report['overlong']} too long for their side (not filed)")
         return report
 
 
@@ -276,6 +306,19 @@ def _load(src):
     return json.loads(Path(src).read_text())
 
 
+def side_limits(catalog, lengths=None):
+    """limit(record_id, side) for Keeper.run: SLACK over the side's catalog length, else the record's format cap."""
+    lengths = side_lengths(catalog) if lengths is None else lengths
+    kinds = {a["id"]: a.get("kind") for a in catalog.get("albums", [])}
+
+    def limit(rid, side):
+        exp = lengths.get((rid, side))
+        if exp:
+            return SLACK[0] * exp + SLACK[1]
+        return FORMAT_CAP_S.get(kinds.get(rid), SIDE_CAP_S)
+    return limit
+
+
 def main(argv=None):
     import argparse
     import needlestack.contracts as vc
@@ -305,7 +348,8 @@ def main(argv=None):
     lengths = side_lengths(catalog)
     with lock(a.root):
         Keeper(a.root, validate=lambda m: vc.validate("archive", m)).run(
-            index=index, expected=lambda r, s: lengths.get((r, s)), grace_days=a.grace_days, first=first_song(catalog))
+            index=index, expected=lambda r, s: lengths.get((r, s)), grace_days=a.grace_days, first=first_song(catalog),
+            limit=side_limits(catalog, lengths) if catalog else None)
 
 
 def first_song(catalog):

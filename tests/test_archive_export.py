@@ -250,3 +250,31 @@ def test_a_late_best_take_gets_the_songs_it_lacks_from_a_fill_take(tmp_path):
     by = {d: t["NEEDLESTACK_TAKE"] for _, d, _, t in w.calls}
     assert by == {"01 - I Wanna Be Your Lover.flac": "318", "02 - Why You Wanna Treat Me So Bad_.flac": "319"}
     assert "317" not in sp.calls and "330" in sp.calls                # side B has no best take: its fill adds nothing
+
+
+def test_whole_sides_use_the_trimmed_span_and_the_takes_ends_fade(tmp_path):
+    _, w, _ = run(tmp_path, [take(214, "rg:galaxy", "A")], split=Splitter({"214": {"why": "one song", "span": [9.5, 250.25]}}))
+    assert w.calls[0][2] == {"start_s": 9.5, "end_s": 250.25, "fade_in_s": 0.02, "fade_out_s": 0.02}
+
+
+def test_only_the_outer_song_edges_fade(tmp_path):
+    r = songs(("A1", "I Wanna Be Your Lover", 4.0, 352.0, "trim"), ("A2", "Why You Wanna Treat Me So Bad?", 352.0, 580.0, "gap"))
+    r["span"] = [4.0, 580.0]
+    _, w, _ = run(tmp_path, [take(5, "rg:prince", "A")], catalog=PRINCE, split=Splitter({"5": r}))
+    trims = {c[1]: c[2] for c in w.calls}
+    assert trims["01 - I Wanna Be Your Lover.flac"] == {"start_s": 4.0, "end_s": 352.0, "fade_in_s": 0.02}
+    assert trims["02 - Why You Wanna Treat Me So Bad_.flac"] == {"start_s": 352.0, "end_s": 580.0, "fade_out_s": 0.02}
+
+
+def test_ffmpeg_fades_the_ends_it_is_asked_to(tmp_path):
+    np = pytest.importorskip("numpy")
+    from needlestack.archive.export import ffmpeg_export
+    src = tmp_path / "take-1.flac"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=6",
+                    "-ac", "1", "-ar", "44100", "-sample_fmt", "s16", str(src)], check=True)
+    out = tmp_path / "out.flac"
+    ffmpeg_export(src, out, {"start_s": 1.0, "end_s": 4.0, "fade_in_s": 0.02, "fade_out_s": 0.02}, {"TITLE": "x"})
+    x = np.frombuffer(subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(out), "-f", "s16le", "-"],
+                                     capture_output=True, check=True).stdout, np.int16).astype(float)
+    assert abs(len(x) / 44100 - 3.0) < 0.01
+    assert np.abs(x[:20]).max() < 0.05 * np.abs(x[44100:44200]).max() and np.abs(x[-20:]).max() < 0.05 * np.abs(x[44100:44200]).max()

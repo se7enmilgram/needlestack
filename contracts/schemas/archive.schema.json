@@ -258,6 +258,33 @@
     null
    ],
    "description": "Set by the keeper. fill = a spare holding songs the best take lacks (kept, exported for those songs)."
+  },
+  "overlong": {
+   "anyOf": [
+    {
+     "type": "null"
+    },
+    {
+     "type": "object",
+     "required": [
+      "music_s",
+      "limit_s"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "music_s": {
+       "type": "number"
+      },
+      "limit_s": {
+       "type": "number"
+      },
+      "why": {
+       "type": "string"
+      }
+     }
+    }
+   ],
+   "description": "Set by the keeper: the take holds more music than its side can (a continuous set, a skip that ran on, two sides without a gap), so it is not filed under the side and stays in incoming, never pruned, until someone looks at it."
   }
  }
 }

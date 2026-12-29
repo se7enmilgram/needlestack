@@ -112,10 +112,12 @@ def test_sides_that_cannot_be_placed_say_why(lens, why):
     assert why in r["why"] and "songs" not in r
 
 
-def test_split_side_does_not_decode_what_cannot_be_split(tmp_path):
+def test_split_side_says_why_without_music_and_needs_the_audio_otherwise(tmp_path):
+    import subprocess
     m = manifest(side(full_side())[1])
-    assert split.split_side(tmp_path / "missing.flac", m, tracks([60]))["why"] == "one song"
-    assert "nothing heard" in split.split_side(tmp_path / "missing.flac", m, tracks([None, None]))["why"]
+    assert split.split_side(tmp_path / "missing.flac", {**m, "trim": None}, tracks([60]))["why"] == "no music found in the take"
+    with pytest.raises(subprocess.CalledProcessError):           # a one-song side is decoded too: it gets its span
+        split.split_side(tmp_path / "missing.flac", m, tracks([60]))
 
 
 def test_cache_key_changes_with_what_the_cuts_depend_on():
@@ -146,3 +148,48 @@ def test_a_song_cut_short_by_the_lift_is_not_passed_off_as_whole():
                         Song(2, 25, title=TITLES[1]), RunOut(20)])         # lifted 20 s into A2
     r = split.cuts(manifest(truth), tracks([60, 45, 50]), loud)
     assert "songs" not in r and "don't fit" in r["why"]
+
+
+# ---------- needle drop and run-out (the side's own ends) ----------
+
+H = split.HOP_S
+
+
+def frames(*parts):
+    """[(seconds, dB vs music)] -> smoothed-style loudness frames, music level 0 dB."""
+    return np.concatenate([np.full(int(round(s / H)), db, float) for s, db in parts])
+
+
+def test_the_needle_drop_and_lead_in_groove_are_trimmed():
+    s = frames((0.2, -2), (10.0, -25), (120.0, 0), (15.0, -40))      # thump, groove, music, run-out
+    a, b = split.needle(s, 0.0, 0.0, len(s) * H)
+    assert 10.2 - split.KEEP_S - 0.06 <= a <= 10.2 and a > 9.5
+    assert 130.2 <= b <= 130.2 + split.KEEP_S + 0.06
+
+
+def test_a_song_that_opens_loudly_is_never_cut():
+    s = frames((5.0, -1), (2.0, -30), (100.0, 0))
+    assert split.needle(s, 0.0, 3.0, len(s) * H)[0] == 3.0
+
+
+def test_a_quiet_intro_above_groove_level_is_kept():
+    s = frames((0.2, -2), (2.0, -25), (8.0, -17), (100.0, 0))       # groove, then an intro 17 dB under
+    a, _ = split.needle(s, 0.0, 0.0, len(s) * H)
+    assert 1.5 < a <= 2.2                                            # after the groove, before the intro
+
+
+def test_a_quiet_coda_after_a_pause_is_kept():
+    s = frames((100.0, 0), (2.0, -40), (10.0, -18), (10.0, -40))
+    assert split.needle(s, 0.0, 0.0, len(s) * H)[1] == round(len(s) * H, 2)
+
+
+def test_a_one_song_side_still_gets_its_trimmed_span():
+    loud, truth = side(full_side())
+    r = split.cuts(manifest(truth), tracks([60]), loud)
+    assert r["why"] == "one song" and r["span"][0] < songs_of(truth)[0]["start_s"] + 0.1
+
+
+def test_a_quiet_uneven_intro_is_not_cut_at_its_dips():
+    s = frames((0.3, -2), (1.0, -33), (1.0, -14), (1.0, -23), (0.5, -8), (1.0, -22), (2.0, -17), (100.0, 0))
+    a, _ = split.needle(s, 0.0, 0.0, len(s) * H)
+    assert 0.9 < a <= 1.3                                            # after the groove, before the intro's first peak
