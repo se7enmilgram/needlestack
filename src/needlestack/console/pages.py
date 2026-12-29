@@ -583,8 +583,11 @@ def unfiled(takes, csrf, tz="UTC", albums=None):
                    '<input type="hidden" name="back" value="/unfiled"><button>Delete</button></form></div></div>')
     if albums:                                                                     # one list for every "Name it"
         label = lambda a: f'{a["artist"]} – {a["title"]}' + (f' ({a["kind"]})' if a.get("kind") and a["kind"] != "LP" else "")
+        mine = sorted((a for a in albums if not a.get("visitor")), key=lambda a: (a["artist"].lower(), a["title"].lower()))
+        n = {}
+        for a in mine:
+            n[label(a)] = n.get(label(a), 0) + 1
+        name = lambda a: label(a) + (f' · {a["id"].split(":")[0]} {a["id"].split(":", 1)[-1][:12]}' if n[label(a)] > 1 else "")
         out.append('<datalist id="ns-albums">' + "".join(
-            f'<option value="{e(label(a))}" data-id="{e(a["id"])}"></option>'
-            for a in sorted((a for a in albums if not a.get("visitor")), key=lambda a: (a["artist"].lower(), a["title"].lower())))
-            + "</datalist>")
+            f'<option value="{e(name(a))}" data-id="{e(a["id"])}"></option>' for a in mine) + "</datalist>")
     return "".join(out)

@@ -65,3 +65,13 @@ def test_an_unidentified_recording_can_be_named_by_ear(console):  # noqa: F811
     st, h, _ = console.req("POST", "/plays/418/label", {"csrf": tok, "record_id": "rg:0d78f9b4-0000-4000-8000-000000000001", "side": "b"})
     assert st == 303 and h["Location"].startswith("/unfiled")
     assert console.fake.calls[-1][:3] == ("POST", "/plays/418/label", {"record_id": "rg:0d78f9b4-0000-4000-8000-000000000001", "side": "B"})
+
+
+def test_records_with_the_same_name_can_be_told_apart():
+    from needlestack.console import pages
+    albums = [{"id": "unresolved:link wray|rumble", "artist": "Link Wray", "title": "Rumble"},
+              {"id": "discogs:26055802", "artist": "Link Wray", "title": "Rumble"}]
+    take = {"take": "9", "why": "unidentified", "recorded": "2026-12-15T02:10:00Z", "seconds": 60.0, "status": "unknown",
+            "songs": [], "only_copy": True}
+    body = pages.unfiled([take], "c", albums=albums)
+    assert "Link Wray – Rumble · discogs 26055802" in body and "Link Wray – Rumble · unresolved link wray|ru" in body
