@@ -266,6 +266,7 @@ def test_only_the_outer_song_edges_fade(tmp_path):
     assert trims["02 - Why You Wanna Treat Me So Bad_.flac"] == {"start_s": 352.0, "end_s": 580.0, "fade_out_s": 0.02}
 
 
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
 def test_ffmpeg_fades_the_ends_it_is_asked_to(tmp_path):
     np = pytest.importorskip("numpy")
     from needlestack.archive.export import ffmpeg_export

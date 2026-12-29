@@ -1,5 +1,7 @@
 """Decision 52: a side's best take split into songs - predicted from catalog lengths and Shazam marks, snapped to the
 gaps in the audio. Synthetic sides (testkit.synth) with ground truth, never recordings."""
+import shutil
+
 import pytest
 
 np = pytest.importorskip("numpy")
@@ -112,6 +114,7 @@ def test_sides_that_cannot_be_placed_say_why(lens, why):
     assert why in r["why"] and "songs" not in r
 
 
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
 def test_split_side_says_why_without_music_and_needs_the_audio_otherwise(tmp_path):
     import subprocess
     m = manifest(side(full_side())[1])
