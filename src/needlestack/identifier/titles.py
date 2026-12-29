@@ -36,10 +36,18 @@ def keys(catalog_title):
 
 
 def heard_keys(heard):
-    """Keys a heard title is tried as: its key, then without a trailing catalogue number."""
+    """Keys a heard title is tried as: its key, then without a trailing catalogue number, then (a classical
+    "Work: Movement" title) the movement alone."""
     t = key(heard)
+    out = [t]
     bare = CATNO.sub("", t)
-    return [t] + ([bare] if bare != t and len(bare) >= 4 else [])
+    if bare != t and len(bare) >= 4:
+        out.append(bare)
+    if ": " in (heard or ""):
+        mv = key(heard.rsplit(": ", 1)[1])
+        if len(mv) >= 8 and mv not in out:
+            out.append(mv)
+    return out
 
 
 def artist_key(artist):

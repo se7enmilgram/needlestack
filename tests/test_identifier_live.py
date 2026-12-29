@@ -815,3 +815,36 @@ def test_a_long_quiet_is_the_side_s_end(tmp_path):
     r = labelled_first_play(tmp_path)
     _two_parts(r, range(1, 4), range(4, 6), quiet_s=120.0)        # past rejoin_s (90 s)
     assert not any(d.get("continues") for d in r.ev("track.identified"))
+
+
+def test_an_unnamed_piece_between_parts_of_a_side_joins_them_too(tmp_path):
+    r = labelled_first_play(tmp_path)
+    b1, _ = r.pcm(range(1, 3), 2, tail_s=25.0)
+    frag, _ = r.pcm(range(3, 4), 4, tail_s=0.0)
+    frag = frag[: int(RATE * 8) * 2] + bytes(int(RATE * 25) * 2)      # 8 s of music nothing names, then quiet
+    b3, _ = r.pcm(range(4, 6), 3)
+    r.feed_bytes(b1 + frag + b3)
+    ends = r.ev("play.ended")
+    assert len(ends) == 3
+    a, mid, c = (e["play_id"] for e in ends)
+    assert ends[1]["status"] == "pending"                  # kept (not "too short") while the side may go on
+    idx = r.svc.store.archive_index()["takes"]
+    assert idx[str(mid)]["status"] == "joined" and idx[str(c)]["status"] == "joined"
+    assert idx[str(mid)]["into"] == idx[str(c)]["into"] == str(a)
+
+
+def test_the_same_song_going_on_after_a_quiet_joins(tmp_path):
+    r = labelled_first_play(tmp_path)
+    _two_parts(r, range(1, 4), range(3, 6))
+    a, b = (e["play_id"] for e in r.ev("play.ended"))
+    idx = r.svc.store.archive_index()["takes"]
+    assert idx[str(b)]["status"] == "joined" and idx[str(b)]["into"] == str(a)
+
+
+def test_after_the_side_s_last_song_a_short_piece_is_noise(tmp_path):
+    r = labelled_first_play(tmp_path)
+    b1, _ = r.pcm(range(1, 6), 2, tail_s=25.0)              # the whole side: nothing more to come
+    frag = b1[int(RATE * 30) * 2: int(RATE * 38) * 2] + bytes(int(RATE * 25) * 2)
+    r.feed_bytes(b1 + frag)
+    ends = r.ev("play.ended")
+    assert ends[-1]["status"] == "rejected"

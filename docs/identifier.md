@@ -172,7 +172,8 @@ mono / stereo / live / mix` part. A catalog title also answers to each of its ` 
   "Cantique Noël (O Holy Night)" answers to "O Holy Night".
 - **Catalogue numbers.** A heard title is also tried without a trailing catalogue number (Op., D., BWV, K., Hob.,
   RV, …): "Panis Angelicus, Op. 12/v" answers to "Panis Angelicus" (2026-12-24: neither matched, the record stayed
-  unknown and the 10 s rule cut its side into four plays).
+  unknown and the 10 s rule cut its side into four plays). A classical "Work: Movement" title is also tried as the
+  movement alone, when that is 8 characters or more ("… sulla croce: Qual Ciglio Candido").
 - Why near spellings: "Dums Dums" vs the catalog's "Dum Dums" (`title-near-spelling`). Why the digit rule:
   "Revolution 1" is never "Revolution 9" (`title-digits-must-agree`).
 

@@ -3291,6 +3291,35 @@
         "saving": {
           "type": "boolean",
           "description": "Being copied to a session right now."
+        },
+        "ended": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When its recording ended."
+        },
+        "marks": {
+          "type": "array",
+          "maxItems": 60,
+          "description": "Songs heard, each where it started (seconds on the take's clock).",
+          "items": {
+            "type": "object",
+            "required": [
+              "t",
+              "title"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "t": {
+                "type": "number"
+              },
+              "title": {
+                "type": "string"
+              },
+              "artist": {
+                "type": "string"
+              }
+            }
+          }
         }
       }
     },

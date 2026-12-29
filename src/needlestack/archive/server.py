@@ -161,6 +161,9 @@ class ArchiveService:
             if not f.exists():
                 continue
             t = {"take": m["take"], "why": self.why(m), "recorded": _iso(m["recorded"]["start"]),
+                 "ended": _iso(m["recorded"]["end"]),
+                 "marks": [{"t": round(x["t"], 1), "title": x["title"], **({"artist": x["artist"]} if x.get("artist") else {})}
+                           for x in m.get("marks") or [] if x.get("title")][:60],
                  "seconds": m["audio"]["seconds"], "status": m.get("status") or "pending",
                  "record_id": m.get("record_id"), "side": m.get("side"),
                  "songs": list(dict.fromkeys(x["title"] for x in m.get("marks") or [] if x.get("title")))[:30],

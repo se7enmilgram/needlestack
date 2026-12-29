@@ -118,6 +118,18 @@ def archive_status(closed, duration_s):
     return "unknown" if duration_s >= 60 and st != "rejected" else "rejected"
 
 
+FRAGMENT_MIN_S = 5.0     # decision 82: a piece this long between parts of one side is kept (pending) to join them
+
+
+def _songs_in_order(titles):
+    """Titles heard across the pieces of one side, a song carried past a quiet passage counted once."""
+    out = []
+    for t in titles:
+        if not out or title_key(out[-1]) != title_key(t):
+            out.append(t)
+    return out
+
+
 class Play:
     def __init__(self, t0, started, key):
         self.t0, self.started, self.key = t0, started, key
@@ -550,7 +562,15 @@ class Live:
                 return False
             a, b = side_letter(tr[i].get("n")), side_letter(tr[i + 1].get("n"))
             return a == b
-        return bool(self.play and self.play.announced)    # announced: the record is known from the first second
+        if self.play and self.play.announced:              # announced: the record is known from the first second
+            return True
+        return self._side_goes_on()
+
+    def _side_goes_on(self):
+        """Decision 82: this play started soon after one that ended with more of its side to come: until a song says
+        otherwise, it may be that side going on (a quiet passage), so it gets the longer side-over wait."""
+        lp, p = self.last_play, self.play
+        return bool(lp and p and lp.get("more") and p.started - lp["ended"] <= self.cfg["rejoin_s"])
 
     # ---------- scheduling ----------
     def _schedule(self):
@@ -767,9 +787,13 @@ class Live:
             return
         if not lp["titles"] and lp["record_id"] is None:                 # nothing says what the last play was
             return
-        if lp["titles"] and positions(rec, lp["titles"] + list(m.titles)) is None:
+        heard = list(m.titles)
+        if heard and lp["titles"] and title_key(heard[0]) == title_key(lp["titles"][-1]):
+            heard = heard[1:]                                            # the same song going on past a quiet passage
+        if lp["titles"] and heard and positions(rec, lp["titles"] + heard) is None:
             return                                                       # not its next songs: a replay, a skip back
-        p.rejoin = lp["into"] or lp["play_id"]
+        p.rejoin = lp["play_id"]
+        p.rejoin_with = list(lp.get("members") or [])
         self.log(f"identifier: play {p.id} goes on from play {p.rejoin} ({rec.get('title')} side {side}): "
                  f"joining them when it ends")
 
@@ -930,10 +954,23 @@ class Live:
         if not rid and p.announced and not m.titles:     # nothing heard contradicts what was announced
             rid, side, how = p.announced["record_id"], p.announced.get("side"), "announced"
         self.last_side = {"record_id": rid, "ended": self.clock()} if rid else None
-        lp = self.last_play if p.rejoin else None
-        self.last_play = {"play_id": p.id, "into": p.rejoin, "record_id": rid, "side": side,
-                          "titles": (list(lp["titles"]) if lp else []) + list(m.titles),
-                          "ended": self.clock() - (self.t - e["end"])} if p.id is not None and not p.cuts else None
+        ended_wall = self.clock() - (self.t - e["end"])
+        lp = self.last_play
+        more = self._more_on_side() if rid else False
+        in_chain = bool(lp and lp.get("more") and not p.rejoin and not rid and not p.cuts and p.id is not None
+                        and (lp["record_id"] or lp["titles"]) and p.started - lp["ended"] <= self.cfg["rejoin_s"])
+        if in_chain:
+            # nothing named this play: it may be a piece of the side before (decision 82); if the next play goes on
+            # with that side, this one joins it too
+            self.last_play = {**lp, "members": lp["members"] + [p.id], "ended": ended_wall}
+        elif p.id is not None and not p.cuts:
+            root = lp if p.rejoin else None
+            self.last_play = {"play_id": root["play_id"] if root else p.id, "into": None,
+                              "record_id": rid or (root or {}).get("record_id"), "side": side or (root or {}).get("side"),
+                              "titles": _songs_in_order((list(root["titles"]) if root else []) + list(m.titles)),
+                              "members": [], "ended": ended_wall, "more": more}
+        else:
+            self.last_play = None
         marks = list(p.marks)
         self.current = None
         if self.groove:
@@ -954,7 +991,7 @@ class Live:
             if side:
                 body["side"] = side
             body["how"] = how or "local"
-        if duration < self.cfg["retain_min_s"]:
+        if duration < self.cfg["retain_min_s"] and not p.rejoin and not (in_chain and duration >= FRAGMENT_MIN_S):
             body = {"duration_s": duration, "marks": marks, "reason": f"too short ({duration:.0f}s)"}
         cuts = list(p.cuts)
         self.closer(lambda: self._close(p, body, cuts, duration, ended_ts))
@@ -1010,7 +1047,8 @@ class Live:
             r = call(self.prints.close_play, p.id, body)
             if p.rejoin and r.get("status") != "rejected":
                 try:
-                    j = call(self.prints.join_plays, p.rejoin, [p.id], body.get("record_id"), body.get("side"))
+                    j = call(self.prints.join_plays, p.rejoin, getattr(p, "rejoin_with", []) + [p.id],
+                             body.get("record_id"), body.get("side"))
                     self.log(f"identifier: play {p.id} joined into play {p.rejoin}: {j.get('status')}")
                     r = {**r, "joined_into": p.rejoin}
                 except (Unavailable, Rejected) as e:

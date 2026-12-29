@@ -75,3 +75,62 @@ def test_records_with_the_same_name_can_be_told_apart():
             "songs": [], "only_copy": True}
     body = pages.unfiled([take], "c", albums=albums)
     assert "Link Wray – Rumble · discogs 26055802" in body and "Link Wray – Rumble · unresolved link wray|ru" in body
+
+
+# ---------- decision 82: back-to-back recordings of one side, joined ----------
+PAV = {"id": "rg:261b884c-b560-4cb1-bc3c-de192a3d6f69", "artist": "Luciano Pavarotti", "title": "O Holy Night",
+       "tracks": [{"n": "A1", "title": "Cantique Noël (O Holy Night)"}, {"n": "A2", "title": "Pietà Signore"},
+                  {"n": "A3", "title": "Panis Angelicus"}, {"n": "A4", "title": "Qual'ciglio Candido (Parola Quinta)"},
+                  {"n": "A5", "title": "Ave Maria"}, {"n": "B1", "title": "Agnus Dei"}]}
+PA = "Luciano Pavarotti, National Philharmonic Orchestra & Kurt Herbert Adler"
+
+
+def _take(take, start, end, songs, why="waiting"):
+    return {"take": take, "why": why, "recorded": start, "ended": end, "seconds": 300.0, "status": "pending",
+            "record_id": None, "side": None, "songs": [s for _, s in songs], "only_copy": True,
+            "marks": [{"t": t, "title": s, "artist": PA} for t, s in songs]}
+
+
+SPLIT = [_take("510", "2026-12-24T23:26:03Z", "2026-12-24T23:28:11Z", [(-147.0, "O Holy Night")]),
+         _take("511", "2026-12-24T23:27:51Z", "2026-12-24T23:40:22Z", [(-2.0, "Pietà, Signore"), (490.0, "Panis Angelicus, Op. 12/v")]),
+         _take("512", "2026-12-24T23:40:05Z", "2026-12-24T23:44:45Z", []),
+         _take("513", "2026-12-24T23:44:43Z", "2026-12-24T23:48:51Z", [(-8.0, "Ave Maria, D. 839 (Arr. Gamley)")]),
+         _take("529", "2026-12-25T07:49:53Z", "2026-12-25T07:54:40Z", [(-4.0, "Gesù Bambino")])]
+
+
+def test_back_to_back_takes_whose_songs_fit_one_side_are_offered_as_one():
+    from needlestack.archive import joins
+    got = joins.suggest(SPLIT, [PAV])
+    assert got == [{"takes": ["510", "511", "512", "513"], "record_id": PAV["id"], "side": "A",
+                    "record": "Luciano Pavarotti – O Holy Night",
+                    "songs": ["O Holy Night", "Pietà, Signore", "Panis Angelicus, Op. 12/v", "Ave Maria, D. 839 (Arr. Gamley)"]}]
+    assert [len(c) for c in joins.chains(SPLIT)] == [4]                      # 529 came hours later: not part of it
+
+
+def test_takes_that_don_t_fit_one_side_aren_t_offered():
+    from needlestack.archive import joins
+    wrong = [dict(SPLIT[0]), dict(SPLIT[1], marks=[{"t": 0.0, "title": "Agnus Dei", "artist": PA}])]   # A1 then B1
+    assert joins.suggest(wrong, [PAV]) == []
+    assert joins.suggest(SPLIT[:2], []) == []                                # nothing in the catalog
+
+
+def test_the_unfiled_page_offers_the_join_and_sends_it(console):  # noqa: F811
+    console.fake.incoming = {"takes": SPLIT}
+    console.con._catalog = (None, None)
+    import time as _t
+    console.con._catalog = (_t.time(), [PAV])
+    console.login()
+    _, _, body = console.req("GET", "/unfiled")
+    assert "4 recordings in a row look like one play" in body and 'action="/plays/510/join"' in body
+    assert 'name="plays" value="511,512,513"' in body and "Part of the join suggested above" in body
+    tok = console.csrf()
+    st, h, _ = console.req("POST", "/plays/510/join", {"csrf": tok, "plays": "511,512,513", "record_id": PAV["id"], "side": "a"})
+    assert st == 303 and h["Location"].startswith("/unfiled")
+    assert console.fake.calls[-1][:3] == ("POST", "/plays/510/join", {"plays": [511, 512, 513], "record_id": PAV["id"], "side": "A"})
+
+
+def test_any_take_can_be_joined_with_the_next_by_hand(console):  # noqa: F811
+    console.fake.incoming = {"takes": [dict(t, marks=[], songs=[]) for t in SPLIT[:2]]}
+    console.login()
+    _, _, body = console.req("GET", "/unfiled")
+    assert 'action="/plays/510/join"' in body and 'name="plays" value="511"' in body and "Join with the next recording" in body

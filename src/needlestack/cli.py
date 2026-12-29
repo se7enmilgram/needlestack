@@ -155,6 +155,12 @@ def parser():
     p.add_argument("play", type=int)
     p.add_argument("--record", required=True, help="catalog record id")
     p.add_argument("--side", help="the side it was (A, B, ...)")
+    p = sub.add_parser("join", help="make later plays part of an earlier one: one side the identifier took for several "
+                       "plays (decision 82); the archive splices their recordings")
+    p.add_argument("play", type=int)
+    p.add_argument("later", type=int, nargs="+", help="the plays that followed it, in order")
+    p.add_argument("--record", help="file the joined play under this catalog record (else the one it had)")
+    p.add_argument("--side", help="the side it was (A, B, ...)")
     p = sub.add_parser("discard", help="set a play aside (a skip, a dirty record): its prints stop counting; restore undoes it")
     p.add_argument("play", type=int, nargs="+")
     p.add_argument("--why")
@@ -205,7 +211,7 @@ def main(argv=None, out=None):
         except ValueError as e:
             out.write(f"error: {e}\n")
             return 2
-    if a.cmd in ("takes", "take", "plays", "restore", "discard", "unfiled", "label"):
+    if a.cmd in ("takes", "take", "plays", "restore", "discard", "unfiled", "label", "join"):
         base = cfg["urls"]["archive" if a.cmd in ("takes", "take", "unfiled") else "prints"]
         try:
             return recordings(a, base, os.environ.get("NEEDLESTACK_ADMIN_TOKEN") or None, out,
@@ -390,6 +396,15 @@ def recordings(a, base, tok, out, show):
         if code != 200:
             return fail(out, code, b)
         out.write(json.dumps(b) + "\n" if show else f"play {a.play} is {b['record_id']} side {b['side']}\n")
+        return 0
+    if a.cmd == "join":
+        body = {"plays": a.later, **({"record_id": a.record} if a.record else {}), **({"side": a.side} if a.side else {})}
+        code, b = call(base, "POST", f"/plays/{a.play}/join", body, tok)
+        if code != 200:
+            return fail(out, code, b)
+        out.write(json.dumps(b) + "\n" if show else
+                  f"play {a.play} now holds {', '.join(map(str, b['joined']))} ({b['duration_s'] / 60:.1f} min, {b['status']}"
+                  + (f": {b['record_id']} side {b.get('side')}" if b.get("record_id") else "") + ")\n")
         return 0
     if a.cmd == "discard":
         bad = 0

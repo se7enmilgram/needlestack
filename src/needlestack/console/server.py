@@ -117,6 +117,13 @@ def _record(f):
     return {"answer": "record", "record": rec}
 
 
+def _join_body(f):
+    """joinPlays from a form: plays = "511,512", record_id and side optional."""
+    plays = [int(x) for x in f.get("plays", "").replace(" ", "").split(",") if x.isdigit()][:20]
+    return {"plays": plays, **({"record_id": f["record_id"]} if f.get("record_id") else {}),
+            **({"side": f["side"].strip().upper()[:8]} if f.get("side", "").strip() else {})}
+
+
 # route pattern -> (operationId, path params from the match, body from the form, page to return to)
 ACTIONS = {
     r"/lookups": ("lookupRecord", lambda m, f: {}, lambda f: {"for": "review:" + f.get("item", ""), "item": f.get("item", "")}, "/review"),
@@ -164,6 +171,7 @@ ACTIONS = {
     r"/takes/(?P<take>[A-Za-z0-9_-]{1,64})/session": ("saveTakeSession", lambda m, f: {"take": m["take"]},
                                                       lambda f: {"title": f["title"].strip()[:200]} if f.get("title", "").strip() else {}, "/unfiled"),
     r"/takes/(?P<take>[A-Za-z0-9_-]{1,64})/file": ("fileTake", lambda m, f: {"take": m["take"]}, lambda f: None, "/unfiled"),
+    r"/plays/(?P<id>[0-9]{1,12})/join": ("joinPlays", lambda m, f: {"id": m["id"]}, _join_body, "/unfiled"),
     r"/plays/(?P<id>[0-9]{1,12})/label": ("labelPlay", lambda m, f: {"id": m["id"]},
                                          lambda f: {"record_id": f.get("record_id", ""), **({"side": f["side"].strip().upper()[:8]}
                                                     if f.get("side", "").strip() else {})}, "/unfiled"),
@@ -197,6 +205,7 @@ DONE = {"setParty": "Requests are now {mode}.", "fillRequest": "On deck: the ide
         "saveTakeSession": "Saving it as a session: it moves to Sessions in a minute or two (longer for a long one).",
         "fileTake": "Filed: the archive keeper puts it under its side within a few minutes, and the music library follows.",
         "labelPlay": "Named: the archive files the recording under that side within a few minutes.",
+        "joinPlays": "Joined into one play: the archive splices the recordings within a few minutes.",
         "restorePlay": "Brought back: its prints are judged again.",
         "rejectPlay": "Set aside: its prints no longer count."}
 
