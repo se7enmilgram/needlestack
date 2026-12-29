@@ -43,14 +43,17 @@ stale copy while it fetches the new one, and keeps serving the last good copy wh
 (the CDN's config must serve stale on errors: Fastly's `return(deliver_stale)` in `vcl_fetch` / `vcl_error`). Browsers
 keep files `browser_ttl_s` (60 s) and re-check with `ETag`.
 
-With `[public.purge] kind = "fastly"` the component checks `site_dir` every `scan_s` seconds and, for files changed or
-removed since the last check, purges their `f-` keys (more than 256 at once: `site`) with one
+With `[public.purge] kind = "fastly"` purges are **triggered by whoever writes the bundle** (decision 79): after writing,
+it runs the component's `purge` action (`needlestack status public purge`, or `POST /component/actions/purge` with the
+admin token on the status port; the console's Components page has the button). The component then compares `site_dir`
+with the last check and, for files changed or removed since, purges their `f-` keys (more than 256 at once: `site`) with one
 `POST https://api.fastly.com/service/<service_id>/purge` per batch (`Surrogate-Key: k1 k2 ...`), as **soft** purges
 (`Fastly-Soft-Purge: 1`, `soft = true`): the copies are marked stale, not dropped, so the stale directives above still
 have them. The token is `NEEDLESTACK_PURGE_TOKEN`: an API token limited to purging that one service (Fastly's
 `purge_select` scope, restricted to the service). A failed purge is retried at the next check; the manifest
 (`<data>/purge-manifest.json`) survives restarts, so changes made while the component was down are purged when it comes
-back. The bundle itself is only read, and dot-files in it (`.git`) are never served.
+back (one check runs at start). `scan_s` > 0 adds a periodic check for writers that can't trigger one; it is off by
+default. The bundle itself is only read, and dot-files in it (`.git`) are never served.
 
 ## Trust between public and web-api
 

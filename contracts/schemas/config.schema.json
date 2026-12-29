@@ -670,9 +670,9 @@
             },
             "scan_s": {
               "type": "number",
-              "minimum": 1,
-              "default": 10,
-              "description": "How often site_dir is checked for changes."
+              "minimum": 0,
+              "default": 0,
+              "description": "Also check site_dir for changes every this many seconds (0 = only when triggered: whoever writes the bundle runs the purge action, decision 79; plus one check at start)."
             },
             "soft": {
               "type": "boolean",

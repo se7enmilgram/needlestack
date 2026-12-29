@@ -345,3 +345,29 @@ def test_relay_answers_a_probe_and_streams(pair):
 
 def test_home_and_places():
     assert L.home("127.0.0.1") and L.home("fd7a:115c:a1e0::5") and L.home("fd00::5") and not L.home("93.184.216.34")
+
+
+def test_the_purge_action_is_what_triggers_a_purge(tmp_path):
+    """Decision 79: whoever writes the bundle runs the purge action; nothing polls by default."""
+    from needlestack.component import Refused
+    from needlestack.public.server import component
+    root = tmp_path / "site"
+    root.mkdir()
+    (root / "catalog.json").write_text("{}")
+    cfg = vc.load_config({"urls": {"web_api": "http://127.0.0.1:9"},
+                          "public": {"site_dir": str(root), "data": str(tmp_path / "d")}})
+    assert cfg["public"]["purge"]["scan_s"] == 0
+    p = Purger()
+    pub = Public(cfg, purger=p, log=lambda *a: None)
+    pub.site.check()                                               # the check at start: the baseline
+    act = component(pub).actions["purge"]
+    assert act.run() == "nothing changed since the last purge" and p.calls == []
+    (root / "catalog.json").write_text('{"albums": []}')
+    assert act.run() == "purged 1 key(s)" and p.calls == [[S.file_key("catalog.json")]]
+    p.fail = True
+    (root / "catalog.json").write_text('{"albums": [1]}')
+    with pytest.raises(Refused):
+        act.run()
+    p.fail = False
+    assert act.run() == "purged 1 key(s)"                          # retried on the next trigger
+    assert "purge" not in component(Public(cfg, log=lambda *a: None)).actions   # no purger, no action

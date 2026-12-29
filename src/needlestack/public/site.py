@@ -17,9 +17,11 @@ Keys, from coarse to exact (decision 78):
                    catalog's naming), so a record's new cover purges by record, under the same file name
   f-<16 hex>       one file: SHA-256 of its path (paths may hold characters a key can't)
 
-Served directly the headers cost nothing (the Surrogate ones are ignored). Behind a CDN, ``watch()`` notices changed or
-removed files (size + mtime, scanned every ``scan_s``) and asks the purger to drop just those keys; past
-``MAX_KEYS`` changes at once it purges ``site``. Its manifest survives restarts (``<data>/purge-manifest.json``; the bundle
+Served directly the headers cost nothing (the Surrogate ones are ignored). Behind a CDN, purges are triggered by
+whoever writes the bundle (decision 79): after writing, it runs the component's ``purge`` action, and ``check()``
+compares the bundle with the last check (size + mtime) and asks the purger to drop just the changed files' keys; past
+``MAX_KEYS`` changes at once it purges ``site``. One check also runs at start (changes made while this was down).
+``scan_s`` > 0 adds a periodic check as well, for writers that can't trigger one. Its manifest survives restarts (``<data>/purge-manifest.json``; the bundle
 itself is only read), so a change made while this was down is still purged. The live API is never cached: it
 answers ``Cache-Control: no-store``.
 
@@ -97,7 +99,7 @@ def purger_from(cfg, env):
 
 
 class Site:
-    def __init__(self, root, data, browser_ttl_s=60, surrogate_ttl_s=86400, purger=None, scan_s=10, log=print,
+    def __init__(self, root, data, browser_ttl_s=60, surrogate_ttl_s=86400, purger=None, scan_s=0, log=print,
                  swr_s=60, sie_s=604800):
         self.root = os.path.realpath(root)
         self.swr_s, self.sie_s = swr_s, sie_s
@@ -200,10 +202,24 @@ class Site:
         except OSError as e:
             self.log(f"public: can't keep the purge manifest ({e})")
 
+    def purge_now(self):
+        """The ``purge`` action: one check now. -> a message for whoever asked."""
+        if not self.purger:
+            from needlestack.component import Refused
+            raise Refused("no purger configured ([public.purge] kind = none)")
+        keys = self.check()
+        if self.purge_error:
+            from needlestack.component import Refused
+            raise Refused(f"purge failed: {self.purge_error}; it is retried on the next trigger")
+        return f"purged {len(keys)} key(s)" if keys else "nothing changed since the last purge"
+
     def watch(self):
+        """At start: one check. Then, only with scan_s > 0, a check every scan_s seconds."""
         while True:
             try:
                 self.check()
             except Exception as e:
                 self.log(f"public: site scan: {type(e).__name__}: {e}")
+            if not self.scan_s:
+                return
             time.sleep(self.scan_s)

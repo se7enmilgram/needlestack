@@ -220,7 +220,9 @@ def component(pub):
         if pub.site and pub.site.purge_error:
             return "yellow", f"cache purge failing: {pub.site.purge_error}", det
         return "green", f"serving; {len(pub._clients)} following live", det
-    return Component("public", active)
+    from needlestack.component import Action
+    acts = [Action("purge", "Purge what changed", pub.site.purge_now)] if pub.site and pub.site.purger else []
+    return Component("public", active, actions=acts)
 
 
 def make_handler(pub: Public):
