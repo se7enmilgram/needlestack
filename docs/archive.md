@@ -80,6 +80,11 @@ and the choices:
 - **Delete** (`deleteTake`): says whether a session holds a copy.
 
 Review shows the same player on the card of a play that has a recording, so an unnamed play can be named by ear.
+
+Two things at the top of the page do many at once (CLI `needlestack unfiled --accept` / `--flush`), each only on the recordings the page listed that still qualify, one operation each:
+
+- **Accept all** labelled recordings: a set-aside play with a record and side is brought back (`restorePlay`), unless it holds more music than that side can (the keeper's limit: a set that ended on that record isn't that side); a too-long one is filed anyway (`fileTake`). Each such card also has its own Accept.
+- **Delete** the recordings nothing identified: no song heard, no record named, not set aside by hand, and not back to back with another recording (a silent piece between parts of one side is joined, not deleted). The confirmation says how many exist nowhere else.
 The archive component needs `[sessions] dir` and `[site] timezone` (session ids are local time) besides `[archive]`.
 
 The take index is the fingerprint store's `getArchiveIndex` (`--index http://<prints>/archive-index`); the gate

@@ -82,3 +82,28 @@ def suggest(takes, catalog):
             else:
                 i += 1
     return out
+
+
+def acceptable(t, limit=None):
+    """An unfiled take that already carries a record and side, and what accepting it does: "restore" (its play was
+    set aside by hand: bring it back) or "file" (too long for its side: file it there anyway). None otherwise.
+    limit(record_id, side) = the most music a take of that side may hold (the keeper's rule): a set-aside take holding
+    more (a set that ended on that record) isn't that side, so accepting it isn't offered."""
+    if not (t.get("record_id") and t.get("side")) or t.get("saving"):
+        return None
+    if t.get("why") == "set_aside":
+        cap = limit(t["record_id"], t["side"]) if limit else None
+        if cap and (t.get("music_s") or t.get("seconds") or 0) > cap:
+            return None
+        return "restore"
+    if t.get("why") == "overlong":
+        return "file"
+    return None
+
+
+def flushable(takes):
+    """Takes nothing identified (no song heard, no record named, not set aside by hand) that aren't back to back with
+    other takes (a silent piece between parts of one side is joined, not deleted)."""
+    chained = {t["take"] for run in chains(takes) for t in run}
+    return [t for t in takes if t.get("why") in ("waiting", "unidentified") and not t.get("songs") and not t.get("marks")
+            and not t.get("record_id") and not t.get("saving") and t["take"] not in chained]

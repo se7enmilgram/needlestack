@@ -144,3 +144,81 @@ def test_a_run_of_pending_plays_isn_t_a_card_with_one_choice(console):  # noqa: 
     console.login()
     _, _, body = console.req("GET", "/unfiled")
     assert "this fits" not in body and 'name="plays" value="511,512,513"' not in body   # the store joins those itself
+
+
+# ---------- accept what's labelled, clear out what nothing identified ----------
+def _u(take, why, rid=None, side=None, songs=(), start="2026-12-20T10:00:00Z", end="2026-12-20T10:05:00Z", only=True):
+    return {"take": take, "why": why, "recorded": start, "ended": end, "seconds": 300.0,
+            "status": {"set_aside": "set_aside", "unidentified": "unknown"}.get(why, "pending"),
+            "record_id": rid, "side": side, "songs": list(songs), "marks": [{"t": 1.0, "title": s} for s in songs],
+            "only_copy": only}
+
+
+MIX = [_u("1", "set_aside", PAV["id"], "A", ["Agnus Dei"], "2026-12-20T09:00:00Z", "2026-12-20T09:10:00Z"),
+       _u("2", "overlong", PAV["id"], "B", ["Agnus Dei"], "2026-12-20T11:00:00Z", "2026-12-20T11:40:00Z"),
+       _u("3", "unidentified", start="2026-12-20T13:00:00Z", end="2026-12-20T13:05:00Z"),
+       _u("4", "waiting", start="2026-12-20T15:00:00Z", end="2026-12-20T15:05:00Z", only=False),
+       _u("5", "waiting", songs=["O Holy Night"], start="2026-12-20T17:00:00Z", end="2026-12-20T17:05:00Z"),
+       _u("6", "waiting", start="2026-12-20T17:05:30Z", end="2026-12-20T17:09:00Z"),       # right after 5: a piece
+       _u("7", "set_aside", start="2026-12-20T19:00:00Z", end="2026-12-20T19:05:00Z")]     # set aside, unnamed
+
+
+def test_what_accepting_does_and_what_a_flush_takes():
+    from needlestack.identifier import joins
+    assert [(t["take"], joins.acceptable(t)) for t in MIX if joins.acceptable(t)] == [("1", "restore"), ("2", "file")]
+    live_set = dict(MIX[0], seconds=2046.0, music_s=2046.0)        # 2026-12-21: a set that ended on a 7"
+    assert joins.acceptable(live_set, lambda rid, side: 600.0) is None
+    assert joins.acceptable(MIX[0], lambda rid, side: 600.0) == "restore"
+    assert [t["take"] for t in joins.flushable(MIX)] == ["3", "4"]       # not 6 (next to 5), not 7 (a person's choice)
+
+
+def test_the_unfiled_page_accepts_all_and_flushes_in_one_go(console):  # noqa: F811
+    import time as _t
+    console.fake.incoming = {"takes": MIX}
+    console.con._catalog = (_t.time(), [PAV])
+    console.login()
+    _, _, body = console.req("GET", "/unfiled")
+    assert "2 labelled with a record and side" in body and "Accept all 2" in body
+    assert "Accept: Luciano Pavarotti – O Holy Night side A" in body and 'action="/plays/1/restore"' in body
+    assert "2 nothing identified" in body and "Delete these 2" in body and "1 exist nowhere else" in body
+    assert "Bring the play back" in body                                  # take 7: set aside, unnamed
+    tok = console.csrf()
+    n = len(console.fake.calls)
+    st, h, _ = console.req("POST", "/unfiled/accept", {"csrf": tok, "takes": "1,2,3"})
+    assert st == 303 and "Accepted%202" in h["Location"]
+    sent = [c[:2] for c in console.fake.calls[n:] if c[0] == "POST"]
+    assert sent == [("POST", "/plays/1/restore"), ("POST", "/takes/2/file")]          # 3 isn't labelled: not touched
+    n = len(console.fake.calls)
+    st, h, _ = console.req("POST", "/unfiled/flush", {"csrf": tok, "takes": "3,6,7"})  # 4 wasn't on the page
+    assert st == 303 and "Deleted%201" in h["Location"]
+    assert [c[:2] for c in console.fake.calls[n:] if c[0] == "DELETE"] == [("DELETE", "/takes/3")]
+
+
+def test_bulk_actions_need_the_form_token(console):  # noqa: F811
+    console.login()
+    st, _, _ = console.req("POST", "/unfiled/flush", {"csrf": "nope", "takes": "3"})
+    assert st == 403
+
+
+def test_the_cli_accepts_and_flushes_like_the_console(monkeypatch):
+    import io
+    from needlestack import cli
+    sent = []
+
+    def call(base, method, path, body=None, token=None, timeout=900):
+        if path == "/incoming":
+            return 200, {"takes": MIX}
+        if path == "/catalog.json":
+            return 200, {"albums": [PAV]}
+        sent.append((base, method, path))
+        return 200, {}
+    monkeypatch.setattr(cli, "call", call)
+    monkeypatch.setenv("NEEDLESTACK_ADMIN_TOKEN", "t")
+    out = io.StringIO()
+    assert cli.main(["unfiled", "--accept"], out=out) == 0 and "accepted 2 of 2" in out.getvalue()
+    assert [(m, p) for _, m, p in sent] == [("POST", "/plays/1/restore"), ("POST", "/takes/2/file")]
+    assert sent[0][0] != sent[1][0]                     # restore goes to the prints store, file to the archive
+    sent.clear()
+    out = io.StringIO()
+    assert cli.main(["unfiled", "--flush"], out=out) == 0 and "deleted 2 of 2" in out.getvalue()
+    assert [(m, p) for _, m, p in sent] == [("DELETE", "/takes/3"), ("DELETE", "/takes/4")]

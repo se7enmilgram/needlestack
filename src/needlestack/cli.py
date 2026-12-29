@@ -144,7 +144,12 @@ def parser():
     p.add_argument("action", choices=["pin", "unpin", "delete", "session", "file"])
     p.add_argument("take")
     p.add_argument("--title", help="session: the session's title")
-    sub.add_parser("unfiled", help="recordings the archive hasn't filed under a record side, and why (decision 81)")
+    p = sub.add_parser("unfiled", help="recordings the archive hasn't filed under a record side, and why (decision 81)")
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--accept", action="store_true", help="accept every one labelled with a record and side (bring a "
+                   "set-aside play back, file a too-long one anyway)")
+    g.add_argument("--flush", action="store_true", help="delete every one nothing identified (no song heard, no record "
+                   "named, not next to other recordings)")
     p = sub.add_parser("plays", help="plays the fingerprint store keeps (--record: one record's, set-aside ones too)")
     p.add_argument("--record")
     p.add_argument("--status", choices=["building", "labelled", "provisional", "pending", "rejected"])
@@ -213,6 +218,7 @@ def main(argv=None, out=None):
             return 2
     if a.cmd in ("takes", "take", "plays", "restore", "discard", "unfiled", "label", "join"):
         base = cfg["urls"]["archive" if a.cmd in ("takes", "take", "unfiled") else "prints"]
+        a.prints_base, a.catalog_base = cfg["urls"]["prints"], cfg["urls"]["catalog"]
         try:
             return recordings(a, base, os.environ.get("NEEDLESTACK_ADMIN_TOKEN") or None, out,
                               (lambda body: out.write(json.dumps(body, indent=1, ensure_ascii=False) + "\n")) if a.json else None)
@@ -350,6 +356,31 @@ def recordings(a, base, tok, out, show):
         code, b = call(base, "GET", "/incoming")
         if code != 200:
             return fail(out, code, b)
+        if a.accept or a.flush:
+            from needlestack.identifier import joins
+            prints = getattr(a, "prints_base", None) or base
+            if a.accept:
+                from needlestack.archive.keeper import side_limits
+                try:
+                    _, cat = call(getattr(a, "catalog_base", None) or base, "GET", "/catalog.json")
+                except Unreachable:
+                    cat = None
+                limit = side_limits(cat if isinstance(cat, dict) and "albums" in cat else {"albums": []})
+                todo = [(prints, "POST", f"/plays/{t['take']}/restore") if joins.acceptable(t, limit) == "restore"
+                        else (base, "POST", f"/takes/{t['take']}/file") for t in b["takes"] if joins.acceptable(t, limit)]
+            else:
+                todo = [(base, "DELETE", f"/takes/{t['take']}") for t in joins.flushable(b["takes"])]
+            ok = bad = 0
+            for where, method, path in todo:
+                code, r = call(where, method, path, {} if method == "POST" else None, tok)
+                if code in (200, 202):
+                    ok += 1
+                else:
+                    out.write(f"{path}: ")
+                    fail(out, code, r)
+                    bad += 1
+            out.write(f"{'accepted' if a.accept else 'deleted'} {ok} of {len(todo)}" + (f" ({bad} failed)" if bad else "") + "\n")
+            return 1 if bad else 0
         if show:
             show(b)
             return 0

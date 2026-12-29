@@ -560,6 +560,24 @@ def unfiled(takes, csrf, tz="UTC", albums=None):
     found = [s for s in joins.suggest(takes, albums or []) if any(by_take[x]["why"] == "set_aside" for x in s["takes"])]
     starts = {s["takes"][0]: s for s in found}
     part_of = {x: s["takes"][0] for s in found for x in s["takes"][1:]}
+    names_of = lambda t: f'{names.get(t["record_id"]) or t["record_id"]} side {t["side"]}'   # noqa: E731
+    from needlestack.archive.keeper import side_limits
+    limit = side_limits({"albums": albums or []})
+    ok = [t for t in takes if joins.acceptable(t, limit)]
+    gone = joins.flushable(takes)
+    if ok:
+        out.append(f'<div class="card"><b>{len(ok)} labelled with a record and side</b>'
+                   f'<div class="muted">{e("; ".join(names_of(t) for t in ok))}</div>'
+                   + _btn("/unfiled/accept", f"Accept all {len(ok)}", csrf, cls="go", takes=",".join(t["take"] for t in ok))
+                   + '</div>')
+    if gone:
+        only = sum(1 for t in gone if t["only_copy"])
+        out.append(f'<div class="card"><b>{len(gone)} nothing identified</b> <span class="muted">no song heard, no record '
+                   'named, not next to other recordings</span>'
+                   f'<form method="post" action="/unfiled/flush" onsubmit="return confirm(\'Delete {len(gone)} recording(s)? '
+                   f'{only} exist nowhere else.\')"><input type="hidden" name="csrf" value="{e(csrf)}">'
+                   f'<input type="hidden" name="takes" value="{e(",".join(t["take"] for t in gone))}">'
+                   f'<button>Delete these {len(gone)}</button></form></div>')
     nxt = {}
     for run in joins.chains(takes):
         for a, b in zip(run, run[1:]):
@@ -583,6 +601,10 @@ def unfiled(takes, csrf, tz="UTC", albums=None):
             out.append(f'<div class="muted">Fits one side with the recording of '
                        f'{e(_when(by_take[part_of[t["take"]]]["recorded"], tz))}: join them there.</div>')
         out.append(f'<div class="row">{player(t["take"])}</div><div class="row">')
+        how = joins.acceptable(t, limit)
+        if how:
+            out.append(_btn(_act("plays", t["take"], "restore") if how == "restore" else _act("takes", t["take"], "file"),
+                            f"Accept: {names_of(t)}", csrf, cls="go", back="/unfiled"))
         out.append(f'<form method="post" action="{e(_act("takes", t["take"], "session"))}" class="row">'
                    f'<input type="hidden" name="csrf" value="{e(csrf)}"><input name="title" placeholder="Session title (optional)">'
                    '<button class="go">Keep as a session</button></form>')
@@ -604,10 +626,8 @@ def unfiled(takes, csrf, tz="UTC", albums=None):
                        f'<input type="hidden" name="csrf" value="{e(csrf)}"><input type="hidden" name="plays" value="{e(b["take"])}">'
                        f'<button title="The next recording started right after this one: the same side going on">'
                        f'Join with the next recording ({e(_when(b["recorded"], tz)[-5:])})</button></form>')
-        if t["why"] == "set_aside":
+        if t["why"] == "set_aside" and not how:
             out.append(_btn(_act("plays", t["take"], "restore"), "Bring the play back", csrf, back="/unfiled"))
-        elif t.get("record_id") and t.get("side"):
-            out.append(_btn(_act("takes", t["take"], "file"), "File it under the side anyway", csrf))
         warn = "Its audio exists nowhere else." if t["only_copy"] else "A session holds a copy."
         out.append(f'<form method="post" action="{e(_act("takes", t["take"], "delete"))}" onsubmit="return confirm(\'Delete this '
                    f'recording? {e(warn)}\')"><input type="hidden" name="csrf" value="{e(csrf)}">'

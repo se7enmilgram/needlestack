@@ -702,6 +702,8 @@ def make_handler(con):
                 m = re.fullmatch(pat, path)
                 if m:
                     return self._local(what, m, f)
+            if path in ("/unfiled/accept", "/unfiled/flush"):
+                return self._unfiled_bulk(path.rsplit("/", 1)[1], f)
             m = re.fullmatch(COMPONENT_ACTION[0], path)
             if m:
                 return self._component_action(m["name"], m["action"])
@@ -807,6 +809,39 @@ def make_handler(con):
             except Exception as ex:
                 return self._send(502, json.dumps({"error": str(ex)}), "application/json")
             return self._send(code, json.dumps(out or {}), "application/json")
+
+        def _unfiled_bulk(self, what, f):
+            """Accept every labelled recording, or delete every one nothing identified: only those the page listed
+            (`takes`) that still qualify now, one operation each (restorePlay / fileTake, deleteTake)."""
+            from needlestack.identifier import joins
+            listed = {x for x in f.get("takes", "").split(",") if re.fullmatch(r"[A-Za-z0-9_-]{1,64}", x)}
+            try:
+                code, out = con.api("listIncoming")
+                takes = out["takes"] if code == 200 else []
+            except Exception as ex:
+                return self._go("/unfiled?err=1&msg=" + urllib.parse.quote(f"The archive didn't answer: {ex}"))
+            if what == "accept":
+                from needlestack.archive.keeper import side_limits
+                limit = side_limits({"albums": con.albums() or []})
+                todo = [(t, joins.acceptable(t, limit)) for t in takes if t["take"] in listed and joins.acceptable(t, limit)]
+                calls = [("restorePlay", {"id": t["take"]}) if how == "restore" else ("fileTake", {"take": t["take"]})
+                         for t, how in todo]
+            else:
+                calls = [("deleteTake", {"take": t["take"]}) for t in joins.flushable(takes) if t["take"] in listed]
+            done, bad = 0, []
+            for op_id, params in calls:
+                try:
+                    code, out = con.api(op_id, None, **params)
+                except Exception as ex:
+                    code, out = 0, {"error": str(ex)}
+                if 200 <= code < 300:
+                    done += 1
+                else:
+                    bad.append(f"{next(iter(params.values()))}: {(out or {}).get('error', code)}")
+            con._recorded = None
+            note = (f"Accepted {done}: the archive files them within a few minutes." if what == "accept"
+                    else f"Deleted {done} recording(s).") + (f" {len(bad)} failed: " + "; ".join(bad[:3]) if bad else "")
+            return self._go("/unfiled?" + ("err=1&" if bad else "") + "msg=" + urllib.parse.quote(note))
 
         def _local(self, what, m, f):
             """The set planner's own routes: console state only; the one API call is a read (getNow)."""
