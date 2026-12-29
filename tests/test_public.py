@@ -153,6 +153,7 @@ def test_recent_rss_links_to_the_public_page(pair):
     assert wait(lambda: pub.tracks)
     code, h, raw = call(base, "GET", "/recent.rss")
     assert code == 200 and rss_errors(raw) == [] and b"https://records.example/" in raw and b"127.0.0.1" not in raw
+    assert h["Surrogate-Key"] == "site feed" and "stale-if-error=604800" in h["Surrogate-Control"]
 
 
 def test_cors_only_for_configured_origins(pair):
@@ -167,11 +168,27 @@ def test_site_files_carry_surrogate_keys_and_revalidate(pair):
     _, _, base, _ = pair
     code, h, raw = call(base, "GET", "/")
     assert code == 200 and raw == b"<h1>records</h1>" and h["Content-Type"].startswith("text/html")
-    assert h["Surrogate-Key"].split() == ["site", "page", S.file_key("index.html")]
-    assert h["Surrogate-Control"] == "max-age=86400" and h["Cache-Control"] == "public, max-age=60"
+    assert h["Surrogate-Key"].split() == ["site", "shell", S.file_key("index.html")]
+    assert h["Surrogate-Control"] == "max-age=86400, stale-while-revalidate=60, stale-if-error=604800"
+    assert h["Cache-Control"] == "public, max-age=60"
     assert call(base, "GET", "/", headers={"If-None-Match": h["ETag"]})[0] == 304
-    assert call(base, "GET", "/covers/jd.jpg")[1]["Surrogate-Key"].split()[:2] == ["site", "covers"]
-    assert call(base, "GET", "/catalog.json")[1]["Surrogate-Key"].split()[:2] == ["site", "data"]
+    assert call(base, "GET", "/catalog.json")[1]["Surrogate-Key"].split()[:2] == ["site", "catalog"]
+
+
+def test_a_cover_carries_its_records_key(pair):
+    """Covers are named sha1(record_id)[:12]: a record's new cover keeps the name, so purge it by record."""
+    import hashlib
+    _, _, base, site = pair
+    stem = hashlib.sha1(JD.encode()).hexdigest()[:12]
+    (site / "covers" / f"{stem}.jpg").write_bytes(b"\xff\xd8jpeg")
+    keys = call(base, "GET", f"/covers/{stem}.jpg")[1]["Surrogate-Key"].split()
+    assert keys == ["site", "covers", f"rec-{stem}", S.file_key(f"covers/{stem}.jpg")]
+    assert "rec-" not in call(base, "GET", "/covers/jd.jpg")[1]["Surrogate-Key"]      # not a catalog-named cover
+
+
+def test_stale_directives_follow_the_config(tmp_path):
+    assert S.surrogate_control(86400, 0, 0) == "max-age=86400"
+    assert S.surrogate_control(300, 30, 0) == "max-age=300, stale-while-revalidate=30"
 
 
 def test_the_bundle_never_leaks_what_is_beside_it(pair):
@@ -247,11 +264,13 @@ def test_fastly_purge_is_one_call_naming_the_keys():
         seen.append(req)
         return R()
     S.FastlyPurger("SERVICE", "tok", opener=opener).purge(["f-1", "f-2"])
-    (req,) = seen
-    assert req.full_url == "https://api.fastly.com/service/SERVICE/purge" and req.get_method() == "POST"
-    assert req.get_header("Surrogate-key") == "f-1 f-2" and req.get_header("Fastly-key") == "tok"
+    S.FastlyPurger("SERVICE", "tok", soft=False, opener=opener).purge(["f-3"])
+    soft, hard = seen
+    assert soft.full_url == "https://api.fastly.com/service/SERVICE/purge" and soft.get_method() == "POST"
+    assert soft.get_header("Surrogate-key") == "f-1 f-2" and soft.get_header("Fastly-key") == "tok"
+    assert soft.get_header("Fastly-soft-purge") == "1" and hard.get_header("Fastly-soft-purge") is None
     with pytest.raises(SystemExit):
-        S.purger_from({"kind": "fastly", "service_id": "SERVICE", "scan_s": 10}, {})      # no token
+        S.purger_from({"kind": "fastly", "service_id": "SERVICE", "scan_s": 10, "soft": True}, {})      # no token
 
 
 def test_pages_model_serves_no_files(tmp_path):

@@ -2,12 +2,20 @@
 
 Every file answers with:
   Cache-Control: public, max-age=<browser_ttl_s>        browsers re-check soon
-  Surrogate-Control: max-age=<surrogate_ttl_s>          a CDN keeps it until purged (Fastly honours and strips it)
-  Surrogate-Key: site <kind> <file key>                 what a purge can name
+  Surrogate-Control: max-age=<surrogate_ttl_s>, stale-while-revalidate=<swr_s>, stale-if-error=<sie_s>
+                                                        a CDN keeps it until purged, refreshes it in the background
+                                                        once stale, and serves the last good copy while the origin
+                                                        is down (Fastly honours and strips the header)
+  Surrogate-Key: site <producer> [rec-<id>] <file key>  what a purge can name
   ETag                                                   so re-checks are 304s
 
-Kinds: ``page`` (html, js, css, fonts, svg), ``data`` (json, rss, txt), ``covers`` (anything under covers/), ``asset``.
-A file's own key is ``f-`` + 16 hex of its path's SHA-256 (paths may hold characters a key can't).
+Keys, from coarse to exact (decision 78):
+  site             everything
+  <producer>       who changes it: ``shell`` (the page's code: html, js, css, fonts, svg, icons), ``catalog`` (what a
+                   catalog publish writes: json, rss, xml, txt), ``covers`` (anything under covers/), ``asset``
+  rec-<stem>       a cover's record: covers are named ``covers/<stem>.<ext>`` with stem = sha1(record_id)[:12] (the
+                   catalog's naming), so a record's new cover purges by record, under the same file name
+  f-<16 hex>       one file: SHA-256 of its path (paths may hold characters a key can't)
 
 Served directly the headers cost nothing (the Surrogate ones are ignored). Behind a CDN, ``watch()`` notices changed or
 removed files (size + mtime, scanned every ``scan_s``) and asks the purger to drop just those keys; past
@@ -16,48 +24,64 @@ itself is only read), so a change made while this was down is still purged. The 
 answers ``Cache-Control: no-store``.
 
 Purgers: ``none``; ``fastly`` (``service_id``; token NEEDLESTACK_PURGE_TOKEN, an API token limited to purging that
-one service): POST https://api.fastly.com/service/<id>/purge with ``Surrogate-Key: k1 k2 ...``."""
+one service): POST https://api.fastly.com/service/<id>/purge with ``Surrogate-Key: k1 k2 ...`` and, unless ``soft``
+is off, ``Fastly-Soft-Purge: 1``: purged copies are marked stale, not dropped, so the next request is answered at once
+(stale-while-revalidate) while the edge fetches the new one, and a down origin still has something to serve."""
 from __future__ import annotations
 
 import hashlib
 import json
 import mimetypes
 import os
+import re
 import time
 import urllib.request
 from pathlib import Path
 
 MAX_KEYS = 256
-PAGE = {".html", ".htm", ".js", ".mjs", ".css", ".svg", ".woff", ".woff2", ".ico", ".webmanifest"}
-DATA = {".json", ".rss", ".xml", ".txt"}
+SHELL = {".html", ".htm", ".js", ".mjs", ".css", ".svg", ".woff", ".woff2", ".ico", ".webmanifest"}
+CATALOG = {".json", ".rss", ".xml", ".txt"}
+COVER = re.compile(r"^covers/([0-9a-f]{12})\.[A-Za-z0-9]{1,5}$")
 
 
 def file_key(rel):
     return "f-" + hashlib.sha256(rel.encode()).hexdigest()[:16]
 
 
-def kind(rel):
+def producer(rel):
     if rel.startswith("covers/"):
         return "covers"
     ext = os.path.splitext(rel)[1].lower()
-    return "page" if ext in PAGE else "data" if ext in DATA else "asset"
+    return "shell" if ext in SHELL else "catalog" if ext in CATALOG else "asset"
+
+
+def record_key(stem):
+    """The key of a record's cover: rec-<sha1(record_id)[:12]>."""
+    return f"rec-{stem}"
 
 
 def keys_for(rel):
-    return ["site", kind(rel), file_key(rel)]
+    m = COVER.match(rel)
+    return ["site", producer(rel)] + ([record_key(m.group(1))] if m else []) + [file_key(rel)]
+
+
+def surrogate_control(ttl_s, swr_s, sie_s):
+    return ", ".join([f"max-age={ttl_s}"] + ([f"stale-while-revalidate={swr_s}"] if swr_s else [])
+                     + ([f"stale-if-error={sie_s}"] if sie_s else []))
 
 
 class FastlyPurger:
     name = "fastly"
 
-    def __init__(self, service_id, token, opener=urllib.request.urlopen):
+    def __init__(self, service_id, token, soft=True, opener=urllib.request.urlopen):
         self.url = f"https://api.fastly.com/service/{service_id}/purge"
-        self.token, self.opener = token, opener
+        self.token, self.soft, self.opener = token, soft, opener
 
     def purge(self, keys):
         req = urllib.request.Request(self.url, method="POST", data=b"",
                                      headers={"Fastly-Key": self.token, "Surrogate-Key": " ".join(keys),
-                                              "Accept": "application/json"})
+                                              "Accept": "application/json",
+                                              **({"Fastly-Soft-Purge": "1"} if self.soft else {})})
         with self.opener(req, timeout=15) as r:
             if r.status >= 300:
                 raise RuntimeError(f"purge answered {r.status}")
@@ -68,13 +92,15 @@ def purger_from(cfg, env):
         token = env.get("NEEDLESTACK_PURGE_TOKEN", "")
         if not cfg["service_id"] or not token:
             raise SystemExit("public: [public.purge] kind = fastly needs service_id and NEEDLESTACK_PURGE_TOKEN")
-        return FastlyPurger(cfg["service_id"], token)
+        return FastlyPurger(cfg["service_id"], token, soft=cfg["soft"])
     return None
 
 
 class Site:
-    def __init__(self, root, data, browser_ttl_s=60, surrogate_ttl_s=86400, purger=None, scan_s=10, log=print):
+    def __init__(self, root, data, browser_ttl_s=60, surrogate_ttl_s=86400, purger=None, scan_s=10, log=print,
+                 swr_s=60, sie_s=604800):
         self.root = os.path.realpath(root)
+        self.swr_s, self.sie_s = swr_s, sie_s
         self.manifest = Path(data, "purge-manifest.json")
         self.browser_ttl_s, self.surrogate_ttl_s = browser_ttl_s, surrogate_ttl_s
         self.purger, self.scan_s, self.log = purger, scan_s, log
@@ -102,7 +128,7 @@ class Site:
         st = os.stat(full)
         etag = '"%x-%x"' % (st.st_size, int(st.st_mtime_ns // 1000))
         common = (("Cache-Control", f"public, max-age={self.browser_ttl_s}"),
-                  ("Surrogate-Control", f"max-age={self.surrogate_ttl_s}"),
+                  ("Surrogate-Control", surrogate_control(self.surrogate_ttl_s, self.swr_s, self.sie_s)),
                   ("Surrogate-Key", " ".join(keys_for(rel))), ("ETag", etag))
         if h.headers.get("If-None-Match") == etag:
             h.send_response(304)

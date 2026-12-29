@@ -39,7 +39,7 @@ import needlestack.contracts as vc
 from needlestack.webapi import feeds
 
 from .listeners import Listeners
-from .site import Site
+from .site import Site, surrogate_control
 
 MAX_BODY = 16 * 1024
 PING_S = 15
@@ -83,7 +83,8 @@ class Public:
         self.listeners = Listeners(self, log=log, **({"opener": opener} if opener else {}))
         p = cfg["public"]
         self.site = Site(p["site_dir"], p["data"], p["browser_ttl_s"], p["surrogate_ttl_s"], purger=purger,
-                         scan_s=p["purge"]["scan_s"], log=log) if p["site_dir"] else None
+                         scan_s=p["purge"]["scan_s"], log=log, swr_s=p["stale_while_revalidate_s"],
+                         sie_s=p["stale_if_error_s"]) if p["site_dir"] else None
 
     # ---------- what Listeners needs of its host ----------
     def snapshot(self):
@@ -310,8 +311,10 @@ def make_handler(pub: Public):
             if path == "/live.mp3":
                 return pub.listeners.relay(self, self._ip(), self._cors)
             if path == "/recent.rss":
-                return self._send(200, pub.recent_rss(), "application/rss+xml; charset=utf-8",
-                                  (("Cache-Control", "public, max-age=60"),))
+                p = pub.cfg["public"]
+                return self._send(200, pub.recent_rss(), "application/rss+xml; charset=utf-8", (
+                    ("Cache-Control", "public, max-age=60"), ("Surrogate-Key", "site feed"),
+                    ("Surrogate-Control", surrogate_control(60, p["stale_while_revalidate_s"], p["stale_if_error_s"]))))
             if path.startswith("/api/") or path.startswith("/component/"):
                 return self._err(404, "no such operation")
             if not pub.site:

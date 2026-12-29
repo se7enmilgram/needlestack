@@ -637,6 +637,18 @@
           "default": 86400,
           "description": "Surrogate-Control max-age: how long a CDN keeps a site file (until purged sooner)."
         },
+        "stale_while_revalidate_s": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 60,
+          "description": "Surrogate-Control stale-while-revalidate: once a file is stale (expired or soft-purged) a CDN answers with it this long while it fetches the new one. 0 = leave it out."
+        },
+        "stale_if_error_s": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 604800,
+          "description": "Surrogate-Control stale-if-error: how long a CDN may serve the last good copy while this component can't be reached (7 days). 0 = leave it out."
+        },
         "purge": {
           "type": "object",
           "additionalProperties": false,
@@ -661,6 +673,11 @@
               "minimum": 1,
               "default": 10,
               "description": "How often site_dir is checked for changes."
+            },
+            "soft": {
+              "type": "boolean",
+              "default": true,
+              "description": "Soft purge (Fastly-Soft-Purge: 1): purged copies are marked stale, not dropped, so stale-while-revalidate and stale-if-error still have them."
             }
           }
         },

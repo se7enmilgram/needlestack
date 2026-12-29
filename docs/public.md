@@ -23,17 +23,34 @@ to rewrite CORS; `/recent.rss` may be cached for a minute.
 
 ## Surrogate keys and purging
 
-Each file's `Surrogate-Key` is `site <kind> f-<16 hex of sha256(path)>`, kind one of `page` (html, js, css, fonts,
-svg), `data` (json, rss, txt), `covers` (under `covers/`), `asset`. CDNs keep files for `surrogate_ttl_s` (browsers
-`browser_ttl_s`) unless purged.
+Decision 78. Each site file carries keys from coarse to exact:
+
+| key | names | purge it when |
+|---|---|---|
+| `site` | everything | something is wrong everywhere |
+| `shell` | the page's code: html, js, css, fonts, svg, icons | the page is deployed |
+| `catalog` | what a catalog publish writes: json, rss, xml, txt | the catalog changes |
+| `covers` | everything under `covers/` | covers were rebuilt |
+| `asset` | anything else | |
+| `rec-<stem>` | a record's cover (`covers/<stem>.<ext>`, stem = sha1(record_id)[:12], the catalog's naming) | that record's cover changed (same file name) |
+| `f-<16 hex>` | one file (SHA-256 of its path) | that file changed: what the component purges by itself |
+
+`/recent.rss` carries `site feed` and a 60 s life.
+
+`Surrogate-Control: max-age=<surrogate_ttl_s>, stale-while-revalidate=<stale_while_revalidate_s>,
+stale-if-error=<stale_if_error_s>` (1 day, 60 s, 7 days): a CDN keeps files until purged, answers at once with a
+stale copy while it fetches the new one, and keeps serving the last good copy while this component can't be reached
+(the CDN's config must serve stale on errors: Fastly's `return(deliver_stale)` in `vcl_fetch` / `vcl_error`). Browsers
+keep files `browser_ttl_s` (60 s) and re-check with `ETag`.
 
 With `[public.purge] kind = "fastly"` the component checks `site_dir` every `scan_s` seconds and, for files changed or
-removed since the last check, purges just their keys (more than 256 at once: `site`) with one
-`POST https://api.fastly.com/service/<service_id>/purge` per batch (`Surrogate-Key: k1 k2 ...`). The token is
-`NEEDLESTACK_PURGE_TOKEN`: make an API token limited to purging that one service (Fastly's `purge_select` scope,
-restricted to the service). A failed purge is retried at the next check; the manifest (`<data>/purge-manifest.json`)
-survives restarts, so changes made while the component was down are purged when it comes back. The bundle itself is
-only read, and dot-files in it (`.git`) are never served.
+removed since the last check, purges their `f-` keys (more than 256 at once: `site`) with one
+`POST https://api.fastly.com/service/<service_id>/purge` per batch (`Surrogate-Key: k1 k2 ...`), as **soft** purges
+(`Fastly-Soft-Purge: 1`, `soft = true`): the copies are marked stale, not dropped, so the stale directives above still
+have them. The token is `NEEDLESTACK_PURGE_TOKEN`: an API token limited to purging that one service (Fastly's
+`purge_select` scope, restricted to the service). A failed purge is retried at the next check; the manifest
+(`<data>/purge-manifest.json`) survives restarts, so changes made while the component was down are purged when it comes
+back. The bundle itself is only read, and dot-files in it (`.git`) are never served.
 
 ## Trust between public and web-api
 
