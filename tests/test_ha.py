@@ -135,6 +135,7 @@ def test_the_presence_heartbeat_goes_at_once_when_the_count_crosses_zero():
                        fetch=lambda url: status if "status" in url else {"listeners": 0},
                        post=lambda url, body: sent.append(body), clock=lambda: 1000.0, sync=True, log=lambda *a: None)
     h.beat()
+    assert h.sent == 1
     assert sent[-1] == {"ok": True, "mode": "all", "sessions": 0, "listeners": 0, "hls": None, "relay": None,
                         "pi_snapshot_age_s": None, "via": "needlestack"}
     h.offer(pub_ev(1, "listeners.changed", {"count": 2, "where": []}, 999))

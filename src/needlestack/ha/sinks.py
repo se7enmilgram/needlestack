@@ -273,6 +273,7 @@ class PresenceHealth(Sink):
     def beat(self):
         try:
             self.post(self.url, self.body())
+            self.sent += 1                          # each beat counts: status shows HA is being told
             self.error, self.last_ok = None, self.clock()
         except Exception as e:
             self.error = str(e)
