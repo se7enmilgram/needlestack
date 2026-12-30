@@ -231,7 +231,7 @@ def test_every_unfiled_choice_says_what_it_does_and_when(console):  # noqa: F811
     console.con._catalog = (_t.time(), [PAV])
     console.login()
     _, _, body = console.req("GET", "/review")
-    body = body[body.index("recording(s) to sort"):]                      # the page, not the nav bar
+    body = body[body.index("recording(s) to sort"):body.index("</main>")]   # the page, not the nav bar or the magnifier
     rows = re.findall(r'<div class="row">(<form.*?</form>)<span class="muted">([^<]+)</span></div>', body, re.S)
     buttons = re.findall(r"<button[^>]*>([^<]+)</button>", body)
     explained = {re.search(r"<button[^>]*>([^<]+)</button>", f).group(1) for f, _ in rows}

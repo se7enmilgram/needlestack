@@ -111,6 +111,27 @@ def test_review_photos_carry_the_item_and_intake_leaves_them_out(console, monkey
     assert "Elton &lt;John&gt;" not in body and "Finding labels in 1 photo…" in body   # the review photo is on Review's card
 
 
+def test_found_covers_magnify_and_an_intake_card_can_search_for_another(console):  # noqa: F811
+    from needlestack.console import find, intake, pages
+    assert pages.big_image("https://coverartarchive.org/release/x/1-250.jpg") == "https://coverartarchive.org/release/x/1-1200.jpg"
+    assert pages.big_image("https://i.discogs.com/abc/h:150/w:150.jpg") == "https://i.discogs.com/abc/h:150/w:150.jpg"
+    rec = {"id": 31, "status": "open", "kind": '7"', "at": "2026-12-27T19:00:00Z", "artist": "Elton John", "sides": []}
+    lk = {**LOOKUPS["lookups"][1], "options": [{**o, "thumb": "https://coverartarchive.org/release/x/1-250.jpg"}
+                                                 for o in LOOKUPS["lookups"][1]["options"]]}
+    out = intake.record_card(rec, "tok", [rec], lk=lk)
+    assert 'data-zoom="https://coverartarchive.org/release/x/1-1200.jpg"' in out
+    assert "search MusicBrainz / Discogs yourself" in out and "/find?intake=31" in out.replace("&amp;", "&")
+    res = {"artist": "Elton John", "title": "Grey Seal", "options": [
+        {"ref": "discogs:123", "source": "discogs", "artist": "Elton John", "title": "Grey Seal", "url": "https://www.discogs.com/release/123"},
+        {"ref": GY, "record_id": GY, "source": "catalog", "artist": "Elton John", "title": "Goodbye Yellow Brick Road"}]}
+    page = find.find_page(res, "tok", intake=31)
+    assert page.count('action="/intake/31/file"') == 3                              # two picks and the pasted link
+    assert 'name="ref" value="discogs:123"' in page and f'name="ref" value="{GY}"' in page and "← Intake" in page
+    console.login()
+    st, _, body = console.req("GET", "/find?intake=31")
+    assert st == 200 and 'name="intake" value="31"' in body
+
+
 def test_an_intake_card_files_by_picking_from_its_lookup():
     rec = {"id": 31, "status": "open", "kind": "LP", "at": "2026-12-27T19:00:00Z", "artist": "Elton John", "sides": []}
     lk = LOOKUPS["lookups"][1]

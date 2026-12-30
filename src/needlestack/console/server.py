@@ -667,10 +667,13 @@ def make_handler(con):
                         return self._send(200, self._page(find.lengths_page(out, s["csrf"]), msg=msg, err=err))
                 else:
                     if not arg("artist"):
-                        return self._send(200, self._page(find.find_page(None, s["csrf"], arg("item") or None), msg=msg, err=err))
+                        return self._send(200, self._page(find.find_page(None, s["csrf"], arg("item") or None,
+                                                                         arg("intake") or None), msg=msg, err=err))
                     code, out = con.api("searchSources", query={"artist": arg("artist"), "title": arg("title")})
                     if code == 200:
-                        return self._send(200, self._page(find.find_page(out, s["csrf"], arg("item") or None), msg=msg, err=err))
+                        return self._send(200, self._page(find.find_page({**out, "artist": arg("artist"), "title": arg("title")}
+                                                                         if arg("intake") else out, s["csrf"], arg("item") or None,
+                                                                         arg("intake") or None), msg=msg, err=err))
             except Exception as ex:
                 return self._send(200, self._page(f'<p class="msg err">{pages.e(ex)}</p>'))
             return self._send(200, self._page(f'<p class="msg err">{code}: {pages.e((out or {}).get("error"))}</p>'))

@@ -428,12 +428,19 @@ def sessions(page, csrf, tz="UTC", share_base=""):
     return "".join(out)
 
 
-def _img(cover, cls="thumb"):
+def big_image(src):
+    """The larger version of an outside cover thumbnail, when its source serves one (Cover Art Archive: -250/-500 ->
+    -1200); otherwise the same image (Discogs thumbnails are signed: no other size can be asked for)."""
+    import re
+    return re.sub(r"(coverartarchive\.org/.*?)-(250|500)(\.jpg)?$", r"\1-1200\3", src or "")
+
+
+def _img(cover, cls="thumb", zoom=False):
     """A catalog cover (proxied through the console) or an outside image (cover options), or a blank square."""
     if not cover:
         return f'<span class="{cls}"></span>'
     src = cover if cover.startswith("https://") else "/" + cover.lstrip("/")
-    return f'<img class="{cls}" src="{e(src)}" alt="" loading="lazy" referrerpolicy="no-referrer">'
+    return f'<img class="{cls}" src="{e(src)}" alt="" loading="lazy" referrerpolicy="no-referrer"' + (f' data-zoom="{e(big_image(src))}" title="Tap to magnify"' if zoom else "") + '>'
 
 
 def _cand(it, c, csrf, act):
@@ -444,7 +451,7 @@ def _cand(it, c, csrf, act):
     side = c.get("side")
     pct = round(c["score"] * 100)
     cover = (f' · <a href="{e(_act("records", c["record_id"], "covers"))}">cover…</a>' if c["owned"] else "")
-    return (f'<div class="cand">{_img(c.get("cover"))}<div class="grow"><b>{e(c["artist"])} – {e(c["title"])}</b>'
+    return (f'<div class="cand">{_img(c.get("cover"), zoom=True)}<div class="grow"><b>{e(c["artist"])} – {e(c["title"])}</b>'
             + (f' <span class="muted">side {e(side)}</span>' if side else "")
             + f' <span class="score{"" if pct >= 50 else " lo"}">{pct}%</span>'
             + ("" if c["owned"] else ' <span class="muted">· not in your catalog yet</span>') + cover
