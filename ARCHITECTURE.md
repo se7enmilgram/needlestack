@@ -34,6 +34,7 @@ Audience: someone with a Raspberry Pi, a USB audio interface and a turntable, wh
 │  archive   (optional) best take per side · music-library export           │
 │  console   private web UI over the admin APIs · Components page           │
 │  hls       (optional) the stream as HLS segments; public serves them      │
+│  relay     (optional) the stream to another Icecast server while live     │
 │  ha        (optional) Home Assistant webhooks from the feed               │
 │  mqtt      (optional) the stream as one Home Assistant device             │
 │  outputs   (each optional) site-publish · events (MQTT/webhooks) ·        │
@@ -70,6 +71,7 @@ Who calls whom (all HTTP, all in [docs/api.md](docs/api.md)):
 | **intake** | anywhere (needs a vision model) | its photo queue ([docs/intake.md](docs/intake.md)) | optional |
 | **panel** | Pi (USB serial to the screen) | nothing: folds the feed into a screen ([docs/panel.md](docs/panel.md)) | optional |
 | **ha** | anywhere | its feed position ([docs/ha.md](docs/ha.md)) | optional |
+| **relay** | anywhere that reads the stream and web-api | its on/off switch ([docs/relay.md](docs/relay.md)) | optional |
 | **mqtt** | anywhere that reaches the broker | its feed position; the device's retained topics live on the broker ([docs/mqtt.md](docs/mqtt.md)) | optional |
 | outputs/* | anywhere | their own state, if any | optional |
 | exposure/* | wherever web-api is | — | optional |
@@ -152,6 +154,7 @@ Docker Compose per component (arm64 + x86 images), profiles for optional parts:
 docker compose --profile pi up -d                    # capture, icecast, identifier
 docker compose --profile server up -d                # web-api, catalog (or both profiles on one Pi)
 docker compose --profile hls up -d                   # optional: the stream as HLS (docs/hls.md)
+docker compose --profile relay up -d                 # optional: the stream to another Icecast server (docs/relay.md)
 ```
 
 One `needlestack.toml` ([docs/config.md](docs/config.md)), a section per component; secrets in an env file. Image registry

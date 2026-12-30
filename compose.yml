@@ -58,6 +58,17 @@ services:
     ports:
       - "${NEEDLESTACK_HLS_BIND:-}${NEEDLESTACK_HLS_PORT:-8097}:8097"   # component status only: a LAN address
 
+  relay:                        # optional (docs/relay.md): the stream to another Icecast server while live
+    <<: *component
+    profiles: [relay]
+    build:
+      context: .
+      target: hls               # the image with ffmpeg
+    image: ${NEEDLESTACK_HLS_IMAGE:-needlestack-hls:local}
+    command: ["python", "-m", "needlestack.relay.server", "--listen", "0.0.0.0:8098", "--data", "/data/relay"]
+    ports:
+      - "${NEEDLESTACK_RELAY_BIND:-}${NEEDLESTACK_RELAY_PORT:-8098}:8098"   # component status + on/off: a LAN address
+
   catalog:
     <<: *component
     profiles: [server]

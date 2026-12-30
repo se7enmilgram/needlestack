@@ -895,6 +895,72 @@
         }
       }
     },
+    "relay": {
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "description": "The relay component (docs/relay.md, decision 92): the stream sent on to another Icecast server while the turntable is live.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "target": {
+          "type": "string",
+          "default": "",
+          "description": "icecast://user@host:port/mount (no password here)."
+        },
+        "password": {
+          "type": "string",
+          "default": "env:NEEDLESTACK_RELAY_PASSWORD",
+          "description": "The source password, or env:NAME holding it (a secret)."
+        },
+        "upstream": {
+          "type": "string",
+          "default": "",
+          "description": "The MP3 stream to send on. Empty = [urls] stream."
+        },
+        "format": {
+          "enum": [
+            "mp3",
+            "ogg"
+          ],
+          "default": "mp3",
+          "description": "mp3 = copied as it comes; ogg = re-encoded to Vorbis 128k."
+        },
+        "name": {
+          "type": "string",
+          "default": "Needlestack",
+          "description": "The stream name the server shows."
+        },
+        "precedence": {
+          "type": "string",
+          "default": "",
+          "description": "A mount on the same server that takes precedence over ours (status shows whether it's live)."
+        },
+        "retry_s": {
+          "type": "integer",
+          "minimum": 5,
+          "default": 30,
+          "description": "How often a busy mount is checked again."
+        },
+        "legacy": {
+          "type": "boolean",
+          "default": false,
+          "description": "Icecast's old SOURCE method (ffmpeg -legacy_icecast)."
+        },
+        "ffmpeg": {
+          "type": "string",
+          "default": "ffmpeg",
+          "description": "The ffmpeg binary."
+        },
+        "user_agent": {
+          "type": "string",
+          "default": "needlestack-relay/1",
+          "description": "Sent when reading the stream: [public] internal_agents keeps it out of the listener count."
+        }
+      }
+    },
     "exposure": {
       "type": "object",
       "additionalProperties": false,

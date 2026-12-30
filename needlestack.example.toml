@@ -49,5 +49,9 @@ ci = "github"
 # enabled = true
 # now_playing = "env:HA_NOW_WEBHOOK"
 
+# [relay]                       # optional (docs/relay.md): the stream to another Icecast server while live
+# enabled = true
+# target  = "icecast://source@radio.example.org:8000/fallback"   # password: NEEDLESTACK_RELAY_PASSWORD
+
 # [hls]                         # optional (docs/hls.md): the stream as HLS; also set [public] hls_dir = "/hls"
 # enabled = true
