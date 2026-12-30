@@ -87,6 +87,7 @@ def gather(resolver, ev, notes):
     artist, printed = artist_of(ev), ev.get("printed", {})
     srcs = {n: resolver.sources[n] for n in resolver.lookups}
     cat = catno_core(printed.get("catno"))
+    theirs = False                                     # the number found a record by this artist (not just anyone's)
     if cat:
         for n in ("discogs", "musicbrainz"):
             if n in srcs and hasattr(srcs[n], "by_catno"):
@@ -96,6 +97,7 @@ def gather(resolver, ev, notes):
                     per[k] += 1
                     if per[k] <= SAME_NUMBER:              # the rest are the same record: not worth a request each
                         add(h["ref"], "catno", h)
+                    theirs = theirs or bool(artist and same(main_artist(h.get("artist") or ""), main_artist(artist)))
     if not artist:
         if not found:
             notes.append("no artist to search for: say who it is (or take a photo of the label)")
@@ -118,7 +120,8 @@ def gather(resolver, ev, notes):
                 add(h["ref"], how, h)
     songs = songs_of(ev)
     if songs and artist != VARIOUS:
-        if "discogs" in srcs and not (cat and found):     # the number found it: the song search is slower and vaguer
+        if "discogs" in srcs and not theirs:             # the number found their record: the song search is slower and
+            #                                               vaguer. A misread number finds someone else's: search anyway
             single = printed.get("kind") in SINGLES or (len(songs) <= 2 and not ev.get("secs", 0) > 600 and not printed.get("title"))
             got = safely("discogs by song", lambda: srcs["discogs"].release_with(artist, songs[:4], single=single and len(songs) <= 2))
             if got and got[0]:
