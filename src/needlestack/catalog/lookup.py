@@ -132,6 +132,36 @@ def gather(resolver, ev, notes):
     return found
 
 
+def _key(n):
+    return re.sub(r"[^0-9a-z]", "", (n or "").lower())
+
+
+def _company(s):
+    return re.sub(r"(records?|recordings?|international|music|inc|ltd|co)+$", "", _key(s)) or _key(s)
+
+
+def _marks(d, ev, by, sc):
+    """A number or record company read from the labels that this pressing carries (decision 95): the pressing in the
+    photo is ahead of other pressings of the same songs."""
+    pr, printed, reasons = d.get("pressing") or {}, ev.get("printed", {}), []
+    nums = [n for n in dict.fromkeys([printed.get("catno")] + list(ev.get("numbers") or [])) if n and len(_key(n)) >= 3]
+    cats = {_key(catno_core(c)) for c in pr.get("catnos") or []} | {_key(c) for c in pr.get("catnos") or []}
+    if "catno" not in by:
+        hit = next((n for n in nums if _key(catno_core(n)) in cats or _key(n) in cats), None)
+        if hit:
+            sc += W_CATNO
+            reasons.append(f"catalog number {hit} on this pressing")
+    mx = [_key(m) for m in pr.get("matrix") or []]
+    hit = next((n for n in nums if len(_key(n)) >= 5 and any(_key(n) in m for m in mx)), None)
+    if hit:
+        sc += W_CATNO
+        reasons.append(f"matrix {hit} as on this pressing")
+    if printed.get("label") and any(_company(l) and _company(l) == _company(printed["label"]) for l in pr.get("labels") or []):
+        sc += W_ARTIST
+        reasons.append(f"label {printed['label']} as on this pressing")
+    return sc, reasons
+
+
 def _score(d, ev, by, known):
     heard = ev.get("heard", [])
     s = rank.score({"id": d["id"], "artist": d["artist"], "title": d["title"], "tracks": d["tracks"]}, heard, ev.get("secs"),
@@ -153,6 +183,8 @@ def _score(d, ev, by, known):
     if "catno" in by:
         sc += W_CATNO
         reasons.insert(0, f"catalog number {catno_core(printed.get('catno'))}")
+    sc, marks = _marks(d, ev, by, sc)
+    reasons += marks
     if printed.get("title"):
         tier = title_tier(d["title"], printed["title"])
         if tier:

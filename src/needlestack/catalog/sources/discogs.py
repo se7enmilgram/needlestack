@@ -54,6 +54,15 @@ def kind_of(formats):
     return "LP"
 
 
+def pressing_of(d):
+    """What tells one pressing from another: its labels' names and catalog numbers, and its matrix / runout text."""
+    labels = d.get("labels") or []
+    return {"labels": [l["name"] for l in labels if l.get("name")][:6],
+            "catnos": [l["catno"] for l in labels if l.get("catno") and l["catno"].lower() != "none"][:6],
+            "matrix": [i["value"] for i in d.get("identifiers") or []
+                       if i.get("value") and "matrix" in (i.get("type") or "").lower()][:12]}
+
+
 class Discogs:
     name = "discogs"
 
@@ -162,6 +171,7 @@ class Discogs:
                 "tracks": rows, "vinyl": any(f.get("name") == "Vinyl" for f in d.get("formats") or []),
                 **({"genres": d["genres"]} if d.get("genres") else {}), **({"styles": d["styles"]} if d.get("styles") else {}),
                 "musicbrainz": None, "url": f"https://www.discogs.com/release/{did}",
+                "pressing": pressing_of(d),
                 "covers": [i["uri"] for i in imgs if i.get("uri")]}
 
     def cover(self, draft):

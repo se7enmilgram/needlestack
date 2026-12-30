@@ -445,6 +445,12 @@ class IntakeService:
         songs = [i["title"] for i in items if i["type"] == "label" and i["title"] and r["kind"] != "LP"]
         if songs:
             b["songs"] = songs[:8]
+        nums = []
+        for i in items:
+            got = json.loads(i["read"] or "{}")
+            nums += [got[k][:100] for k in ("catno", "matrix") if got.get(k) and got[k][:100] not in nums]
+        if nums:
+            b["numbers"] = nums[:8]
         face = next((i for i in items if i["type"] == "cover"), None) or next((i for i in items if i["side"] == "A"), None) \
             or (items[0] if items else None)
         if face is not None and face["crop"]:

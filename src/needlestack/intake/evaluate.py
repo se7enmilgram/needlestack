@@ -225,7 +225,8 @@ def score_lookup(svc, truth, match, cfg, cache_dir):
             continue
         printed = {f: b[f] for f in ("artist", "title", "label", "catno") if b.get(f)}
         printed["kind"] = b.get("kind")
-        ev = {"heard": [], "secs": None, "flip": [], "flip_first": False, "printed": printed, "songs": b.get("songs") or []}
+        ev = {"heard": [], "secs": None, "flip": [], "flip_first": False, "printed": printed, "songs": b.get("songs") or [],
+              "numbers": b.get("numbers") or []}
         try:
             opts, best, notes = L.run(resolver, ev, {})
         except Exception as e:

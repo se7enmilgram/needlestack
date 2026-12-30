@@ -324,6 +324,34 @@
             "format": "uri"
           },
           "description": "Cover image URLs, best first."
+        },
+        "pressing": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "What tells this pressing from others (Discogs): its labels, their catalog numbers, its matrix / runout text.",
+          "properties": {
+            "labels": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "type": "string"
+              }
+            },
+            "catnos": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "type": "string"
+              }
+            },
+            "matrix": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "type": "string"
+              }
+            }
+          }
         }
       }
     }

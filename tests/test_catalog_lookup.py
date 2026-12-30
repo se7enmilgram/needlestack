@@ -184,3 +184,20 @@ def test_a_misread_number_finding_someone_elses_record_still_searches_by_song(by
     ev = {"heard": [], "printed": {"artist": "Sam Cooke", "catno": "3-106", "kind": '7"'}, "songs": ["Win Your Love for Me"]}
     found = L.gather(_Resolver(src), ev, [])
     assert bool(src.asked) == searched and ("discogs:2" in found) == searched and "discogs:1" in found
+
+
+def test_the_pressing_whose_numbers_and_label_are_on_the_photo_is_ahead_of_other_pressings():
+    """From real intake photos: pressings of one single scored the same, so none was best (decision 95)."""
+    track = [{"n": "A", "title": "Dancing Queen"}, {"n": "B", "title": "That's Me"}]
+    us = {"id": "discogs:1", "artist": "ABBA", "title": "Dancing Queen", "kind": '7"', "vinyl": True, "tracks": track,
+          "pressing": {"labels": ["Atlantic"], "catnos": ["45-3372"], "matrix": ["ST-A-32899 SP", "ST-A-32904 SP"]}}
+    uk = {**us, "id": "discogs:2", "pressing": {"labels": ["Epic"], "catnos": ["EPC 4499"], "matrix": ["EPC-4499-A1"]}}
+    ev = {"heard": [], "printed": {"artist": "ABBA", "label": "ATLANTIC RECORDS", "kind": '7"'},
+          "songs": ["Dancing Queen", "That's Me"], "numbers": ["45-3372", "ST-A-32899"]}
+    a, _, why, _ = L._score(us, ev, {"songs"}, {})
+    b, _, _, _ = L._score(uk, ev, {"songs"}, {})
+    assert a - b >= L.BEST_GAP
+    assert "catalog number 45-3372 on this pressing" in why and "matrix ST-A-32899 as on this pressing" in why
+    assert "label ATLANTIC RECORDS as on this pressing" in why
+    found = L._score(us, ev, {"catno"}, {})[2]                       # found by its number already: counted once
+    assert not any("on this pressing" in r and r.startswith("catalog number") for r in found)

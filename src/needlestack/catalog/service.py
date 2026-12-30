@@ -1111,7 +1111,8 @@ class CatalogService:
         if body.get("kind"):
             printed["kind"] = body["kind"]
         ev = {"heard": [], "secs": None, "flip": [], "flip_first": False, "printed": printed,
-              "songs": [s.strip() for s in body.get("songs") or [] if s.strip()]}
+              "songs": [s.strip() for s in body.get("songs") or [] if s.strip()],
+              "numbers": [n.strip() for n in body.get("numbers") or [] if n.strip()]}
         item = body.get("item")
         if item and item.startswith("cand-"):
             r, e = self._candidate(item[5:])
