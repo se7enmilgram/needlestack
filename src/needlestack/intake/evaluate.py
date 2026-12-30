@@ -238,7 +238,7 @@ def score_lookup(svc, truth, match, cfg, cache_dir):
         res = ("best right" if bo and right_option(bo, t) else "best wrong" if bo else
                "offered" if top else "not found")
         tot[res] += 1
-        rows.append({"record": k, "result": res, "best": bo and f"{bo['artist']} - {bo['title']} ({bo['ref']})",
+        rows.append({"record": k, "result": res, "asked": {**printed, "songs": ev["songs"], "numbers": ev["numbers"]}, "best": bo and f"{bo['artist']} - {bo['title']} ({bo['ref']})",
                      "top": [f"{o['artist']} - {o['title']} {o['score']}" for o in opts[:3]], "notes": notes[:2]})
     tot["looked"] = sum(tot.values())
     return dict(tot), rows
@@ -302,6 +302,7 @@ def main(argv=None):
         for x in res.get("lookup_records") or []:
             if x["result"] != "best right":
                 print(f"  {x['record']}: {x['result']}; best {x.get('best')}; top {x.get('top')}")
+                print(f"      asked {x.get('asked')}")
     if a.json:
         Path(a.json).write_text(json.dumps(res, indent=1))
 

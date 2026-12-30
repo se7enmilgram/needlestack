@@ -117,6 +117,9 @@ class Discogs:
             bare = re.sub(r"\s*[\(\[][^\)\]]*[\)\]]", "", t).strip() or t
             d = self._get("database/search", type="release", format="Vinyl", artist=artist, track=bare,
                           per_page=per_page) or {}
+            if not d.get("results"):                    # the artist field is strict ("With the DeLons", "*"): the
+                d = self._get("database/search", type="release", format="Vinyl", q=f"{artist} {bare}",  # free text isn't
+                              per_page=per_page) or {}
             lists.append([r["id"] for r in d.get("results", [])])
             complete = complete and (d.get("pagination") or {}).get("items", 0) <= per_page
         common = [i for i in lists[0] if all(i in rest for rest in lists[1:])]

@@ -444,3 +444,21 @@ def test_apple_and_wikipedia_records_go_into_the_store(net, store, tmp_path, clo
     r = resolver(net, store, tmp_path, clock).resolve(choice)
     assert r["status"] == "found", r
     assert store.add(to_record(r))["tracks"]
+
+
+def test_discogs_song_search_falls_back_to_free_text_when_the_artist_field_finds_nothing():
+    """From real intake photos: "THOMAS WAYNE With the DeLons" by the artist field finds nothing; the free-text search
+    (what a person types) finds the single."""
+    d = Discogs(None, token="t")
+    asked = []
+
+    def get(path, **kw):
+        asked.append(kw)
+        if path == "database/search":
+            return {"results": [] if "artist" in kw else [{"id": 7}], "pagination": {"items": 0 if "artist" in kw else 1}}
+        raise AssertionError(path)
+    d._get = get
+    d.draft = lambda ref, heard=(): {"artist": "Thomas Wayne With The DeLons", "kind": '7"',
+                                     "tracks": [{"title": "Tragedy"}, {"title": "Saturday Date"}]}
+    assert d.release_with("THOMAS WAYNE With the DeLons", ["TRAGEDY"], single=True) == ("discogs:7", False)
+    assert asked[1]["q"] == "THOMAS WAYNE With the DeLons TRAGEDY" and "artist" not in asked[1]
