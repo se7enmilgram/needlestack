@@ -74,6 +74,25 @@ def test_named_ranges():
     assert vc.load_config({})["console"]["allow"] == ["loopback", "private"]
 
 
+def test_sessions_survive_a_restart_slide_and_keep_only_hashes(tmp_path):
+    import os
+    now = [1000.0]
+    f = tmp_path / "sessions.json"
+    s = Sessions(hours=1, clock=lambda: now[0], path=f)
+    sid = s.create()
+    assert sid not in f.read_text() and oct(os.stat(f).st_mode & 0o777) == "0o600"   # a hash on disk, not the cookie
+    again = Sessions(hours=1, clock=lambda: now[0], path=f)                          # a restart
+    assert again.get(sid) and not again.get(sid).get("renew")
+    now[0] += 2000                                                                   # past half its life: renewed
+    assert again.get(sid).pop("renew") is True
+    now[0] += 3000                                                                   # 5000 s after login, 3000 after use
+    assert Sessions(hours=1, clock=lambda: now[0], path=f).get(sid)
+    again.drop(sid)
+    assert Sessions(hours=1, clock=lambda: now[0], path=f).get(sid) is None          # logged out stays out
+    f.write_text("not json")
+    assert Sessions(hours=1, path=f).get(sid) is None                                # a bad file: nobody logged in
+
+
 def test_sessions_expire_and_backoff_locks():
     now = [1000.0]
     s = Sessions(hours=1, clock=lambda: now[0])
@@ -735,3 +754,14 @@ def test_share_and_unshare_call_the_sessions_operations(console):
     assert console.fake.calls[-1][:2] == ("POST", "/sessions/20261219-201500/share")
     console.req("POST", "/sessions/20261219-201500/share/delete", {"csrf": tok})
     assert console.fake.calls[-1][:2] == ("DELETE", "/sessions/20261219-201500/share")
+
+
+def test_a_login_used_late_in_its_life_gets_its_cookie_again(console):
+    console.login()
+    (entry,) = console.con.sessions._s.values()
+    import time as _t
+    entry["until"] = _t.time() + 60                                   # nearly over
+    st, h, _ = console.req("GET", "/")
+    assert "Max-Age=%d" % console.con.sessions.ttl in h.get("Set-Cookie", "")
+    st, h, _ = console.req("GET", "/")
+    assert "Set-Cookie" not in h                                      # once

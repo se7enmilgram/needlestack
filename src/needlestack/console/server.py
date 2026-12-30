@@ -9,6 +9,7 @@ import sys
 import urllib.parse
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import needlestack.contracts as vc
 
@@ -244,7 +245,8 @@ class Console:
         self.cfg, self.api, self.passphrase = cfg, api, passphrase
         self.title, self.tz = c["title"], cfg["site"]["timezone"]
         self.guard = Guard(c["allow"], c["trusted_proxies"])
-        self.sessions = Sessions(c["session_hours"])
+        self.sessions = Sessions(c["session_hours"],               # kept beside the planner: logins survive restarts
+                                 path=Path(c["plan_file"]).with_name("sessions.json") if c["plan_file"] else None)
         self.backoff = Backoff()
         self._tracks = {}                                   # record id -> (fetched at, tracks or None, gone from the catalog)
         self._catalog = (None, None)                        # (fetched at, albums or None): for where requests are shelved
@@ -252,7 +254,6 @@ class Console:
         self._open, self._gone = {}, {}                     # requests seen open / seen leaving: for re-adding
         self.changeover_s = c["changeover_s"]
         self._review = (None, None)                         # (fetched at, how many items wait)
-        from pathlib import Path
         from .decided import Decided
         self.decided = Decided(Path(c["plan_file"]).with_name("decided.json"))   # decision 88: hide what you acted on
         self._plays = {}                                    # review item id -> its play id (from the last listReview)
@@ -455,6 +456,9 @@ def make_handler(con):
                              "img-src 'self' https: data:; media-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'")
             for k, v in headers:
                 self.send_header(k, v)
+            renew = getattr(self, "renew_cookie", None)
+            if renew and not any(k == "Set-Cookie" for k, _ in headers):
+                self.send_header("Set-Cookie", renew)             # a renewed session: its cookie lasts as long again
             self.end_headers()
             self.wfile.write(data)
 
@@ -475,7 +479,11 @@ def make_handler(con):
         def _session(self):
             c = SimpleCookie(self.headers.get("Cookie") or "")
             self.sid = c[COOKIE].value if COOKIE in c else None
-            return con.sessions.get(self.sid)
+            s = con.sessions.get(self.sid)
+            self.renew_cookie = None
+            if s and s.pop("renew", False):
+                self.renew_cookie = f"{COOKIE}={self.sid}; HttpOnly; SameSite=Strict; Path=/; Max-Age={con.sessions.ttl}"
+            return s
 
         def _form(self):
             n = int(self.headers.get("Content-Length") or 0)

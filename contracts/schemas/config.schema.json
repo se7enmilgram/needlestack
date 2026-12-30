@@ -1141,8 +1141,9 @@
         "session_hours": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 720,
-          "default": 12
+          "maximum": 8760,
+          "default": 12,
+          "description": "How long a login lasts after its last use (sliding: renewed when used after half of it). Logins are kept in sessions.json beside plan_file, so a restart doesn't end them (plan_file empty: memory only)."
         },
         "title": {
           "type": "string",

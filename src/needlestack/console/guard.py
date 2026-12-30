@@ -1,10 +1,14 @@
 """Who may talk to the console: an address allowlist, no unvetted proxies, sessions, CSRF tokens, login back-off."""
 from __future__ import annotations
 
+import hashlib
 import hmac
 import ipaddress
+import json
+import os
 import secrets
 import time
+from pathlib import Path
 
 
 # `private` = the RFC 1918 blocks + IPv6 unique-local; `loopback` = this host. Built from octets so no address
@@ -57,23 +61,58 @@ class Guard:
 
 
 class Sessions:
-    def __init__(self, hours=12, clock=time.time):
-        self.ttl, self.clock, self._s = hours * 3600, clock, {}
+    """Login sessions. `path`: kept there too (JSON, mode 600), so a restart doesn't log anyone out; only a hash of
+    each session id is written, never the id the cookie carries. Sliding: a session used after half its life is
+    renewed (`renew` is set on it once, for the caller to re-send the cookie), so it lasts `hours` past the last use."""
+    def __init__(self, hours=12, clock=time.time, path=None):
+        self.ttl, self.clock, self.path, self._s = hours * 3600, clock, Path(path) if path else None, {}
+        if self.path and self.path.exists():
+            try:
+                now = self.clock()
+                self._s = {k: v for k, v in json.loads(self.path.read_text()).items() if v.get("until", 0) > now}
+            except (OSError, ValueError):
+                self._s = {}
+
+    @staticmethod
+    def _key(sid):
+        return hashlib.sha256((sid or "").encode()).hexdigest()
+
+    def _save(self):
+        if not self.path:
+            return
+        now = self.clock()
+        live = {k: {"csrf": v["csrf"], "until": v["until"]} for k, v in self._s.items() if v["until"] > now}
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            json.dump(live, f)
+        os.replace(tmp, self.path)
 
     def create(self):
         sid, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(24)
-        self._s[sid] = {"csrf": csrf, "until": self.clock() + self.ttl}
+        self._s[self._key(sid)] = {"csrf": csrf, "until": self.clock() + self.ttl}
+        self._save()
         return sid
 
     def get(self, sid):
-        s = self._s.get(sid or "")
-        if s and s["until"] > self.clock():
+        if not sid:
+            return None
+        k = self._key(sid)
+        s = self._s.get(k)
+        now = self.clock()
+        if s and s["until"] > now:
+            if s["until"] - now < self.ttl / 2:
+                s["until"], s["renew"] = now + self.ttl, True
+                self._save()
             return s
-        self._s.pop(sid or "", None)
+        if self._s.pop(k, None) is not None:
+            self._save()
         return None
 
     def drop(self, sid):
-        self._s.pop(sid or "", None)
+        if self._s.pop(self._key(sid), None) is not None:
+            self._save()
 
     @staticmethod
     def csrf_ok(session, token):
