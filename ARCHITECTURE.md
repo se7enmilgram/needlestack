@@ -34,6 +34,8 @@ Audience: someone with a Raspberry Pi, a USB audio interface and a turntable, wh
 │  archive   (optional) best take per side · music-library export           │
 │  console   private web UI over the admin APIs · Components page           │
 │  hls       (optional) the stream as HLS segments; public serves them      │
+│  ha        (optional) Home Assistant webhooks from the feed               │
+│  mqtt      (optional) the stream as one Home Assistant device             │
 │  outputs   (each optional) site-publish · events (MQTT/webhooks) ·        │
 │            notify · discord · logs                                        │
 └───────────────────────────────────────────────────────────────────────────┘
@@ -67,6 +69,8 @@ Who calls whom (all HTTP, all in [docs/api.md](docs/api.md)):
 | **sessions** | anywhere (tap on the Pi) | listening sessions | optional |
 | **intake** | anywhere (needs a vision model) | its photo queue ([docs/intake.md](docs/intake.md)) | optional |
 | **panel** | Pi (USB serial to the screen) | nothing: folds the feed into a screen ([docs/panel.md](docs/panel.md)) | optional |
+| **ha** | anywhere | its feed position ([docs/ha.md](docs/ha.md)) | optional |
+| **mqtt** | anywhere that reaches the broker | its feed position; the device's retained topics live on the broker ([docs/mqtt.md](docs/mqtt.md)) | optional |
 | outputs/* | anywhere | their own state, if any | optional |
 | exposure/* | wherever web-api is | — | optional |
 

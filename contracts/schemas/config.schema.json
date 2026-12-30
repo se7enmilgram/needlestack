@@ -87,6 +87,11 @@
           "format": "uri",
           "default": "http://hls:8097",
           "description": "The hls component's status (it serves nothing else; public serves its files)."
+        },
+        "public": {
+          "type": "string",
+          "default": "http://public:8094",
+          "description": "The public component (its status: ha's heartbeat says whether it's red)."
         }
       }
     },
@@ -1368,6 +1373,162 @@
           "minimum": 1,
           "default": 7,
           "description": "Daily backups kept."
+        }
+      }
+    },
+    "ha": {
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "description": "Home Assistant webhooks from the event feed (docs/ha.md). Each webhook that is set turns its output on; webhook URLs are secrets: give them as env:NAME.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "page": {
+          "type": "string",
+          "default": "",
+          "description": "The public catalog page: covers are made absolute against it and requests read its catalog.json (shelf + neighbours). Empty = covers as the feed gives them, no shelf."
+        },
+        "now_playing": {
+          "anyOf": [
+            {
+              "const": ""
+            },
+            {
+              "$ref": "#/$defs/url_or_env"
+            }
+          ],
+          "default": "",
+          "description": "Now playing: track / clear bodies, for a sensor that sends any phone push itself."
+        },
+        "shelf_light": {
+          "anyOf": [
+            {
+              "const": ""
+            },
+            {
+              "$ref": "#/$defs/url_or_env"
+            }
+          ],
+          "default": "",
+          "description": "A light over the turntables: white / blink / stuck / restore."
+        },
+        "request_push": {
+          "anyOf": [
+            {
+              "const": ""
+            },
+            {
+              "$ref": "#/$defs/url_or_env"
+            }
+          ],
+          "default": "",
+          "description": "A listener's new request, with where the record is shelved."
+        },
+        "listener_push": {
+          "anyOf": [
+            {
+              "const": ""
+            },
+            {
+              "$ref": "#/$defs/url_or_env"
+            }
+          ],
+          "default": "",
+          "description": "listener.joined from the public component: new listeners and where from."
+        },
+        "heartbeat": {
+          "anyOf": [
+            {
+              "const": ""
+            },
+            {
+              "$ref": "#/$defs/url_or_env"
+            }
+          ],
+          "default": "",
+          "description": "A heartbeat HA can watch: every heartbeat_s and at once when the listener count crosses zero; ok = the public component isn't red."
+        },
+        "heartbeat_s": {
+          "type": "integer",
+          "minimum": 10,
+          "default": 60
+        }
+      }
+    },
+    "mqtt": {
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "description": "The stream as one Home Assistant device over MQTT (docs/mqtt.md). Password from NEEDLESTACK_MQTT_PASSWORD; needs paho-mqtt (needlestack[mqtt]).",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "broker": {
+          "anyOf": [
+            {
+              "const": ""
+            },
+            {
+              "$ref": "#/$defs/url_or_env"
+            }
+          ],
+          "default": "",
+          "description": "mqtt://user@host:1883 (no password), env:NAME holding one, or empty = off."
+        },
+        "topic": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$",
+          "default": "needlestack",
+          "description": "Base topic: <topic>/state, /cover, /availability, /requests_mode/set."
+        },
+        "client_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "default": "needlestack-mqtt"
+        },
+        "ha_discovery": {
+          "type": "boolean",
+          "default": true,
+          "description": "Publish HA's device discovery (retained), so the device appears by itself."
+        },
+        "discovery_prefix": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "default": "homeassistant"
+        },
+        "device_id": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]{1,64}$",
+          "default": "needlestack",
+          "description": "HA's device identifier and entity unique_id prefix (<device_id>_player ...): keep it to keep the entities."
+        },
+        "device_name": {
+          "type": "string",
+          "minLength": 1,
+          "default": "Needlestack"
+        },
+        "page_url": {
+          "type": "string",
+          "default": "",
+          "description": "The public catalog page: the device's link, and the base relative cover paths are made absolute against."
+        },
+        "poll_s": {
+          "type": "integer",
+          "minimum": 5,
+          "default": 30,
+          "description": "Re-read /now this often besides on every feed event."
+        },
+        "fresh_s": {
+          "type": "integer",
+          "minimum": 10,
+          "default": 90,
+          "description": "Availability goes offline when /now hasn't answered for this long."
         }
       }
     }

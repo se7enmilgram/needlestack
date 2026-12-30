@@ -41,5 +41,13 @@ ci = "github"
 # model = "Qwen3-VL-8B-Instruct-GGUF"
 # body = { chat_template_kwargs = { enable_thinking = false } }
 
+# [mqtt]                        # optional (docs/mqtt.md): the stream as one Home Assistant device
+# enabled = true
+# broker = "mqtt://needlestack@broker.local:1883"   # password: NEEDLESTACK_MQTT_PASSWORD
+
+# [ha]                          # optional (docs/ha.md): Home Assistant webhooks (URLs are secrets: env:NAME)
+# enabled = true
+# now_playing = "env:HA_NOW_WEBHOOK"
+
 # [hls]                         # optional (docs/hls.md): the stream as HLS; also set [public] hls_dir = "/hls"
 # enabled = true

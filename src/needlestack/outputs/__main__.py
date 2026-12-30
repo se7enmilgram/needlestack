@@ -36,8 +36,9 @@ def sinks_from(cfg, log=print):
     return out
 
 
-def component(follower, clock=time.time):
-    """green: following, N sinks. yellow: a sink is failing. red: the feed can't be read."""
+def component(follower, clock=time.time, name="outputs"):
+    """green: following, N sinks. yellow: a sink is failing. red: the feed can't be read. Shared by every component
+    that is sinks on the feed (outputs, ha)."""
     from needlestack.component import Component
 
     def active():
@@ -54,7 +55,7 @@ def component(follower, clock=time.time):
         if bad:
             return "yellow", f"failing: {', '.join(bad)}", det
         return "green", f"following the feed: {len(follower.sinks)} output(s)", det
-    return Component("outputs", active)
+    return Component(name, active)
 
 
 def main(argv=None):
