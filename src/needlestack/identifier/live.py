@@ -35,7 +35,7 @@ from .outbox import iso
 from .printsclient import Building, Rejected, ShadowBuilding, Unavailable
 from .quality import judge
 from .records import START_TOL_S, owns, positions, preferences, side_letter
-from .segment import DROP_DB, FLOOR_DB, SIDE_END_SECS, WIN, Segmenter
+from .segment import DROP_DB, FLOOR_DB, WIN, Segmenter
 from .titles import hit, key as title_key
 from . import trace as trace_mod
 from .trace import TraceWriter, trace_name
@@ -1056,7 +1056,6 @@ class Live:
                     time.sleep(CLOSE_RETRY_S)
         try:
             p.building.stop()
-            lo = 0.0
             for cut in cuts:
                 part = call(self.prints.split_play, p.id, cut["t"])
                 pb = {"duration_s": round(cut["t"], 1), "marks": cut["marks"]}
@@ -1066,7 +1065,6 @@ class Live:
                         pb["side"] = cut["side"]
                 r = call(self.prints.close_play, part["play_id"], pb)
                 self.log(f"identifier: play {p.id} split at {cut['t']:.1f}s -> play {part['play_id']} {r['status']}")
-                lo = cut["t"]
             r = call(self.prints.close_play, p.id, body)
             if p.rejoin and r.get("status") != "rejected":
                 try:

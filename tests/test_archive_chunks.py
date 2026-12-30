@@ -187,7 +187,6 @@ def test_ffmpeg_join_is_lossless_and_sample_exact(tmp_path):
 def test_the_command_line_chunk_reaches_the_recorder_not_the_read_size(monkeypatch, tmp_path):
     # 2026-12-19: run() named its read size chunk_s too, so --chunk 300 made it read audio (and the side state) in
     # 5-minute blocks, and the recorder got no chunking at all: one big FLAC per take, edges off by minutes.
-    import io
     from needlestack.archive import recorder as r
     got = {}
 

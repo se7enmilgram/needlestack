@@ -574,7 +574,7 @@ def test_compare_reads_a_feed_without_statuses_labelled_by_another_source():
 
     def ev(ts, typ, src, **d):
         return {"v": 1, "ts": f"2026-12-24T07:{ts}Z", "type": typ, "source": src, "data": d}
-    R, S, rid = "legacy-bridge", "identifier", "rg:6f9f6899-0000-4000-8000-000000000001"
+    R, S, rid = "mirror", "identifier", "rg:6f9f6899-0000-4000-8000-000000000001"
     tr = lambda title, **k: {"title": title, **k}                                       # noqa: E731
     real = [ev("11:51", "play.started", R, play_id=267),
             ev("12:25", "track.identified", R, play_id=267, index=0, track=tr("Angel"), method="recognizer"),

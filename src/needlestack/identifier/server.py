@@ -2,10 +2,10 @@
 
     python -m needlestack.identifier.server --config needlestack.toml [--listen 0.0.0.0:8082]
 
-Audio (``[identifier] audio``): ``stream`` reads the local Icecast stream (``urls.stream``) like the prototype does;
+Audio (``[identifier] audio``): ``stream`` reads the local Icecast stream (``urls.stream``);
 ``device`` reads an ALSA device (``[capture] device``, e.g. a dsnoop tap shared with the encoder and the recorder).
-Either way ffmpeg turns it into 16 kHz mono. ``mode = "shadow"`` runs beside another identifier: lookups only,
-events to ``<data>/shadow-events.jsonl`` (decision 68). NEEDLESTACK_ADMIN_TOKEN: storing plays, sending events,
+Either way ffmpeg turns it into 16 kHz mono. ``mode = "shadow"`` runs a second identifier beside the live one, for comparison: lookups
+only, events to ``<data>/shadow-events.jsonl`` (decision 68; compare with ``needlestack.identifier.compare``). NEEDLESTACK_ADMIN_TOKEN: storing plays, sending events,
 ``announce``.
 """
 from __future__ import annotations

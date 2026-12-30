@@ -37,8 +37,10 @@ Nothing outside the identifier knows what a fingerprint is. The identifier talks
 **property contract** on synthetic audio: deterministic, repeatable across plays, discriminative between songs, quiet
 on noise, correctly timed - with thresholds the adapter declares. `tests/golden/prints-<engine>.json` records what
 each synthetic spec produced ("this audio produced this fingerprint"), compared by Jaccard ≥ 0.97 to absorb float
-noise between CPUs. `ToyFingerprinter` is the reference engine for tests; the Olaf adapter joins `ENGINES` when the
-identifier is ported. Regenerate goldens only on purpose: `tools/regen_golden.py`, and say so in the commit.
+noise between CPUs. `ToyFingerprinter` is the reference engine for these property tests and the only one in `ENGINES`. Olaf is
+built outside Needlestack and yields raw prints rather than `(t, hash)` pairs, so it is checked where it is built
+instead: `tests/test_identifier_live.py` runs `OlafEngine` when `NEEDLESTACK_OLAF_DIR` is set (repeatable prints, the
+`-eps2` version) and skips otherwise. Regenerate goldens only on purpose: `tools/regen_golden.py`, and say so in the commit.
 
 ## Layers
 

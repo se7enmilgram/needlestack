@@ -25,7 +25,7 @@ from .store import CatalogStore
 
 
 # what a catalog.json says about a record that the store can take as an edit (a key the file leaves out = it says
-# nothing about it: other migration steps may fill it, e.g. genres from the old database)
+# nothing about it: when migrating from an older catalog, other import steps may fill it, e.g. genres)
 FROM_FILE = ("kind", "rpm", "artist", "title", "year", "cover", "shelf", "shelf_pos", "genre", "genres", "styles",
              "musicbrainz")
 

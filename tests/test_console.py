@@ -158,10 +158,6 @@ class FakeComponents:
             return 200, fixture("api", "restorePlay", "response.json")
         if path == "/now":
             return 200, self.now
-        if path == "/questions":
-            return 200, fixture("api", "listQuestions", "response.json")
-        if path == "/candidates":
-            return 200, fixture("api", "listCandidates", "response.json")
         if path == "/catalog.json":
             return 200, fixture("api", "getCatalog", "response.json")
         if path.startswith("/records/") and method == "DELETE":
@@ -294,26 +290,6 @@ def test_a_real_browser_login_passes_the_origin_check(console):
     assert h.get("Referrer-Policy") == "same-origin"
 
 
-def test_party_question_and_candidate_actions(console):
-    console.login()
-    tok = console.csrf()
-    console.req("POST", "/party", {"csrf": tok, "mode": "closed"})
-    console.req("POST", "/questions/q-1/answer", {"csrf": tok, "answer": "record", "artist": "Bob Marley",
-                                                  "title": "Dreams of Freedom", "side": "a"})
-    console.req("POST", "/candidates/rg%3Aabc/confirm", {"csrf": tok})
-    calls = [(m, p, b) for m, p, b, _ in console.fake.calls if m != "GET"]
-    assert ("POST", "/party", {"mode": "closed"}) in calls
-    assert ("POST", "/questions/q-1/answer",
-            {"answer": "record", "record": {"artist": "Bob Marley", "title": "Dreams of Freedom", "side": "A"}}) in calls
-    assert ("POST", "/candidates/rg%3Aabc/confirm", None) in calls       # encoded once, not twice
-
-
-def test_candidate_buttons_carry_encoded_ids(console):
-    console.login()
-    _, _, body = console.req("GET", "/candidates")
-    assert 'action="/candidates/rg%3A0d78f9b4-0000-4000-8000-000000000002/confirm"' in body
-
-
 def test_an_invalid_form_never_reaches_a_component(console):
     console.login()
     st, h, _ = console.req("POST", "/party", {"csrf": console.csrf(), "mode": "always"})
@@ -335,20 +311,6 @@ def test_times_are_shown_in_the_site_timezone():
     assert "ends 20:53" in pages.requests_live(now, "c")
     assert "ends 13:53" in pages.requests_live(now, "c", "America/Denver")
 
-
-def test_which_side_questions_are_side_buttons_naming_the_record():
-    from needlestack.console import pages
-    from needlestack.console.server import _record
-    q = {"question_id": "q-7", "kind": "which_side", "play_id": 41, "prompt": "Which side?",
-         "candidates": [{"record_id": "local:12", "artist": "Smokey Robinson", "title": "Theme from Big Time"}],
-         "sides": [{"side": "A", "title": "Theme from Big Time"}, {"side": "B", "title": "Theme from Big Time (instrumental?)"}]}
-    html = pages.questions([q], "tok")
-    assert html.count('name="record_id" value="local:12"') == 2 and 'value="B"' in html and 'placeholder="Album"' not in html
-    assert _record({"answer": "record", "record_id": "local:12", "side": "b"}) == \
-        {"answer": "record", "record": {"record_id": "local:12", "side": "B"}}
-
-
-# ---------- listening sessions (decision 55) ----------
 
 def test_sessions_page_shows_the_recording_and_the_finished_ones_escaped(console):
     console.login()
@@ -397,31 +359,6 @@ def test_session_downloads_stream_through_with_the_token(console, monkeypatch):
     assert st == 200 and body == "ID3abc" and h["Content-Type"] == "audio/mpeg" and "Sat.mp3" in h["Content-Disposition"]
     assert seen == [("http://sessions:8083/sessions/20261219-201500/audio", "Bearer admin-tok")]
     assert console.req("GET", "/sessions/nope/audio")[0] == 404
-
-
-def test_auto_added_records_are_confirmed_in_one_click():
-    from needlestack.console import pages
-    q = {"question_id": "q-5", "kind": "confirm_record", "play_id": 72,
-         "prompt": "Added The Notorious B.I.G. - Ready to Die automatically (4 songs in tracklist order (B1-B5)). Right?",
-         "candidates": [{"record_id": "rg:5afcfeac-118a-35e6-af0d-35ec9003354d", "artist": "The Notorious B.I.G.", "title": "Ready to Die"}]}
-    html = pages.questions([q], "tok")
-    yes = html.split("Yes, that")[0].rsplit("<form", 1)[1]
-    assert 'name="answer" value="record"' in yes and 'name="record_id" value="rg:5afcfeac-118a-35e6-af0d-35ec9003354d"' in yes
-    assert 'name="artist"' not in yes                                          # no typing for a right answer
-    for a in ("undo", "guest", "skip"):
-        assert f'name="answer" value="{a}"' in html
-    assert "It was something else" in html and 'name="artist" placeholder="Artist" required' in html
-    gone = pages.questions([{**q, "candidates": []}], "tok")
-    assert "no longer in the catalog" in gone and "Yes, that" not in gone and 'value="skip"' in gone
-
-
-def test_one_click_confirm_reaches_the_catalog_as_that_record(console):
-    console.login()
-    tok = console.csrf()
-    st, h, _ = console.req("POST", "/questions/q-5/answer", {"csrf": tok, "answer": "record", "record_id": "rg:x"})
-    assert st == 303 and console.fake.calls[-1][:3] == ("POST", "/questions/q-5/answer", {"answer": "record", "record": {"record_id": "rg:x"}})
-    console.req("POST", "/questions/q-5/answer", {"csrf": tok, "answer": "undo"})
-    assert console.fake.calls[-1][2] == {"answer": "undo"}
 
 
 def test_side_times_from_track_lengths():

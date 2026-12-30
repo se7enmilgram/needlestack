@@ -160,3 +160,12 @@ def test_red_when_it_cant_run_and_web_api_trouble_is_yellow(tmp_path):
     r = R.Relay(cfg(), tmp_path, broken, password="pw", which=lambda f: "/usr/bin/ffmpeg")
     r.step()
     assert r.active()[0] == "yellow" and "web-api" in r.active()[1]
+
+
+def test_the_target_may_come_from_the_environment():
+    """env:NAME, like the password: a site's relay host stays out of its config file."""
+    t = R.target("env:RELAY_TARGET", {"RELAY_TARGET": "icecast://dj@radio.example.org:8000/live"})
+    assert t == {"host": "radio.example.org", "port": 8000, "user": "dj", "mount": "/live"}
+    with pytest.raises(ValueError, match="env:RELAY_TARGET, which isn't set"):
+        R.target("env:RELAY_TARGET", {})
+

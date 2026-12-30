@@ -21,7 +21,7 @@ Only contract operations ([api.md](api.md)):
 
 - **Events**: web-api's feed (`getEvents`), from about 300 events back so it starts up showing what's playing. A
   different source can be plugged in (`Host(source=...)`: anything with `poll() -> [event]` returning contract-valid
-  events in order), e.g. an adapter for another identifier while migrating.
+  events in order), e.g. the built-in demo source (`--demo`) or an adapter for another identifier.
   - `stream.changed`, `listeners.changed`, `play.started`, `track.started` (when the elapsed clock starts),
     `track.identified` (`method`, `recognizer`, `track.image`, `record_id`, `n`), `play.ended` (`duration_s`: where
     silence began).

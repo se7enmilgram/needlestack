@@ -15,7 +15,7 @@
     needlestack session start [TITLE] | stop | status | list | show ID | download ID [--cue] [-o FILE] | delete ID | share ID | unshare ID
 
 Config: --config or NEEDLESTACK_CONFIG (for [urls]); admin token: NEEDLESTACK_ADMIN_TOKEN.
-Exit codes: 0 done, 1 refused / not found, 2 usage or not built yet, 3 service unreachable."""
+Exit codes: 0 done, 1 refused / not found, 2 usage error, 3 service unreachable."""
 from __future__ import annotations
 
 import argparse
@@ -27,8 +27,6 @@ import urllib.request
 
 import needlestack.contracts as vc
 
-LATER = {"announce": "identifier",
-         "party": "web-api requests", "drop": "web-api requests", "request": "web-api requests (add one as the host)", "calibrate": "capture", "fill": "web-api requests (turntable | archive)", "relay": "streaming (on | off | status)"}
 
 
 class Unreachable(Exception):
@@ -177,8 +175,22 @@ def parser():
     p = sub.add_parser("status", help="components: heartbeat and active state (NAME: details and actions; NAME ACTION: run one, e.g. restart)")
     p.add_argument("name", nargs="?")
     p.add_argument("action", nargs="?")
-    for name in LATER:
-        sub.add_parser(name, help=f"(not built yet: {LATER[name]})").add_argument("args", nargs="*")
+    p = sub.add_parser("party", help="requests: hold them open / closed / automatic (MODE), and prep mode (--prep: plays "
+                       "don't fill requests; on deck still does)")
+    p.add_argument("mode", nargs="?", choices=["open", "closed", "auto"])
+    p.add_argument("--prep", choices=["on", "off"])
+    p = sub.add_parser("request", help="add a catalog record to the request queue as the host (party mode only)")
+    p.add_argument("record", help="catalog record id")
+    p = sub.add_parser("fill", help="fill a request: you're putting it on (turntable), or play your archived recording (archive)")
+    p.add_argument("id", help="request id")
+    p.add_argument("how", choices=["turntable", "archive"])
+    p = sub.add_parser("drop", help="drop (decline) a request")
+    p.add_argument("id", help="request id")
+    p = sub.add_parser("announce", help="\"I'm putting this on\": labels the current or next play")
+    p.add_argument("record", nargs="?", help="catalog record id, or a MusicBrainz / Discogs link (added first)")
+    p.add_argument("--artist", help="with --title: by name (added to the catalog if new)")
+    p.add_argument("--title")
+    p.add_argument("--side", type=str.upper)
     return ap
 
 
@@ -196,9 +208,6 @@ def release_ref(s):
 def main(argv=None, out=None):
     out = out or sys.stdout
     a = parser().parse_args(argv)
-    if a.cmd in LATER:
-        out.write(f"needlestack {a.cmd}: not built yet ({LATER[a.cmd]})\n")
-        return 2
     cfg = vc.load_config(a.config)
     cat = a.catalog or cfg["urls"]["catalog"]
     if a.cmd == "intake":
@@ -244,6 +253,8 @@ def main(argv=None, out=None):
     tok = os.environ.get("NEEDLESTACK_ADMIN_TOKEN") or None
     show = (lambda body: out.write(json.dumps(body, indent=1, ensure_ascii=False) + "\n")) if a.json else None
     try:
+        if a.cmd == "announce":
+            return announce(a, cfg["urls"]["identifier"], tok, out, show)
         return run(a, cat, web, tok, out, show)
     except Unreachable as e:
         out.write(f"error: can't reach {e}\n")
@@ -653,7 +664,54 @@ def intake(a, base, tok, out, show):
     return 0
 
 
+def requests_cmd(a, web, tok, out, show):
+    """party / request / fill / drop: the web-api's request operations (setParty, hostRequest, fillRequest, dropRequest)."""
+    from urllib.parse import quote
+    if a.cmd == "party":
+        body = {**({"mode": a.mode} if a.mode else {}), **({"prep": a.prep == "on"} if a.prep else {})}
+        if not body:
+            out.write("say what: needlestack party open|closed|auto, and/or --prep on|off\n")
+            return 2
+        code, b = call(web, "POST", "/party", body, tok)
+        done = ", ".join(([f"requests {a.mode}"] if a.mode else []) + ([f"prep {a.prep}"] if a.prep else []))
+    elif a.cmd == "request":
+        code, b = call(web, "POST", "/party/requests", {"record_id": a.record}, tok)
+        done = f"requested {a.record}"
+    elif a.cmd == "fill":
+        code, b = call(web, "POST", f"/requests/{quote(a.id, safe='')}/fill", {"how": a.how}, tok)
+        done = f"request {a.id}: " + ("you're putting it on" if a.how == "turntable" else "playing your archived recording")
+    else:
+        code, b = call(web, "DELETE", f"/requests/{quote(a.id, safe='')}", None, tok)
+        done = f"request {a.id} dropped"
+    if not 200 <= code < 300:
+        return fail(out, code, b or {})
+    out.write(json.dumps(b) + "\n" if show else done + "\n")
+    return 0
+
+
+def announce(a, identifier, tok, out, show):
+    """announce: "I'm putting this on" (the identifier's announce: labels the current or next play)."""
+    side = {"side": a.side} if a.side else {}
+    if a.artist or a.title:
+        if not (a.artist and a.title) or a.record:
+            out.write("say which record: a record id or link, or --artist and --title\n")
+            return 2
+        body = {"artist": a.artist, "title": a.title, **side}
+    elif a.record:
+        body = {("ref" if "://" in a.record else "record_id"): a.record, **side}
+    else:
+        out.write("say which record: a record id or link, or --artist and --title\n")
+        return 2
+    code, b = call(identifier, "POST", "/announce", body, tok)
+    if not 200 <= code < 300:
+        return fail(out, code, b or {})
+    out.write(json.dumps(b) + "\n" if show else "announced: the current or next play is that record\n")
+    return 0
+
+
 def run(a, cat, web, tok, out, show):
+    if a.cmd in ("party", "request", "fill", "drop"):
+        return requests_cmd(a, web, tok, out, show)
     if a.cmd == "review":
         code, b = call(cat, "GET", "/review")
         if code != 200:
@@ -819,7 +877,7 @@ def run(a, cat, web, tok, out, show):
         return 0
     if a.cmd == "import":
         body = {"username": a.who} if a.source == "discogs" else {"collection": a.who}
-        out.write(f"importing (lookups are rate-limited; a large collection takes a while) ...\n")
+        out.write("importing (lookups are rate-limited; a large collection takes a while) ...\n")
         code, b = call(cat, "POST", f"/import/{a.source}", body, tok, timeout=6 * 3600)
         if code != 200:
             return fail(out, code, b)

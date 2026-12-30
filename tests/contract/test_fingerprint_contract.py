@@ -1,6 +1,7 @@
 """The fingerprinting boundary: engine-agnostic properties + 'this audio produced these prints'.
 
-Engine adapters (e.g. Olaf on the Pi) add themselves to ENGINES in their own test suite; the
+ENGINES holds the (t, hash) engines (the toy one); Olaf yields raw prints and is checked where it is built
+(test_identifier_live.py, NEEDLESTACK_OLAF_DIR). The
 golden file records, per engine, the prints each synthetic spec produced."""
 import json
 from pathlib import Path

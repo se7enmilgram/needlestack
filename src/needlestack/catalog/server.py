@@ -183,18 +183,18 @@ def http_sender(web_api, token):
     return send
 
 
-def http_labeller(identifier, token):
+def http_labeller(prints_url, token):
     """Label calls: POST /plays/{id}/label on the fingerprint store (prints, decision 65). 5xx / unreachable = try again later."""
     def send(play_id, body):
-        req = urllib.request.Request(f"{identifier.rstrip('/')}/plays/{play_id}/label", data=json.dumps(body).encode(),
+        req = urllib.request.Request(f"{prints_url.rstrip('/')}/plays/{play_id}/label", data=json.dumps(body).encode(),
                                      method="POST", headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"})
         try:
             with urllib.request.urlopen(req, timeout=10):
                 return
         except urllib.error.HTTPError as e:
-            if e.code >= 500 or e.code == 501:
-                raise Retry(f"identifier answered {e.code}") from None
-            raise RuntimeError(f"identifier answered {e.code}") from None
+            if e.code >= 500:
+                raise Retry(f"the fingerprint store answered {e.code}") from None
+            raise RuntimeError(f"the fingerprint store answered {e.code}") from None
         except OSError as e:
             raise Retry(str(e)) from None
     return send

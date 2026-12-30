@@ -908,7 +908,7 @@
         "target": {
           "type": "string",
           "default": "",
-          "description": "icecast://user@host:port/mount (no password here)."
+          "description": "icecast://user@host:port/mount (no password here), or env:NAME holding it (keeps the host out of the config file)."
         },
         "password": {
           "type": "string",

@@ -1,5 +1,5 @@
 """Intake: photos of records you own -> labels / sleeves found and read -> records to check -> filed with the catalog
-(proposeRecord), where they wait in Review like any record heard but not yet in the catalog (decision 59).
+(proposeRecord), which adds each to your records at once (decision 97: you picked what it is on the card).
 
 A photo holds one or more records (four 45s laid two by two, a sleeve, a close-up of one label). Each label or sleeve
 found is an item; items are grouped into records: the two labels of a single are paired by artist and catalog

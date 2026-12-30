@@ -229,7 +229,7 @@ step_features() {
 step_outputs() {
   say "Event outputs (optional, off by default)"
   note "Needlestack needs no broker. These copy its events (now playing, plays, questions) to other systems."
-  note "This version records them in your config; the events output itself is still being ported."
+  note "Setup records them in your config; the components that send them (ha, mqtt, outputs) are started by hand: docs/ha.md, docs/mqtt.md, docs/outputs.md."
   note "Give Needlestack its own credentials here: a broker user and webhooks made for it, not ones in use elsewhere."
   if ! yesno "Publish events?" "$( [ "$(get events false)" = true ] && echo y || echo n)"; then
     put events false; done_step outputs; return 0
@@ -285,7 +285,7 @@ step_relay() {
   note "While a record plays, the turntable is also streamed to a mount on someone's Icecast server (a shared"
   note "station, a friend's radio). Ask its operator for a source user, password and mount made for you."
   note "If the server falls back from a live mount to yours, name the live one: it takes precedence."
-  note "Capture and streaming are still being ported: this version saves the relay in your config."
+  note "Setup saves the relay in your config; the relay component runs it (docs/relay.md), switched off until you turn it on."
   local cur host port mount user prec fmt pw
   cur=$(get relay_url "")
   if ! yesno "Relay on?" "$( [ "$(get relay false)" = true ] && echo y || echo n)"; then
@@ -357,8 +357,8 @@ step_services() {
   run_root systemctl daemon-reload
   run_root systemctl enable --now needlestack-web-api.service needlestack-catalog.service
   run_root systemctl restart needlestack-web-api.service needlestack-catalog.service
-  note "capture, streaming and identification are being ported and aren't installed by this version yet;"
-  note "your audio input is saved for them."
+  note "setup installs web-api and catalog; capture, the fingerprint store and the identifier are set up by hand"
+  note "(docs/identifier.md, docs/prints.md); your audio input is saved for them."
   done_step services
 }
 

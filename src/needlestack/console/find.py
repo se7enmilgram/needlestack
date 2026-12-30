@@ -26,7 +26,7 @@ def find_page(res, csrf, item=None, intake=None):
             '<div class="row"><a href="/library">← Library</a></div><h3>Add a record</h3>'
             '<p class="muted">Search by artist and album (a soundtrack or compilation: artist <b>Various Artists</b>), or paste a link.</p>')
     out = [CSS, head,
-           f'<form method="get" action="/find" class="card row">' + (f'<input type="hidden" name="item" value="{e(item)}">' if item else "") +
+           '<form method="get" action="/find" class="card row">' + (f'<input type="hidden" name="item" value="{e(item)}">' if item else "") +
            f'<input name="artist" value="{e(res.get("artist") if res else "")}" placeholder="Artist" required>'
            f'<input name="title" value="{e(res.get("title") if res else "")}" placeholder="Album (blank: named after the artist)">'
            '<button class="go">Search</button></form>',

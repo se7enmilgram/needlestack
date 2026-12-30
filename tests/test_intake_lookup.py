@@ -13,7 +13,7 @@ def looks(svc):  # noqa: F811
 
     def propose(body):
         svc.proposed.append(body)
-        return 200, {"record_id": "local:41", "status": "candidate", "artist": body.get("artist", "?"), "title": "?", "matched": True}
+        return 200, {"record_id": "local:41", "status": "confirmed", "artist": body.get("artist", "?"), "title": "?", "matched": True}
     svc.propose = propose
     return asked
 

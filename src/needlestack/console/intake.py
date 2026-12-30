@@ -2,7 +2,6 @@
 in your records). Uploads go one photo at a time to uploadIntakePhoto; everything else is one intake operation per form."""
 from __future__ import annotations
 
-import urllib.parse
 
 from . import lookup as L
 from .pages import _act, _btn, e
@@ -44,7 +43,7 @@ def _side_row(s, kind):
         return ""
     return (f'<div class="iside"><select name="side_{item}" title="side">{letters}</select>'
             f'<input name="title_{item}" value="{e(s.get("title") or "")}" placeholder="{"song on this side" if kind != "LP" else "album (this label)"}">'
-            + (f'<span class="busy">reading…</span>' if s["status"] == "reading" else "")
+            + ('<span class="busy">reading…</span>' if s["status"] == "reading" else "")
             + (f'<span class="muted" title="{e(s.get("error"))}">couldn\'t read it</span>' if s["status"] == "failed" else "") + "</div>")
 
 

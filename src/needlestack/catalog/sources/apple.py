@@ -7,7 +7,7 @@ import re
 import urllib.parse
 
 from needlestack.catalog.positions import positions
-from needlestack.catalog.text import main_artist, norm, same, title_tier
+from needlestack.catalog.text import main_artist, same, title_tier
 
 from . import SourceError
 

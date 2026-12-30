@@ -5,12 +5,16 @@
 **Find the needle in the haystack.** Put a record on and Needlestack names every track as it plays — from
 fingerprints of your own earlier plays, on your own network, without a recognition service.
 
-> **Status: pre-alpha — not installable yet.** What exists today: the contracts between components (schemas,
-> OpenAPI, fixtures), the web-api (event log, live state, event feed, recently-played RSS), the **catalog** service
-> and the **`needlestack` CLI** for it (records from MusicBrainz, Discogs, Apple Music or Wikipedia, covers,
-> collection imports), a synthetic-audio test kit and a conformance checker for running installs. Capture, the
-> identifier and the web page are being ported from a working prototype. See [ARCHITECTURE.md](ARCHITECTURE.md) for the design and
-> [DECISIONS.md](DECISIONS.md) for what's settled.
+> **Status: release candidate.** Running on one real turntable install since 2026-12-28. Setup still assumes you can
+> follow the docs: `setup.sh` and Compose install the server side, and the turntable-side components are set up by
+> hand from their docs. What exists: the contracts between components (schemas, OpenAPI, fixtures); **capture** (the
+> archive recorder and the session tap on the shared input); the **identifier** and the fingerprint store
+> (**prints**); the **web-api** (event log, live state, event feed, requests); the **public** component (the only
+> internet-facing piece); the **catalog** and the **`needlestack` CLI**; **intake** (records from photos); the private
+> **console**; the **archive** (lossless takes, keeper, trash); listening **sessions**; the touch **panel**; **HLS**;
+> the **relay** to an external Icecast server; and the outputs that follow the feed (**outputs**, **HA** webhooks,
+> **MQTT**). Plus a synthetic-audio test kit and a conformance checker for running installs. See
+> [ARCHITECTURE.md](ARCHITECTURE.md) for the design and [DECISIONS.md](DECISIONS.md) for what's settled.
 
 ## How it works (the default, local-only setup)
 
@@ -23,8 +27,9 @@ A Raspberry Pi with a USB audio interface sits between the turntable and your am
 
    Track lists and cover art come from MusicBrainz unless you prefer other sources.
 2. **Play a side.** It streams to your network and is fingerprinted as it plays. The first time, Needlestack doesn't
-   know it: `needlestack questions` lists what's waiting.
-3. **Say what it was, once.** `needlestack label 12 rg:… A`.
+   know it: `needlestack review` lists what's waiting, with ranked guesses.
+3. **Say what it was, once.** `needlestack review ITEM 1` takes the first guess; `needlestack review ITEM rg:… --side A`
+   names the record yourself (or `needlestack label PLAY --record rg:… --side A`, by play).
 4. **From then on that side is named locally**, track by track, within seconds — offline.
 
 Everything is a CLI command. A page on your LAN shows what's playing and your collection. Nothing is exposed to the
@@ -42,10 +47,10 @@ by default.
 | Path | |
 |---|---|
 | [`contracts/`](contracts/) | the contracts: JSON Schemas, [OpenAPI](contracts/api/openapi.json), valid **and** invalid fixtures |
-| [`src/needlestack/`](src/needlestack/) | `contracts` (validation), `webapi`, `catalog`, `testkit` (synthetic sides, fingerprint contract) |
+| [`src/needlestack/`](src/needlestack/) | one package per component: `webapi`, `public`, `catalog`, `intake`, `console`, `identifier`, `prints`, `archive` (recorder, keeper, capture tap, sessions), `panel`, `hls`, `relay`, `outputs`, `ha`, `mqtt`; plus `contracts` (validation), `testkit` (synthetic sides, fingerprint contract) and the CLI |
 | [`tests/`](tests/) | contract, provider and consumer tests; fakes; per-engine fingerprint goldens |
 | [`tools/`](tools/) | `ci.sh`, `conformance.py` (check a running install), fixture and golden generators |
-| [`docs/`](docs/) | [events](docs/events.md) · [APIs](docs/api.md) · [identifier](docs/identifier.md) · [outputs](docs/outputs.md) · [panel](docs/panel.md) · [config](docs/config.md) · [catalog sources](docs/catalog-sources.md) · [testing](docs/testing.md) |
+| [`docs/`](docs/) | [events](docs/events.md) · [APIs](docs/api.md) · [identifier](docs/identifier.md) · [prints](docs/prints.md) · [archive](docs/archive.md) · [intake](docs/intake.md) · [public](docs/public.md) · [outputs](docs/outputs.md) · [HA](docs/ha.md) · [MQTT](docs/mqtt.md) · [HLS](docs/hls.md) · [relay](docs/relay.md) · [panel](docs/panel.md) · [config](docs/config.md) · [credentials](docs/credentials.md) · [backups](docs/backups.md) · [catalog sources](docs/catalog-sources.md) · [interfaces](docs/interfaces.md) · [testing](docs/testing.md) |
 | [`needlestack.example.toml`](needlestack.example.toml) | a two-host install with a few options turned on |
 
 ## Install on a Raspberry Pi
@@ -76,9 +81,10 @@ Run it again at any time: your answers are the defaults. To change one thing, na
 - `--yes` accepts every current answer.
 - `--dry-run` shows the sudo and systemd steps instead of running them.
 
-This version installs the web-api and the catalog. Capture, streaming and identification are still being ported;
-your audio input is saved for them. Running components on several hosts is an advanced setup: see
-[docs/config.md](docs/config.md).
+This version of `setup.sh` installs the web-api and the catalog. The turntable-side components (the archive recorder
+and session tap, the identifier, the fingerprint store, the panel) are set up by hand for now, from
+[docs/config.md](docs/config.md) and each component's doc; your audio input is saved in the config for them. Running
+components on several hosts is an advanced setup: see [docs/config.md](docs/config.md).
 
 ## Run it with Docker Compose
 
@@ -94,8 +100,8 @@ point `[urls]` in `needlestack.toml` at the others. Ports, the data directory an
 far: `server` and `console` (the private admin UI on :8090: set `[console] allow` to the networks you trust,
 and `NEEDLESTACK_CONSOLE_BIND=<lan-address>:` to publish it on one address only; its Requests page has a private
 set planner: **Plan songs…** picks a side and From..To tracks of a request, and a Planned column totals the time,
-counting an untimed track as 3:00); `pi` (capture, streaming,
-identification) arrives as it's ported.
+counting an untimed track as 3:00); `prints` (the fingerprint store, also in `pi`), `intake`, `hls` and `relay`.
+The identifier, the archive and the panel need the turntable's audio device and run outside Compose.
 
 ## Try the catalog without installing
 

@@ -235,30 +235,44 @@ background, grouped into records (a single's two labels paired), checked by you,
 
 ## cli
 
-`needlestack now | announce | label | plays | restore | questions | answer | add | import | show | edit | remove | candidates | confirm | reject | undo | party | drop | calibrate`
+`needlestack add | import | list | show | edit | remove | candidates | confirm | reject | undo | questions | answer | review | lookup | find | lengths | cover | intake | now | session | takes | take | unfiled | plays | restore | label | join | discard | status | party | request | fill | drop | announce`
 - Each is one operation above. Home Assistant and the LAN page call the same operations.
-- **Built:**
+- **Commands:**
   - `add`: link, id, or `ARTIST TITLE`;
   - `import discogs USER` and `import musicbrainz COLLECTION`;
   - `list [--shelf]`, `show ID`, `edit ID --shelf/--pos/--kind/--rpm/--release/--artist/--title/--visitor/--ours`,
     `remove ID`;
-  - `candidates`, `confirm ID`, `reject ID`, `now`;
+  - `candidates`, `confirm ID`, `reject ID`, `undo ID` (reverse an automatic commit), `now`;
   - `questions`, `answer Q <link | id | ARTIST TITLE | guest | skip> [--side B]`. A link is added first, or
     reused if you already own it.
+  - `review [ITEM [N | ID | ARTIST TITLE | guest | skip | not-mine | undo] [--side B]]`: what needs deciding (plays
+    to name, records heard), ranked guesses; answer one.
+  - `cover ID [OPTION]`: a record's cover choices, or pick one.
+  - `intake [list] | upload PHOTO... | edit | file | merge | split | rotate | read | retry | dismiss`: photos of
+    records you own, through to filed ([intake.md](intake.md)).
   - `session start [TITLE] | stop | status | list | show ID | download ID [--cue] [-o FILE] | delete ID`:
     private listening sessions.
   - `lookup ITEM`: look a review item's record up by the songs heard (and the other side's); answer with
     `review ITEM <link>`.
-  - `takes RECORD`, `take pin|unpin|delete TAKE`: the archive's recordings of a record; choose a side's master.
+  - `takes RECORD`, `take pin|unpin|delete|session|file|unfile TAKE`: the archive's recordings of a record; choose a
+    side's master, keep a take as a session, file or unfile it.
+  - `unfiled [--accept | --flush | --incomplete]`: the recordings the archive hasn't filed, and why; the bulk
+    actions Review offers.
   - `plays [--record ID] [--status S]`, `restore PLAY`, `discard PLAY... [--why]`: the fingerprint store's plays; bring a set-aside one back.
+  - `label PLAY --record ID [--side S]`: name a play's record by hand; `join PLAY LATER... [--record ID] [--side S]`:
+    make later plays part of an earlier one (decision 82).
   - `find ARTIST [TITLE]`: search MusicBrainz / Discogs (and your catalog); answer with `review ITEM <link or ref>`.
   - `lengths ID [OPTION] [--replace]`: a record's track-length options (your plays, each pressing), or use one.
   - `status [NAME [ACTION]]`: every component's heartbeat and active state (exit 1 if any is down or red); `NAME`
     for its details and actions; `NAME ACTION` runs one (`needlestack status panel reset-screen`). Who is asked:
     `[console] components`, or every `[urls]` entry but the stream. The console's Components page shows the same.
-- **Not built yet:** the rest exit 2 and say so.
+  - `announce [RECORD_ID | LINK] [--artist A --title T] [--side S]`: tell the identifier what you're putting on
+    (`announce`).
+  - `party [open | closed | auto] [--prep on|off]` (`setParty`), `request RECORD_ID` (`hostRequest`),
+    `fill REQUEST_ID turntable|archive` (`fillRequest`), `drop REQUEST_ID` (`dropRequest`): listening-party requests.
+  - Relay on / off: `needlestack status relay on|off`.
 - `--json` prints the raw response.
-- **Exit codes:** 0 done, 1 refused or not found, 2 usage error or not built yet, 3 service unreachable.
+- **Exit codes:** 0 done, 1 refused or not found, 2 usage error, 3 service unreachable.
 - **Adding by name:** a name that needs a closer look (a loose title, no vinyl release, a late compilation) is refused
   with 409, and the response says which link to add instead.
 
@@ -299,8 +313,8 @@ background, grouped into records (a single's two labels paired), checked by you,
     question lists `sides`; answer with a record choice naming the record and one of them. The answer labels the
     play.
 - **`catalog.json`:** served with an `ETag`; `If-None-Match` gives 304.
-- **Play history:** after a migration, `python -m needlestack.catalog.importer ... --plays OLD/plays.json --as-of TIME`
-  keeps the old catalog's play counts, last-played dates and heard tracks. Plays before that time count from it, later
+- **Play history (a migration aid):** when moving to Needlestack from an older catalog,
+  `python -m needlestack.catalog.importer ... --plays OLD/plays.json --as-of TIME` keeps the old catalog's play counts, last-played dates and heard tracks. Plays before that time count from it, later
   ones from the events (decision 54).
 - **Covers:** served from `[catalog] covers` with a one-day cache.
 - **Events:** `record.added`, `record.removed` and `catalog.updated` are written to an outbox in the catalog's

@@ -12,7 +12,7 @@ import time
 
 from . import art
 from .link import Link, wait_ready
-from .model import Model, Settings, art_id, buttons
+from .model import Model, Settings, buttons
 
 log = logging.getLogger("needlestack.panel")
 

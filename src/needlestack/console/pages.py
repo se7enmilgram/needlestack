@@ -231,7 +231,7 @@ def planned(plan, csrf, tz="UTC", deck_id=None, tracks=None):
         btns = ([] if on else [_btn(_act("requests", rid, "fill"), "I'll put these on", csrf, "go", how="turntable")])
         btns += [_btn(_act("plan", rid, "up"), "▲", csrf), _btn(_act("plan", rid, "down"), "▼", csrf),
                  _btn(_act("plan", rid, "remove"), "Take off the plan" if on else "Back to queue", csrf)]
-        edit = (f'<details><summary class="muted">Edit</summary>'
+        edit = ('<details><summary class="muted">Edit</summary>'
                 + _plan_form(rid, (tracks or {}).get(rid), csrf, it["side"], it["from"], it["to"], "Change") + "</details>"
                 if not on and (tracks or {}).get(rid) else "")
         out.append(f'<div class="card pitem" data-rid="{e(rid)}"><span class="grip" title="Drag to reorder">⠿</span>'
@@ -309,60 +309,6 @@ def requests_live(now, csrf, tz="UTC", sides=None, where=None, tracks=None, plan
         return head + queue
     return (head + f'<div class="cols"><div><h3>Requests</h3>{queue}</div>'
             f'<div>{planned(plan, csrf, tz, (deck or {}).get("id"), tracks)}</div></div>')
-
-
-def questions(qs, csrf):
-    if not qs:
-        return '<p class="muted">No open questions.</p>'
-    out = []
-    for q in qs:
-        qid = q["question_id"]
-        if q.get("kind") == "which_side" and q.get("sides") and q.get("candidates"):
-            rid = q["candidates"][0]["record_id"]
-            out.append(f'<div class="card"><b>{e(q["prompt"])}</b><div class="row">'
-                       + "".join(_btn(_act("questions", qid, "answer"), f'Side {x["side"]} – {x["title"]}', csrf, "go",
-                                      answer="record", record_id=rid, side=x["side"]) for x in q["sides"])
-                       + _btn(_act("questions", qid, "answer"), "Skip", csrf, answer="skip") + "</div></div>")
-            continue
-        if q.get("kind") == "confirm_record":
-            out.append(_confirm(q, csrf))
-            continue
-        out.append(f'<div class="card"><b>{e(q["prompt"])}</b><form method="post" action="{e(_act('questions', qid, 'answer'))}" class="row">'
-                   f'<input type="hidden" name="csrf" value="{e(csrf)}"><input type="hidden" name="answer" value="record">'
-                   '<input name="artist" placeholder="Artist" required><input name="title" placeholder="Album" required>'
-                   '<input name="side" placeholder="Side" size="3"><button class="go">That\'s it</button></form><div class="row">'
-                   + _btn(_act("questions", qid, "answer"), "A guest's record", csrf, answer="guest")
-                   + _btn(_act("questions", qid, "answer"), "Skip", csrf, answer="skip") + "</div></div>")
-    return "".join(out)
-
-
-def _confirm(q, csrf):
-    """"Added X automatically. Right?": one click when it's right; undo / guest / skip; or name what it really was."""
-    qid, act = q["question_id"], _act("questions", q["question_id"], "answer")
-    c = (q.get("candidates") or [None])[0]
-    if c is None:                                            # its record is gone: nothing to confirm
-        return (f'<div class="card"><b>{e(q["prompt"])}</b><p class="muted">That record is no longer in the catalog.</p>'
-                f'<div class="row">{_btn(act, "Dismiss", csrf, answer="skip")}</div></div>')
-    return (f'<div class="card"><b>{e(q["prompt"])}</b><div class="row">'
-            + _btn(act, "Yes, that's right", csrf, "go", answer="record", record_id=c["record_id"])
-            + _btn(act, "Wrong – undo it", csrf, answer="undo")
-            + _btn(act, "A guest's record", csrf, answer="guest")
-            + _btn(act, "Skip", csrf, answer="skip") + "</div>"
-            f'<details><summary class="muted">It was something else</summary><form method="post" action="{e(act)}" class="row">'
-            f'<input type="hidden" name="csrf" value="{e(csrf)}"><input type="hidden" name="answer" value="record">'
-            '<input name="artist" placeholder="Artist" required><input name="title" placeholder="Album" required>'
-            '<input name="side" placeholder="Side" size="3"><button>That\'s the one</button></form></details></div>')
-
-
-def candidates(cs, csrf):
-    if not cs:
-        return '<p class="muted">No candidates.</p>'
-    return "".join(
-        f'<div class="card"><b>{e(c["artist"])} – {e(c["title"])}</b><div class="muted">'
-        + (f'first heard {e(c["first_heard"][:10])} · ' if c.get("first_heard") else "")
-        + f'{e("; ".join(c.get("evidence", [])))}</div>'
-        f'<div class="row">' + _btn(_act("candidates", c["id"], "confirm"), "Mine – add it", csrf, "go")
-        + _btn(_act("candidates", c["id"], "reject"), "Not mine", csrf) + "</div></div>" for c in cs)
 
 
 def _hms(sec):
@@ -877,8 +823,3 @@ def _rec_card(t, ri, stale, csrf, tz, albums, names, live, photos, audio):
                        '<input type="hidden" name="back" value="/review"><button>Move to the trash</button></form>',
                        f'{DOES["delete"]} {warn}') + '</div>')
     return "".join(out)
-
-
-def unfiled(takes, csrf, tz="UTC", albums=None, decided=None):
-    """Recordings only (the queue without questions): kept for callers of the old Unfiled page."""
-    return queue([], takes, csrf, tz, albums, decided=decided)

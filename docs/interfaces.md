@@ -9,7 +9,7 @@ Every API operation names one owning component (`x-component` in `contracts/api/
 through `[urls].<component>`. That ties a contract to a *component name* rather than a *role*. It works while each
 role has one implementation, and it gets in the way as soon as a second one appears:
 
-- The archive keeper's take index had two producers (a prototype file, then the fingerprint store). The swap was
+- The archive keeper's take index had two producers (first a file written by the system Needlestack replaced, then the fingerprint store). The swap was
   easy only because `archive_index` is a document schema that nobody owns.
 - `now` has two producers already: web-api (full, LAN) and public (trimmed, internet).
 - Planned notifiers (web push to open pages, SMS to subscribers) would both consume the feed and offer the same
@@ -49,8 +49,8 @@ keeping everything as plain data and configuration.
 | Interface | Operations / documents | Providers today | Consumers today |
 |---|---|---|---|
 | `component/1` | `getComponentStatus`, `runComponentAction` | every component (`x-component: any`) | console Components page, CLI |
-| `events/1` | `getEvents` (JSON + SSE, `?since=`), `postEvent`; `event` schema | web-api; `tests/fakes/feed.py` | outputs, panel, public, catalog, prints, archive, presence bridge |
-| `now/1` | `getNow` / `getPublicNow`; `now` schema | web-api (LAN), public (trimmed) | console, panel, the page, presence bridge |
+| `events/1` | `getEvents` (JSON + SSE, `?since=`), `postEvent`; `event` schema | web-api; `tests/fakes/feed.py` | outputs, panel, public, catalog, prints, archive, ha, mqtt |
+| `now/1` | `getNow` / `getPublicNow`; `now` schema | web-api (LAN), public (trimmed) | console, panel, the page, mqtt |
 | `catalog/1` (read) | `getCatalog`, `getRecord`, `getCover`; `catalog` schema | catalog component; a static `catalog.json` (Pages) | identifier, prints, panel, web-api, intake, archive keeper/export |
 | `take-index/1` | `getArchiveIndex`; `archive_index` schema | prints store; a file of the same shape | archive keeper |
 | `audio/1` | a PCM/MP3 stream: Icecast mount, `getCaptureAudio`, `getStream` (relay) | Icecast, capture tap, public relay | identifier, sessions, outputs |
@@ -110,7 +110,10 @@ Two planned components, web notifications to open pages and SMS to subscribers, 
 - **Privacy**: addresses (phone numbers, push endpoints) stay inside the notifier: never on the feed, in `now`, or
   in a repository; unsubscribing deletes them.
 
-## Migration (incremental)
+## Adoption plan (incremental, not started)
+
+This is the order the proposal would be adopted in; none of it is built yet. (It is unrelated to the move off the
+earlier system, which finished at the 2026-12-28 cutover.)
 
 1. `component/1` (formalise what `any` already is) and `take-index/1` (two providers exist).
 2. `events/1` with consumer positions; move outputs onto it.

@@ -4,8 +4,9 @@ An engine turns audio into *raw* prints, three event points [t1, f1, t2, f2, t3,
 the play's clock, the shape the fingerprint store takes (prints.md, "Prints and engines"). The store hashes them,
 so a lookup can re-hash a clip over a speed grid.
 
-``OlafEngine`` loads Olaf (AGPL-3.0, like Needlestack) through cffi from a directory built outside Needlestack
-(``libolaf`` + ``olaf_cffi``, e.g. by the prototype's build script). ``needlestack.testkit.fingerprint.ToyRawEngine``
+``OlafEngine`` loads Olaf (AGPL-3.0, like Needlestack) through cffi from ``olaf_dir``, a directory you build from
+Olaf's source outside Needlestack: it must hold ``libolaf`` and the ``olaf_cffi`` module (put on ``sys.path``), and a
+``COMMIT`` file naming the Olaf commit (the engine version). ``needlestack.testkit.fingerprint.ToyRawEngine``
 is a stand-in for tests. One engine object per play: its clock starts at the play's first sample (``offset_steps``
 moves it on, for a play resumed after a restart).
 """

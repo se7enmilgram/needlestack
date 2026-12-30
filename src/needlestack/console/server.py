@@ -133,10 +133,6 @@ ACTIONS = {
     r"/requests/(?P<id>[^/]+)/fill": ("fillRequest", lambda m, f: {"id": m["id"]}, lambda f: {"how": f.get("how", "")}, "/requests"),
     r"/party/requests": ("hostRequest", lambda m, f: {}, lambda f: {"record_id": f.get("record_id", "").strip()}, "/requests"),
     r"/requests/(?P<id>[^/]+)/drop": ("dropRequest", lambda m, f: {"id": m["id"]}, lambda f: None, "/requests"),
-    r"/questions/(?P<id>[^/]+)/answer": ("answerQuestion", lambda m, f: {"id": m["id"]},
-                                         lambda f: _record(f) if f.get("answer") == "record" else {"answer": f.get("answer", "")}, "/questions"),
-    r"/candidates/(?P<id>[^/]+)/confirm": ("confirmCandidate", lambda m, f: {"id": m["id"]}, lambda f: None, "/candidates"),
-    r"/candidates/(?P<id>[^/]+)/reject": ("rejectCandidate", lambda m, f: {"id": m["id"]}, lambda f: None, "/candidates"),
     r"/review/(?P<id>[^/]+)/answer": ("answerReview", lambda m, f: {"id": m["id"]},
                                       lambda f: _record(f) if f.get("answer") == "record" else {"answer": f.get("answer", "")}, "/review"),
     r"/records/(?P<id>[^/]+)/cover": ("setCover", lambda m, f: {"id": m["id"]}, lambda f: {"option": f.get("option", "")},
@@ -185,7 +181,7 @@ COMPONENT_ACTION = (r"/components/(?P<name>[a-z][a-z0-9-]{0,39})/(?P<action>[a-z
 # console-local routes (the set planner): private state, never an API operation -> (what, page to return to)
 LOCAL_ACTIONS = {r"/plan/add": "add", r"/plan/clear": "clear", r"/plan/order": "order", r"/plan/(?P<id>[^/]+)/(?P<op>up|down|remove)": "item"}
 VIEWS = {"/requests": "getNow", "/requests.live": "getNow", "/review": "listReview", "/review.live": "listReview", "/library": "getCatalog", "/library/shelf": "getCatalog",
-         "/library/shelf.live": "getCatalog", "/library/record": "getCatalog", "/intake": "listIntake", "/intake.live": "listIntake", "/questions": "listQuestions", "/candidates": "listCandidates",
+         "/library/shelf.live": "getCatalog", "/library/record": "getCatalog", "/intake": "listIntake", "/intake.live": "listIntake",
          "/sessions": "listSessions", "/sessions.live": "listSessions"}
 DOWNLOADS = {r"/sessions/(?P<id>[0-9]{8}-[0-9]{6})/audio": "getSessionAudio", r"/sessions/(?P<id>[0-9]{8}-[0-9]{6})/cue": "getSessionCue",
              r"/covers/(?P<file>[A-Za-z0-9._-]{1,80})": "getCover", r"/intake/crops/(?P<file>[0-9]+-r[0-9]{1,3}\.jpg)": "getIntakeCrop",
@@ -223,23 +219,6 @@ DONE = {"setParty": "Requests are now {mode}.", "fillRequest": "On deck: the ide
 
 
 class Console:
-    RECORDED_S = 30.0                                  # how long the archive's list of unfiled takes is reused
-
-    def recorded(self):
-        """Take ids the archive has an unfiled recording of (Review shows a player for those plays); empty when the
-        archive doesn't answer. Cached briefly: Review refreshes every few seconds."""
-        import time
-        hit = getattr(self, "_recorded", None)
-        if hit and time.monotonic() - hit[0] < self.RECORDED_S:
-            return hit[1]
-        try:
-            code, out = self.api("listIncoming")
-            ids = {t["take"] for t in out["takes"]} if code == 200 else set()
-        except Exception:
-            ids = set()
-        self._recorded = (time.monotonic(), ids)
-        return ids
-
     def __init__(self, cfg, api, passphrase):
         c = cfg["console"]
         self.cfg, self.api, self.passphrase = cfg, api, passphrase
@@ -346,10 +325,6 @@ class Console:
                     out[r["id"]] = ts
         return out
 
-    def sides_for(self, now, clock=None):
-        """Side times of each requested record ({request id: side_times}). A record the catalog can't give stays blank."""
-        return {k: pages.side_times(ts) for k, ts in self.tracks_for(now, clock).items()}
-
     def plan_for(self, now, clock=None):
         """The plan as shown: entries whose request is gone (played after "I'll put these on", declined, dropped) or
         whose record left the catalog drop off. Pruned only while a party is on (otherwise the queue is just hidden)."""
@@ -417,8 +392,6 @@ class Console:
     def where_for(self, now, clock=None):
         """Where each requested record is shelved ("Shelf · between X and Y"), from the catalog (getCatalog: one call
         for every record and its neighbours), cached 10 min (1 min after a failure). Unshelved records stay blank."""
-        import time
-        t = (clock or time.time)()
         reqs = (now.get("requests") or []) + ([now["on_deck"]] if now.get("on_deck") else [])
         if not reqs:
             return {}
@@ -577,14 +550,12 @@ def make_handler(con):
                     return self._send(200, pages.review_live(items, s["csrf"], con.tz, ph, audio, takes, con.albums(), con.decided))
                 return self._send(200, self._page(pages.review(items, s["csrf"], con.tz, con.albums(), ph, audio, takes, con.decided),
                                                   msg=msg, err=err, script=pages.PLAN_JS))
-            if path == "/questions":
-                return self._send(200, self._page(pages.questions(out["questions"], s["csrf"]), msg=msg, err=err))
             if path == "/sessions.live":
                 return self._send(200, pages.sessions_live(out, s["csrf"], con.tz))
             if path == "/sessions":
                 return self._send(200, self._page(pages.sessions(out, s["csrf"], con.tz, con.cfg["console"]["share_base"]), msg=msg, err=err,
                                                   refresh="/sessions.live" if out.get("recording") else None))
-            return self._send(200, self._page(pages.candidates(out["candidates"], s["csrf"]), msg=msg, err=err))
+            return self._send(404, self._page("<p>Not here.</p>"))
 
         def _lookups(self, kind):
             """{intake record id: its lookup} (the catalog's listLookups); {} when it can't be read."""
@@ -916,7 +887,6 @@ def make_handler(con):
                              "5 minutes)." if what == "accept" else "Moved to the archive's trash now.")
                 else:
                     bad.append(f"{next(iter(params.values()))}: {(out or {}).get('error', code)}")
-            con._recorded = None
             note = (f"Accepted {done}: each is filed under its side at the archive keeper's next run (within 5 minutes)."
                     if what == "accept"
                     else f"Moved {done} recording(s) to the archive's trash now.") + (f" {len(bad)} failed: " + "; ".join(bad[:3]) if bad else "")

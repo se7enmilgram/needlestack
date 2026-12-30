@@ -4,10 +4,9 @@ The identifier listens to the turntable and says what is playing. It finds where
 names each track, works out which record and side the play is, judges how good the play was, and stores the play's
 fingerprints so the next play of that side is recognised without help.
 
-**Status.** The decision core is built (`needlestack.identifier`: titles, records, the side matcher, segmentation, judging a play) and passes every decision case; it needs no audio. The fingerprint store is its own component ([prints.md](prints.md)). The live loop and its operations are built ([section 8](#live), decision 68) and tested on synthetic sides and on Olaf; not yet run against a real turntable. The behaviour below is what the prototype identifier does today (it has run
-every play since late 2026), written down so the port reproduces it on purpose rather than by accident. Every rule
+**Status.** The decision core is built (`needlestack.identifier`: titles, records, the side matcher, segmentation, judging a play) and passes every decision case; it needs no audio. The fingerprint store is its own component ([prints.md](prints.md)). The live loop and its operations are built ([section 8](#live), decision 68), tested on synthetic sides and on Olaf, and have identified every play on a real turntable install since the 2026-12-28 cutover. Most of the behaviour below was learned by the system Needlestack replaced and was written down so the rewrite kept it on purpose rather than by accident. Every rule
 that came from a real incident says so, with the date, because those are the rules most likely to be "simplified"
-away. Rules marked **(target)** are where Needlestack deliberately differs from the prototype.
+away. Where Needlestack deliberately does things differently, [the history table](#differences) says so.
 
 **Decision cases.** The rules that can be checked without audio are pinned by fixtures in
 [`contracts/examples/identifier_case/`](../contracts/examples/identifier_case/) (schema:
@@ -18,7 +17,7 @@ Contents: [vocabulary](#vocabulary) · [interfaces](#interfaces) · [modes](#mod
 [1. levels and segmentation](#segmentation) · [2. naming a track](#identification) ·
 [3. which record, which side](#resolution) · [4. announcements](#announce) · [5. judging a play](#quality) ·
 [6. a play's lifecycle](#lifecycle) · [7. robustness](#robustness) · [8. the live loop](#live) · [tunables](#tunables) · [cases](#cases) ·
-[differences from the prototype](#differences)
+[history: what changed in the rewrite](#differences)
 
 ## <a id="vocabulary"></a>Vocabulary
 
@@ -26,7 +25,7 @@ Contents: [vocabulary](#vocabulary) · [interfaces](#interfaces) · [modes](#mod
 |---|---|
 | **record** | A catalog entry you own (`record_id`, e.g. `rg:<release group>`), with tracks numbered `A1`, `A2`, `B1`... |
 | **side** | One physical side of a record: the letter(s) of its track numbers (`A`, `B`, `AA`), or `?N` for a record whose catalog numbering has no letters (`1`, `2`, ... : the Nth physical side heard). |
-| **play** | One continuous play of (usually) one side, from music starting to the silence that ends it. The prototype calls a play a **take**; `play_id` in events. A play has its own clock starting at 0. |
+| **play** | One continuous play of (usually) one side, from music starting to the silence that ends it. The fingerprint store's tables and the archive call a play a **take** (schema history); `play_id` in events. A play has its own clock starting at 0. |
 | **track** | A song within a play, between two gaps (or between a gap and a side edge). |
 | **mark** | A point on a play's clock where a track starts, and how it is known: `gap` (silence), `local` (fingerprint match), `recognizer` (e.g. Shazam with a song offset), `length` (inferred from the published length). |
 | **prints** | Fingerprint hashes with times, extracted from the play's audio as it streams in. No audio is kept by the identifier. |
@@ -77,7 +76,7 @@ Then:
   A gap can also be a quiet passage inside a song, so the live loop holds the new track's `track.started` until the
   track is named. If the name is the song from before the gap, the gap folds back in: no event, no boundary mark.
   Any other name announces the start with the gap's time. A start still unnamed after `hold_start_s` (90 s), at the
-  next gap, or at the play's end is announced anyway. (Found in the first shadow soak play: Risingson's two quiet
+  next gap, or at the play's end is announced anyway. (Found in the first play of the shadow-mode soak before the cutover: Risingson's two quiet
   breaks split it into three tracks.)
 - **Side over**: continuous quiet of `SIDE_END_SECS` (10 s), or `SIDE_MORE_SECS` (20 s) when the record is known and
   has another track after the current one **on the same side**. The play closes at the moment the wait is reached,
@@ -284,9 +283,9 @@ On the page, an announced request shows as **on deck**: out of the queue, above 
 into the queue with its votes. A request closes as `played` when its record was recognised or it went on deck;
 `dropped` only when declined (2026-12-20: every close said `dropped`).
 
-**(target)** In Needlestack the console calls web-api's `fillRequest` (`how = turntable`), and web-api calls the
-identifier's `announce` with the request's `record_id`. `play.started` carries `announced` when it applies. The
-prototype keeps the on-deck record in a file its web service writes and its identifier reads.
+The console (or `needlestack fill REQUEST turntable`) calls web-api's `fillRequest` (`how = turntable`), and web-api
+calls the identifier's `announce` with the request's `record_id`; `needlestack announce` calls it directly.
+`play.started` carries `announced` when it applies.
 
 ## 5. <a id="quality"></a>Judging a play
 
@@ -365,18 +364,18 @@ building ──side over──▶ labelled        record + side known, not suspe
 
 ## 8. <a id="live"></a>The live loop
 
-`needlestack.identifier.live.Live`, run by `python -m needlestack.identifier.server` (decision 68). It is the
-prototype's loop rebuilt on the decision core above; these are the parts the sections above don't cover.
+`needlestack.identifier.live.Live`, run by `python -m needlestack.identifier.server` (decision 68). It runs the
+decision core above on live audio; these are the parts the sections above don't cover.
 
 - **Audio.** ffmpeg turns `[identifier] audio` into 16 kHz mono: `stream` reads `urls.stream` (the local Icecast
-  mount, as the prototype does), `device` reads `[capture] device` (an ALSA tap shared with the encoder and the
+  mount), `device` reads `[capture] device` (an ALSA tap shared with the encoder and the
   recorder). Not capture's session tap: it serves one reader, and that is a session.
 - **One clock.** Every schedule (lookups, recognizer tries, predicted track ends) runs on the audio's own clock,
   seconds fed, not wall time: a recording fed faster than real time behaves as it did live. Tests and replays rely
   on it.
 - **Prints.** One engine per play (`[identifier] engine`: Olaf through cffi from `olaf_dir`, version
-  `<commit>-eps2`; the store refuses prints from another engine). Its output is identical to the prototype's, so
-  both can share one library. Prints go to the store in numbered batches from a sender thread; a batch the store
+  `<commit>-eps2`; the store refuses prints from another engine). Its output is identical to the earlier system's Olaf
+  build, so a library it made keeps matching. Prints go to the store in numbered batches from a sender thread; a batch the store
   already has is acknowledged, not added twice, so a store restart mid-side loses nothing.
 - **Play keys.** A play is opened as `ns-<start ms>-<nonce>`, the nonce per process: two identifiers sharing a
   clock never get each other's play. A key the store already knows is only reused by a resume.
@@ -390,18 +389,20 @@ prototype's loop rebuilt on the decision core above; these are the parts the sec
   the record's next track. Outputs show it as *probably*; it is never stored as a mark.
 - **Locked groove**: `groove.locked` and `groove.cleared` events. What to do about it (a light, a notification) is an
   output's business.
-- **Side state** (`[identifier] side_state`): the file the archive recorder follows, as the prototype writes it
-  (`take`, `state` building/closed, `status`, `record_id`, `side`, `quality`, `marks`).
+- **Side state** (`[identifier] side_state`): the file the archive recorder follows (format from the earlier system:
+  `take`, `state` building/closed, `status`, `record_id`, `side`, `quality`, `marks`).
 - **Restarts.** SIGTERM saves `<data>/resume.json`; a restart within `resume_max_gap` reopens the same play by its
   key and moves its clock on by the audio missed.
 - **Recognizer plugins** declare `name`, `clip_s` (how much audio) and `offsets` (whether they say where in the song
   the clip starts: that enables the length schedule), and implement `identify(pcm, rate)`. `shazam` needs the
   `shazam` extra.
-- **Shadow mode** (`mode = "shadow"`) looks plays up in a library another identifier owns and stores nothing: no
+- **Shadow mode** (`mode = "shadow"`): a second identifier beside the live one, to try a change (a new engine
+  setting, a tunable, a new version) on the same turntable before it goes live. It looks plays up in the library the live identifier owns and stores nothing: no
   `openPlay`, no identification log, no side state, and its lookups don't teach the store (`learn: false`); events go to `<data>/shadow-events.jsonl`, never to web-api.
   `python -m needlestack.identifier.compare --shadow <file> --feed <web-api or file>` pairs its plays with the real
-  feed's by time and reports where titles, record and status agree, and how soon each track was named. That is how
-  the port is soaked beside the prototype before it takes over.
+  feed's by time and reports where titles, record and status agree, and how soon each track was named. That is how a
+  change is checked against live plays before it replaces the live identifier (the rewrite itself was soaked this way
+  from 2026-12-23 until the cutover).
 
 ### Local lookups: retry fast, stop on a decision (decision 70)
 
@@ -546,19 +547,22 @@ lengths are the catalog's.
 | `quality-locked-groove-is-long` | [judging](#quality) | a track running 50% long |
 | `quality-needle-dropped-into-a-song` | [judging](#quality) | a play starting mid-song is `partial`, still counted |
 
-## <a id="differences"></a>Differences from the prototype
+## <a id="differences"></a>History: what changed in the rewrite
 
-| Prototype | Needlestack (target) |
+How Needlestack's identifier differs from the system it replaced at the 2026-12-28 cutover. Kept as history: every
+right-hand entry is how it works now.
+
+| The earlier system | Needlestack |
 |---|---|
-| Reads the live MP3 stream back from Icecast | the same by default; or an ALSA device (`[identifier] audio`) |
+| Read the live MP3 stream back from Icecast | the same by default; or an ALSA device (`[identifier] audio`) |
 | Recognizer always on | local only by default; recognizers opt-in |
-| Calls outputs directly (stream titles, notifications, lights) | emits events; outputs are separate subscribers |
+| Called outputs directly (stream titles, notifications, lights) | emits events; outputs are separate subscribers |
 | On-deck record shared through a file | web-api `fillRequest` → identifier `announce` |
-| Writes a side-state file for the archive recorder | the same file (`[identifier] side_state`) |
-| Catalog fetched from the published site every 10 min | reads the catalog component (`getCatalog`) |
+| Wrote a side-state file for the archive recorder | the same file (`[identifier] side_state`) |
+| Catalog fetched from the published site every 10 min | reads the catalog component's `catalog.json` (`getCatalog`, every 10 min) |
 | Tunables in environment variables | `[identifier]` config keys, defaults as above |
-| Songs on different sides of a lettered record can fit it together | they must share a side |
+| Songs on different sides of a lettered record could fit it together | they must share a side |
 
-Settled by the port: `getState` reports the segmenter's music level and noise floor (`music_db`, `floor_db`); a
+Settled in the rewrite: `getState` reports the segmenter's music level and noise floor (`music_db`, `floor_db`); a
 recognizer plugin declares `clip_s` and `offsets` ([section 8](#live)). Still open: whether `INTERLUDE_S` should
 scale with the side's length.

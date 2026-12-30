@@ -1,4 +1,4 @@
-"""The console's Unfiled page and Review's player (decision 81): recordings the archive hasn't filed, by ear."""
+"""Review's recordings (decisions 81, 88: the old Unfiled page is part of Review): what the archive hasn't filed, by ear."""
 import io
 
 from needlestack.console.client import Api
@@ -72,7 +72,7 @@ def test_records_with_the_same_name_can_be_told_apart():
               {"id": "discogs:26055802", "artist": "Link Wray", "title": "Rumble"}]
     take = {"take": "9", "why": "unidentified", "recorded": "2026-12-15T02:10:00Z", "seconds": 60.0, "status": "unknown",
             "songs": [], "only_copy": True}
-    body = pages.unfiled([take], "c", albums=albums)
+    body = pages.queue([], [take], "c", albums=albums)
     assert "Link Wray – Rumble · discogs 26055802" in body and "Link Wray – Rumble · unresolved link wray|ru" in body
 
 

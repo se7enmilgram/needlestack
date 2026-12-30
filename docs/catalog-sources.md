@@ -65,7 +65,7 @@ Tests never touch the network. `tests/fakes/http.py` serves `tests/fixtures/sour
 (`routes.json`) and fails on any URL without a route.
 
 The fixtures are responses in the sources' real shapes, trimmed: some are real responses, some synthetic, as
-listed in that directory's README. They cover the cases that broke the prototype:
+listed in that directory's README. They cover the cases that broke the system Needlestack replaced:
 
 - discs numbered separately;
 - side-long tracks;

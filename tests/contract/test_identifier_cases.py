@@ -21,7 +21,7 @@ import needlestack.contracts as vc
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = ROOT / "docs" / "identifier.md"
 CASES = vc.examples("identifier_case")
-IMPLEMENTATIONS = ["needlestack.identifier.cases"]   # add a module here when an identifier exists
+IMPLEMENTATIONS = ["needlestack.identifier.cases"]   # the identifier's decision core, case by case (another identifier: add its module)
 
 
 def spec_index():

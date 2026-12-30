@@ -4,10 +4,10 @@ The fingerprint store keeps every play's prints and what each play was, and answ
 before does this clip come from, and where". It is what lets the second play of a side be named with no
 recognizer: the first play, once labelled, is the reference (decision 65).
 
-**Status.** Built (`needlestack.prints`, `python -m needlestack.prints.server`) and in use: since 2026-12-23 a
-prototype identifier writes its library only through it. The
-prototype's fingerprint store is the reference implementation: its database works as is, and re-judging
-a copy of a real library matches it on every labelled play (see [compatibility](#compat)).
+**Status.** Built (`needlestack.prints`, `python -m needlestack.prints.server`) and live: the identifier writes its
+library only through it, and has on a real turntable install since 2026-12-23. That library is older than the store,
+so the store reads and writes its schema as is (see [schema history](#compat)); re-judging a copy of it matched the
+earlier judgements on every labelled play.
 
 ## <a id="boundary"></a>What it owns, and what it doesn't
 
@@ -58,7 +58,7 @@ would quietly break recognition. A second engine means a second store.
    way; `restorePlay` brings back a retained rejected one; `detachRecord` returns a record's plays to pending when
    the record left the catalog.
 
-**Joining (decision 82).** `joinPlays` makes later plays part of an earlier one: the identifier took one side for several (a long quiet passage), or a person joins them from the console's Unfiled page. Each later play must start after it, within 120 s of the one before ending. Its prints and songs move onto the earlier play's clock (shifted by how much later it started), it stays as a rejected row noted `joined into N` (the take index says `joined`, with `into`, so the archive keeper splices its audio on), and the joined play is filed: under the record given, else the one it had, else left pending for attribution. A joined play isn't listed as a play of its own.
+**Joining (decision 82).** `joinPlays` makes later plays part of an earlier one: the identifier took one side for several (a long quiet passage), or a person joins them from the console's Review page. Each later play must start after it, within 120 s of the one before ending. Its prints and songs move onto the earlier play's clock (shifted by how much later it started), it stays as a rejected row noted `joined into N` (the take index says `joined`, with `into`, so the archive keeper splices its audio on), and the joined play is filed: under the record given, else the one it had, else left pending for attribution. A joined play isn't listed as a play of its own.
 
 **Record changes.** When another record starts on the same play (a second deck, a quick swap), the identifier calls `splitPlay` at the cut: everything before it becomes a play of its own, which the identifier closes with its record; the rest keeps building.
 
@@ -110,12 +110,12 @@ The identifier carries on: it segments, uses an enabled recognizer, and keeps a 
 outbox until the store answers (batches and keys make the replay safe). Lookups simply fail until then, so a side
 played while the store is down is named by the recognizer or not at all.
 
-## <a id="compat"></a>Compatibility with the prototype
+## <a id="compat"></a>Schema history
 
-`[prints] data` may point at a prototype `fingerprints.db`: the tables (`sides`, `side_tracks`, `takes`,
-`take_tracks`, `fingerprints`, `held_fingerprints`, `hash_counts`) are read and written as they are, so a library
-built by the prototype keeps working, and play ids are the prototype's take ids. Columns the store adds are added
-in place; nothing is dropped.
+The store's database (`fingerprints.db` in `[prints] data`) keeps the schema it was born with, from the system
+Needlestack replaced: the tables `sides`, `side_tracks`, `takes`, `take_tracks`, `fingerprints`,
+`held_fingerprints` and `hash_counts` are read and written as they are, and a play id is a row of `takes`. Columns the
+store needs later are added in place on start; nothing is dropped or renamed, so a library of any age keeps working.
 
 ## <a id="tunables"></a>Tunables
 
@@ -125,7 +125,7 @@ in place; nothing is dropped.
 | `retain_days` | 180 | rejected plays keep their prints this long (restorable) |
 | `pending_days` | 365 | unlabelled plays are kept this long |
 | `backup_dir` / `backup_keep` | `<data>/backup` / 3 | daily backups |
-| `events` | true | announce plays on the feed; false for a copy beside another library (a shadow run) |
+| `events` | true | announce plays on the feed; false for a second store holding a copy of a library, e.g. for a comparison identifier |
 | `MIN_SCORE` / `MIN_RATIO` | 15 / 4 | a confident match |
 | `RARE_TOP` | 2 % | most common share of distinct hashes left out of the rare passes |
 | `MIN_RARE` | 40 | rare prints a clip needs before it is worth a lookup |

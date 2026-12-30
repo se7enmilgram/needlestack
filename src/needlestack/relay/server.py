@@ -37,8 +37,13 @@ WHY = {"409": "the mount is in use (another source is on it)", "401": "wrong use
        "403": "the server refused this source", "404": "the server has no such mount"}
 
 
-def target(t):
-    """'icecast://user@host:port/mount' -> {host, port, user, mount}; ValueError when it isn't one."""
+def target(t, env=None):
+    """'icecast://user@host:port/mount' (or env:NAME holding it) -> {host, port, user, mount}; ValueError when it
+    isn't one."""
+    if (t or "").startswith("env:"):
+        name, t = t[4:], (os.environ if env is None else env).get(t[4:], "")
+        if not t:
+            raise ValueError(f"[relay] target is env:{name}, which isn't set")
     u = urllib.parse.urlsplit(t or "")
     if u.scheme != "icecast" or not u.hostname or not u.path.strip("/"):
         raise ValueError("[relay] target must be icecast://user@host:port/mount")

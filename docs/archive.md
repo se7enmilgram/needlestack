@@ -66,14 +66,15 @@ it to `sessions/` (it isn't a side); then set the play aside, or let a longer ca
 
 When the fingerprint store joins plays (one side the identifier took for several), the take index reports each later take as `joined` with `into`. The keeper splices it onto that take before anything else in a run: all of the earlier take, silence for any audio the recorder missed between them, then the later take after its pre-roll (which overlaps the earlier take's tail: sample for sample the same audio, checked on real takes). Decoded and re-encoded, lossless and sample-exact, into a new `take-N.jK.flac`; the manifest switches to it in one write and lists the takes in `joined`, then the later take's files go. A run cut short never splices twice. The songs heard move onto the joined take's clock; levels, envelope and trim cover both. A take joined into one that isn't in the archive stays in `incoming/`, listed as incomplete (decision 83).
 
-**A split side is filed only whole (decision 83).** Once nothing is left to splice onto it, a joined take holding more than 30 s less music than its side's catalog length isn't filed: part of the side never reached the archive. It goes to (or stays in) `incoming/` with a `short` note, as does a piece whose first part isn't in the archive, and Unfiled lists it as **Part of a side**. Nothing deletes it by itself: Unfiled's "Delete these N" (CLI `needlestack unfiled --incomplete`) or its own Delete does, or "File under … now anyway" keeps it. No catalog length for the side, no rule; a take that was one play all along isn't touched.
+**A split side is filed only whole (decision 83).** Once nothing is left to splice onto it, a joined take holding more than 30 s less music than its side's catalog length isn't filed: part of the side never reached the archive. It goes to (or stays in) `incoming/` with a `short` note, as does a piece whose first part isn't in the archive, and Review lists it as **Part of a side**. Nothing deletes it by itself: Review's "Move these N to the trash" (CLI `needlestack unfiled --incomplete`) or its own Move to the trash does, or "File under … now anyway" keeps it. No catalog length for the side, no rule; a take that was one play all along isn't touched.
 
-## Unfiled recordings (decision 81)
+## Unfiled recordings in Review (decisions 81, 88)
 
 Takes the keeper leaves in `incoming/` - too long for their side, set aside by hand (`set_aside`), waiting for their
 record, or never named (`unknown`) - are listed by the archive component (`listIncoming`, with `why`) and shown on
-the console's **Unfiled** page, each with a player (`getTakeAudio`, the FLAC with byte ranges, through the console)
-and the choices:
+the console's **Review** page: one queue with the questions about plays (decision 88; there is no separate Unfiled
+page any more, and `/unfiled` leads to Review). Each recording's card has a player (`getTakeAudio`, the FLAC with
+byte ranges, through the console), the question about its play if one is waiting, and the choices:
 
 - **Keep as a session** (`saveTakeSession`): copied to `[sessions] dir` as a listening session - `session.flac`
   (the take, lossless), `session.mp3` (320k, ID3 chapters from the songs heard), `session.cue`, and `session.json`
@@ -82,7 +83,7 @@ and the choices:
 - **Bring the play back** (a set-aside one): the store's `restorePlay`; the index says what it is again.
 - **Move to the trash** (`deleteTake`): says whether a session holds a copy.
 
-Review shows the same player on the card of a play that has a recording, so an unnamed play can be named by ear.
+A question and the recording of the same play share one card, so an unnamed play can be named by ear.
 
 **Every choice says what it does and when (decision 83).** Beside each button: what happens and on what timescale -
 *now* (file, delete, the label or join itself) or *at the archive keeper's next run (within 5 minutes)* (moving the
@@ -90,7 +91,7 @@ recording after a play is named, brought back or joined; splicing). With `[archi
 store's take index, a take whose fate is already decided shows "Decided: …" (filed under X side B / spliced onto the
 recording of … / deleted) instead of its buttons until the keeper makes it so, and the bulk actions leave it out.
 
-Two things at the top of the page do many at once (CLI `needlestack unfiled --accept` / `--flush`), each only on the recordings the page listed that still qualify, one operation each:
+Two things at the top of Review do many at once (CLI `needlestack unfiled --accept` / `--flush`), each only on the recordings the page listed that still qualify, one operation each:
 
 - **Accept all** labelled recordings: a set-aside play with a record and side is brought back (`restorePlay`), unless it holds more music than that side can (the keeper's limit: a set that ended on that record isn't that side); too-long ones are left out (decision 88: decide each on its own card). Each such card also has its own Accept.
 - **Move to the trash** the recordings nothing identified: no song heard, no record named, not set aside by hand, not back to back with another recording (a silent piece between parts of one side is joined, not deleted), and no question about its play waiting in Review (decision 98: music no recognizer knows, a record that isn't on Discogs, is a person's to name). The confirmation says how many exist nowhere else and lists the takes with when and how long.

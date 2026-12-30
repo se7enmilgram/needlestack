@@ -2,7 +2,6 @@
 or up/down, to move a record). Reads are getCatalog / getRecord; every change is one updateRecord or deleteRecord."""
 from __future__ import annotations
 
-import json
 import urllib.parse
 
 from .pages import _act, _btn, _choice, _img, _mmss, _when, e, side_times, sides_line, where
@@ -281,7 +280,7 @@ def editor(rec, albums, csrf, recs=""):
     kind = "".join(f'<option{" selected" if k == rec["kind"] else ""}>{e(k)}</option>' for k in kinds)
     rpm = "".join(f'<option{" selected" if r == rec.get("rpm") else ""}>{r}</option>' for r in RPMS)
     near = where(rec, albums)
-    top = (f'<div class="row"><a href="/library">← Library</a>'
+    top = ('<div class="row"><a href="/library">← Library</a>'
            + (f'<a href="/library/shelf?name={urllib.parse.quote(rec["shelf"], safe="")}">Shelf view →</a>' if rec.get("shelf") else "")
            + "</div><div class=\"edtop\">" + (_img(rec.get("cover"), "") if rec.get("cover") else '<span class="big"></span>')
            + f'<div><h3 style="margin:.2em 0">{e(rec["artist"])} – {e(rec["title"])}' + (f' <span class="muted">({e(rec["year"])})</span>' if rec.get("year") else "")

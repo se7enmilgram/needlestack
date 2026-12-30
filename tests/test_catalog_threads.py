@@ -1,5 +1,5 @@
 """The catalog service shares one CatalogStore between the HTTP threads and the feed follower: every store
-operation must be safe to call from several threads at once (found in shadow mode: a startup build raced the
+operation must be safe to call from several threads at once (found when a second catalog ran beside the live one: a startup build raced the
 follower and read half-written track lists)."""
 import threading
 

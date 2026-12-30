@@ -9,12 +9,10 @@ from __future__ import annotations
 import collections
 import json
 import re
-import shutil
 import sqlite3
 import threading
 import time
-from datetime import datetime, timezone
-from pathlib import Path
+from datetime import datetime
 
 from needlestack.identifier import quality as judging
 from needlestack.identifier.titles import hit, keys as title_keys

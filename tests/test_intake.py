@@ -77,7 +77,7 @@ def svc(tmp_path):
 
     def propose(body):
         s.proposed.append(body)
-        return 200, {"record_id": "local:41", "status": "candidate", "artist": body["artist"], "title": body["sides"][0]["title"]
+        return 200, {"record_id": "local:41", "status": "confirmed", "artist": body["artist"], "title": body["sides"][0]["title"]
                      if body["sides"] else body["title"], "matched": False}
     s.propose = propose
     return s

@@ -157,7 +157,7 @@ class ShelfLight(Sink):
 
 
 def where(a, albums):
-    """Where the record is: its shelf and its neighbours there (the prototype's web.py _where)."""
+    """Where the record is: its shelf and its neighbours there (wording from the earlier system)."""
     if not a or not a.get("shelf"):
         return "not shelved yet"
     row = sorted((x for x in albums if x.get("shelf") == a["shelf"]), key=lambda x: x.get("shelf_pos") or 0)

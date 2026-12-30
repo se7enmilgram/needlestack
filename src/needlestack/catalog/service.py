@@ -25,7 +25,7 @@ from .build import build_catalog
 from .plays import plays_from_events
 from .resolve import Resolver, to_record
 from .sources import SourceError, parse_ref, ref_of, source_of
-from .store import CatalogStore, Exists, NotFound, album_doc
+from .store import CatalogStore, NotFound, album_doc
 from .text import main_artist, norm, same, title_tier
 
 COVER = re.compile(r"^[0-9a-f]{12}\.(jpg|png|webp)$")

@@ -1,6 +1,6 @@
 # Needlestack — architecture (draft v0)
 
-> Status: **draft.** Built: contracts, test kit, web-api, catalog, console, intake, archive, sessions, panel, the fingerprint store (`prints`), the identifier's decision core and its live loop, and the outputs that follow the feed (neither yet run on a real turntable: next is a shadow soak beside the prototype). Decisions so far: [DECISIONS.md](DECISIONS.md).
+> Status: **release candidate.** Every component below is built and has run on one real turntable install since the 2026-12-28 cutover (the fingerprint store since 2026-12-23): contracts, test kit, web-api, public, catalog, console, intake, archive, sessions, panel, HLS, relay, the fingerprint store (`prints`), the identifier, and the outputs that follow the feed (outputs, HA, MQTT). Decisions so far: [DECISIONS.md](DECISIONS.md).
 
 Play a record → it is **streamed** on your network, **identified** track by track, **logged**, matched to your
 **catalog**, and shown on a **web page** (now playing, player, the collection). Everything else is an optional output.
@@ -118,12 +118,12 @@ Empty `needlestack.toml`, one host, **local only**: no recognizer, no exposure, 
 a CLI command; the LAN page only shows what's playing and the collection.
 
 1. **Fill the catalog** from links: `needlestack add https://musicbrainz.org/release-group/…` or a Discogs release
-   page, or import a whole public collection (`needlestack import https://musicbrainz.org/collection/…`, or a Discogs
-   username). Artist + title works too. Details and cover art come from MusicBrainz (Cover Art Archive) unless
+   page, or import a whole public collection (`needlestack import musicbrainz https://musicbrainz.org/collection/…`, or
+   `needlestack import discogs USERNAME`). Artist + title works too. Details and cover art come from MusicBrainz (Cover Art Archive) unless
    `[catalog] lookups` / `artwork` list other sources first.
 2. **Play a side.** It's fingerprinted and waits as a question ("what was this? 5 tracks, 21 min").
-3. **Attribute it by hand**: `needlestack questions`, then `needlestack label 12 rg:… A`. The track list comes from
-   the catalog.
+3. **Attribute it by hand**: `needlestack review`, then `needlestack review ITEM rg:… --side A` (or pick a ranked
+   guess: `needlestack review ITEM 1`). The track list comes from the catalog.
 4. **Every later play of that side is identified locally**, track by track, from your own fingerprints.
 
 Recognizers (e.g. Shazam) and auto-commit rules are opt-in on top of this; nothing in the default path calls a
