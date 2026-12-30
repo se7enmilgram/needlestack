@@ -210,10 +210,11 @@ def main(argv=None):
         print("intake: no NEEDLESTACK_ADMIN_TOKEN: uploads and filing are refused", file=sys.stderr)
     svc = IntakeService(cfg, readers.make(cfg), http_proposer(cfg["urls"]["catalog"], token),
                         lookup=http_lookup(cfg["urls"]["catalog"], token) if token else None)
-    try:
-        svc.regroup()                                    # decision 93: pair what is still open once more
-    except Exception as e:                           # never keeps intake from starting
-        print(f"intake: regroup: {type(e).__name__}: {e}", flush=True)
+    for step in ("unsleeve", "regroup"):             # decisions 94 and 93: tidy what is still open once more
+        try:
+            getattr(svc, step)()
+        except Exception as e:                       # never keeps intake from starting
+            print(f"intake: {step}: {type(e).__name__}: {e}", flush=True)
     worker = svc.start()
     svc.backups = backups_for(cfg, log=lambda m: print(m, flush=True)).start()
     srv = serve(svc, a.listen, token, component(svc, worker))

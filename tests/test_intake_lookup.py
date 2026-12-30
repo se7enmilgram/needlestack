@@ -32,7 +32,7 @@ def test_a_read_record_is_looked_up_once_and_again_when_you_change_it(svc, looks
 
 
 def test_a_photo_for_a_review_item_is_one_record_looked_up_for_that_item(svc, looks):  # noqa: F811
-    svc.reader.next.append([{"box": [100, 100, 400, 500], "type": "label", "rotation": 0},
+    svc.reader.next.append([{"box": [200, 250, 300, 350], "type": "label", "rotation": 0},
                             {"box": [500, 100, 900, 500], "type": "cover", "rotation": 0}])
     from test_intake import photo
     code, out = svc.uploadIntakePhoto(photo((RED, (250, 300), "label"), (GREEN, (700, 300), "cover")), review="q-12")

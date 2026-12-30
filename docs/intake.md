@@ -20,6 +20,12 @@ then each crop is cut at full resolution and read alone (at `read_size`): artist
 side, or the album), side letter, label, catalog number. Reading a crop alone is what makes small print readable:
 asking for everything from the whole photo invents text.
 
+Not every "cover" the model finds is one (decision 94). A plain or company sleeve (Atlantic, MGM, Capitol, a dealer's
+ad sleeve) looks like an album cover from above, with the record's label showing through its hole. So a cover box
+with a label's centre inside it is that record's own sleeve: it isn't a record and isn't read. A real picture
+sleeve is sized against the labels in the same photo: about twice a label across is a 7", three times or more an
+LP. A sleeve alone in a photo is an LP until you say otherwise.
+
 Measured on 12 photos of 4 singles each (a local 35B-A3B vision model, thinking off): every label found, artist
 right on 44 of 48, about 3.5 s a label. Which way is up is the weak spot, so each crop has a turn button (and
 "read again").
@@ -40,8 +46,10 @@ Each label or sleeve is an item. Items that arrived within `pair_window_h` are p
 
 When two records fit equally well, nothing is joined: you choose. Side letters (labels only) come from what's
 printed, else the catalog number's last letter, else the order they arrived. Anything can be merged or split by
-hand, and every field edited; a record you edited is never joined automatically. On start, intake pairs what's still
-open once more, so records read before an upgrade get the same treatment.
+hand, and every field edited; a record you edited is never joined automatically. On start, intake tidies what's still
+open and unedited once more, so records read before an upgrade get the same treatment: own sleeves are dropped
+(a record that was only an own sleeve goes, the rest are refilled from their labels and looked up again), picture
+sleeves get their size, and records are paired again.
 
 ## Filing
 

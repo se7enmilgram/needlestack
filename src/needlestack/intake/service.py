@@ -101,6 +101,31 @@ def same_title(a, b):
     return len(both) >= 2 and (wa <= wb or wb <= wa or len(both) / len(wa | wb) >= 0.6)
 
 
+def _centre_in(box, outer):
+    cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+    return outer[0] <= cx <= outer[2] and outer[1] <= cy <= outer[3]
+
+
+def own_sleeves(found):
+    """Indexes of the 'covers' with a label's centre inside them: that record's own plain or company sleeve, seen
+    through its hole (decision 94). Not a record of its own and nothing worth reading."""
+    labels = [b["box"] for b in found if b["type"] == "label" and not b.get("whole")]
+    return {n for n, b in enumerate(found) if b["type"] == "cover" and any(_centre_in(l, b["box"]) for l in labels)}
+
+
+SEVEN_UNDER = 2.6        # a 7" sleeve is ~2x its label across, an LP's ~3.1x or more
+
+
+def cover_kind(box, found, size):
+    """A picture sleeve's kind from its size against the labels in the same photo; LP when there's none to compare."""
+    W, H = size
+    side = lambda b: max((b[2] - b[0]) * W, (b[3] - b[1]) * H) / 1000
+    labels = sorted(side(b["box"]) for b in found if b["type"] == "label" and not b.get("whole"))
+    if not labels:
+        return "LP"
+    return '7"' if side(box) < SEVEN_UNDER * labels[len(labels) // 2] else "LP"
+
+
 class Store:
     def __init__(self, path):
         self.db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
@@ -183,13 +208,17 @@ class IntakeService:
         for r in old:                                    # a retry replaces what an earlier try found
             self._drop_item(r["id"])
         review = self.store.one("SELECT review FROM photos WHERE id=?", pid)["review"]
+        mine = own_sleeves(found)
+        found = [b for n, b in enumerate(found) if n not in mine] or found
+        kinds = [cover_kind(b["box"], found, img.size) for b in found if b["type"] == "cover"]
         one = None                                       # a photo for a Review item is one record: the one that played
         for n, b in enumerate(found, 1):
             iid = self.store.ins("INSERT INTO items (photo_id, n, type, box, rotation, status, at) VALUES (?,?,?,?,?,?,?)",
                                  pid, n, b["type"], json.dumps(b["box"] if not b.get("whole") else None), b["rotation"], "reading", now_iso())
             self._crop(iid)
             rid = one or self.store.ins("INSERT INTO records (at, status, kind, review) VALUES (?,?,?,?)", now_iso(), "reading",
-                                        "LP" if b["type"] == "cover" or (review and any(x["type"] == "cover" for x in found)) else '7"', review)
+                                        cover_kind(b["box"], found, img.size) if b["type"] == "cover"
+                                        else (kinds[0] if review and kinds else '7"'), review)
             one = rid if review else None
             self.store.q("UPDATE items SET record_id=? WHERE id=?", rid, iid)
             self.jobs.put(("item", iid))
@@ -319,6 +348,46 @@ class IntakeService:
         if len(rc) == 1 and len(oc) == 1 and rc[0]["photo_id"] != oc[0]["photo_id"] and cat:
             return 2 if artist or same_title(r["title"], o["title"]) else 0     # a sleeve's front and back
         return 0
+
+    def unsleeve(self):
+        """Once, for what's still open and unedited (decision 94): drop the 'covers' that are a record's own sleeve,
+        set each picture sleeve's kind from its size, refill what the drops took and look again."""
+        touched = set()
+        for ph in self.store.q("SELECT DISTINCT photo_id FROM items WHERE type='cover' AND box IS NOT NULL AND record_id IN "
+                               "(SELECT id FROM records WHERE status='open' AND edited=0 AND review IS NULL)"):
+            its = self.store.q("SELECT * FROM items WHERE photo_id=? AND box IS NOT NULL ORDER BY n", ph["photo_id"])
+            found = [{"box": json.loads(i["box"]), "type": i["type"]} for i in its]
+            mine = own_sleeves(found)
+            try:
+                size = self._image(ph["photo_id"]).size
+            except Exception:
+                continue
+            for n, i in enumerate(its):
+                r = self._rec(i["record_id"])
+                if not r or r["status"] != "open" or r["edited"] or r["review"]:
+                    continue
+                if n in mine:
+                    self._drop_item(i["id"])
+                    touched.add(i["record_id"])
+                elif i["type"] == "cover":
+                    k = cover_kind(found[n]["box"], [f for m, f in enumerate(found) if m not in mine], size)
+                    if k != r["kind"]:
+                        self.store.q("UPDATE records SET kind=? WHERE id=?", k, r["id"])
+                        touched.add(r["id"])
+        for rid in sorted(touched):
+            if self._rec(rid):
+                self._refill(rid)
+                self._settle(rid)
+        return len(touched)
+
+    def _refill(self, rid):
+        """A record's artist/label/catno/title again from its items' reads (after an item went)."""
+        self.store.q("UPDATE records SET artist=NULL, label=NULL, catno=NULL, title=NULL WHERE id=? AND edited=0", rid)
+        for i in self.store.q("SELECT * FROM items WHERE record_id=? AND status='read' ORDER BY id", rid):
+            got = json.loads(i["read"] or "{}")
+            self.store.q("UPDATE records SET artist=COALESCE(artist, ?), label=COALESCE(label, ?), catno=COALESCE(catno, ?), "
+                         "title=COALESCE(title, ?) WHERE id=? AND edited=0", got.get("artist"), got.get("label"),
+                         got.get("catno"), got.get("title") if i["type"] == "cover" else None, rid)
 
     def regroup(self):
         """Pair what's still open, once (after an upgrade that pairs more): each record's first read item."""

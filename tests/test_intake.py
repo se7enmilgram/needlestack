@@ -34,7 +34,7 @@ def photo(*discs, fmt="JPEG"):
     d = ImageDraw.Draw(im)
     for colour, (x, y), kind in discs:
         cx, cy = x * 2, y * 1.5
-        if kind == "cover":
+        if kind in ("cover", "lp"):
             d.rectangle((cx - 300, cy - 300, cx + 300, cy + 300), fill=colour)
         else:
             d.ellipse((cx - 220, cy - 220, cx + 220, cy + 220), fill=colour)
@@ -64,8 +64,8 @@ class FakeReader:
 def boxes(*discs):
     out = []
     for _, (x, y), kind in discs:
-        hx, hy = (150, 200) if kind == "cover" else (110, 147)
-        out.append({"box": [x - hx, y - hy, x + hx, y + hy], "type": kind, "rotation": 0})
+        hx, hy = {"cover": (150, 200), "lp": (330, 440)}.get(kind, (110, 147))     # "lp": a sleeve 3x its label
+        out.append({"box": [x - hx, y - hy, x + hx, y + hy], "type": "cover" if kind == "lp" else kind, "rotation": 0})
     return out
 
 
@@ -98,7 +98,7 @@ def page(svc):
 
 
 def test_a_photo_becomes_records_one_per_label_or_sleeve(svc):
-    pid = send(svc, (RED, (250, 300), "label"), (GREEN, (700, 600), "cover"))
+    pid = send(svc, (RED, (250, 300), "label"), (GREEN, (700, 600), "lp"))
     p = page(svc)
     assert p["photos"][0] == {"id": pid, "at": p["photos"][0]["at"], "status": "read", "found": 2}
     single, lp = p["records"]
@@ -325,3 +325,38 @@ def test_the_server_routes_the_contract_with_admin_writes(svc):
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_a_sleeve_with_a_label_inside_it_is_that_records_own_and_not_a_record(svc):
+    # decision 94: a plain or company sleeve, seen through its hole, isn't a record and isn't read
+    svc.reader.next.append(boxes((RED, (250, 300), "label"), (BLUE, (750, 300), "label")) +
+                           [{"box": [100, 50, 420, 560], "type": "cover", "rotation": 0}])
+    svc.uploadIntakePhoto(photo((RED, (250, 300), "label"), (BLUE, (750, 300), "label")))
+    svc.drain()
+    recs = page(svc)["records"]
+    assert len(recs) == 2 and all(r["kind"] == '7"' and [s["type"] for s in r["sides"]] == ["label"] for r in recs)
+
+
+def test_a_picture_sleeve_is_sized_against_the_labels_beside_it(svc):
+    send(svc, (RED, (250, 300), "label"), (GREEN, (700, 600), "cover"))       # 1.4x its neighbour label: a 7"
+    sleeve = [r for r in page(svc)["records"] if r["sides"][0]["type"] == "cover"][0]
+    assert sleeve["kind"] == '7"'
+    send(svc, (GREEN, (500, 500), "cover"))                                     # nothing to compare: as before, an LP
+    alone = [r for r in page(svc)["records"] if r["sides"][0]["type"] == "cover"]
+    assert sorted(r["kind"] for r in alone) == ['7"', "LP"]
+
+
+def test_unsleeve_tidies_what_an_older_intake_left_open_once(svc, monkeypatch):
+    import needlestack.intake.service as S
+    monkeypatch.setattr(S, "own_sleeves", lambda found: set())
+    monkeypatch.setattr(S, "cover_kind", lambda *a: "LP")
+    svc.reader.next.append(boxes((RED, (250, 300), "label"), (BLUE, (750, 300), "label"), (GREEN, (700, 750), "cover")) +
+                           [{"box": [100, 50, 420, 560], "type": "cover", "rotation": 0}])
+    svc.uploadIntakePhoto(photo((RED, (250, 300), "label"), (BLUE, (750, 300), "label"), (GREEN, (700, 750), "cover")))
+    svc.drain()
+    assert len(page(svc)["records"]) == 4                       # the old way: the own sleeve is a record of its own
+    monkeypatch.undo()
+    assert svc.unsleeve() >= 2
+    recs = page(svc)["records"]
+    assert len(recs) == 3 and sorted(r["kind"] for r in recs) == ['7"'] * 3
+    assert svc.unsleeve() == 0                                  # once: a second start changes nothing
