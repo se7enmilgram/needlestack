@@ -233,3 +233,21 @@ def test_pressings_of_one_record_dont_keep_it_from_being_best(second, best):
           "songs": ["Joanna", "Place for Us"]}
     opts, got, _ = L.run(_Resolver(src), ev)
     assert len(opts) == 2 and abs(opts[0]["score"] - opts[1]["score"]) < 0.01 and bool(got) == best
+
+
+def test_a_loose_number_match_counts_half_and_a_singles_two_sides_count_extra():
+    """From real intake photos: a misread "3-106" found an LP whose number only looks like it, scoring as much as the
+    single both of whose sides were on the labels (decision 95)."""
+    lp = {"id": "discogs:1", "artist": "Sam Cooke", "title": "Around the World", "kind": "LP", "vinyl": True,
+          "tracks": [{"n": "A1", "title": "Win Your Love for Me"}], "pressing": {"labels": ["Keen"], "catnos": ["A-2006"]}}
+    single = {"id": "discogs:2", "artist": "Sam Cooke", "title": "Win Your Love for Me", "kind": '7"', "vinyl": True,
+              "tracks": [{"n": "A", "title": "Win Your Love for Me"}, {"n": "B", "title": "Love Song from \"Houseboat\""}],
+              "pressing": {"labels": ["Keen"], "catnos": ["3-2006"]}}
+    ev = {"heard": [], "printed": {"artist": "Sam Cooke", "catno": "3-106", "kind": '7"'},
+          "songs": ["Win Your Love for Me", "Love Song from \"Houseboat\" (Almost in Your Arms)"]}
+    a, _, why_lp, _ = L._score(lp, ev, {"catno"}, {})
+    b, _, why, _ = L._score(single, ev, {"songs"}, {})
+    assert "catalog number like 3-106 (A-2006)" in why_lp and "both sides as on the labels" in why
+    assert b - a >= L.BEST_GAP and b >= L.BEST_MIN
+    exact = {**lp, "pressing": {"catnos": ["3-106"]}}
+    assert "catalog number 3-106" in L._score(exact, ev, {"catno"}, {})[2]

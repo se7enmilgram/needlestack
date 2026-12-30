@@ -26,6 +26,7 @@ VARIOUS = "Various Artists"
 MOST = 10                    # records fetched per lookup: MusicBrainz allows one request a second, ~2 per record
 ALBUMS = 12                  # the artist's MusicBrainz albums tried for a run of songs
 W_CATNO, W_TITLE, W_ARTIST, W_LABEL_SONGS, W_FLIP, W_KIND, W_NOT_VINYL = 0.25, 0.15, 0.1, 0.3, 0.15, 0.1, 0.25
+W_BOTH_SIDES = 0.15
 SAME_NUMBER = 2              # pressings fetched per title a catalog number finds (one number is often a dozen reissues)
 BEST_MIN, BEST_GAP = 0.45, 0.12
 SINGLES = ('7"', '10"')
@@ -178,9 +179,17 @@ def _score(d, ev, by, known):
         if k:
             sc += W_LABEL_SONGS * k / len(labels)
             reasons.append(f"{k} of {len(labels)} song{'s' if len(labels) != 1 else ''} on the label{'s' if len(labels) != 1 else ''}")
+            if k == len(labels) >= 2 and d.get("kind") in SINGLES and printed.get("kind") in SINGLES:
+                sc += W_BOTH_SIDES                             # a single's two sides, both as printed: few records have both
+                reasons.append("both sides as on the labels")
     if "catno" in by:
-        sc += W_CATNO
-        reasons.insert(0, f"catalog number {catno_core(printed.get('catno'))}")
+        cats = (d.get("pressing") or {}).get("catnos")
+        if not cats or _key(catno_core(printed.get("catno"))) in {_key(catno_core(c)) for c in cats}:
+            sc += W_CATNO
+            reasons.insert(0, f"catalog number {catno_core(printed.get('catno'))}")
+        else:                                                  # the search matches numbers loosely: this one isn't it
+            sc += W_CATNO / 2
+            reasons.insert(0, f"catalog number like {catno_core(printed.get('catno'))} ({cats[0]})")
     sc, marks = _marks(d, ev, by, sc)
     reasons += marks
     if printed.get("title"):
