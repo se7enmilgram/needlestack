@@ -20,15 +20,22 @@ then each crop is cut at full resolution and read alone (at `read_size`): artist
 side, or the album), side letter, label, catalog number. Reading a crop alone is what makes small print readable:
 asking for everything from the whole photo invents text.
 
+A label carries many names and numbers, and the ones that aren't the artist, title or catalog number used to be
+taken for them (a matrix number as the catalog number, most often). So a label is read field by field (decision
+96): besides those five, the matrix number, playing time, RPM, writers, publisher, producer, "from the album", year,
+whether it's a promo ("promotion copy", "not for sale", "DJ copy"), stereo or mono, and any other text or stickers.
+A catalog number that is the matrix number is dropped. The extra fields are kept with the read; every number read is
+sent with the lookup, and a promo's flag lets its two sides pair.
+
 Not every "cover" the model finds is one (decision 94). A plain or company sleeve (Atlantic, MGM, Capitol, a dealer's
 ad sleeve) looks like an album cover from above, with the record's label showing through its hole. So a cover box
 with a label's centre inside it is that record's own sleeve: it isn't a record and isn't read. A real picture
 sleeve is sized against the labels in the same photo: about twice a label across is a 7", three times or more an
 LP. A sleeve alone in a photo is an LP until you say otherwise.
 
-Measured on 12 photos of 4 singles each (a local 35B-A3B vision model, thinking off): every label found, artist
-right on 44 of 48, about 3.5 s a label. Which way is up is the weak spot, so each crop has a turn button (and
-"read again").
+Measured on 14 photos of 4 singles each (a local 35B-A3B vision model, thinking off; `needlestack.intake.evaluate`,
+below): every label and picture sleeve found, artist right on 52 of 54 reads, title 54 of 55, catalog number 38 of
+43, about 3.5 s a label. Which way is up is the weak spot, so each crop has a turn button (and "read again").
 
 ## Records from labels
 
@@ -42,6 +49,8 @@ Each label or sleeve is an item. Items that arrived within `pair_window_h` are p
 - **A picture sleeve and its record**: the same artist, and the same catalog number or the same song (read a little
   differently: "Sing Me All the Love You've Got" / "Give Me All the Love You've Got"). The sleeve can be in the same
   photo as the record.
+- **A promo's two sides with the same song** (a stereo side and a mono side): both read as promos, or one stereo and
+  one mono, and the same catalog number (or, when one wasn't read, the same matrix number).
 - **A sleeve's front and back**: different photos, the same catalog number, and the same artist or title.
 
 When two records fit equally well, nothing is joined: you choose. Side letters (labels only) come from what's
@@ -85,7 +94,28 @@ the play), plus the catalog number (+0.25), the title as printed (+0.15), the ar
 labels (up to +0.3), the other side's songs (up to +0.15), and a kind that doesn't fit (a 7" photo, an LP record:
 -0.1), and no vinyl pressing listed (-0.25: never `best`, this is a vinyl library). One catalog number is often a
 dozen reissues of the same record: two are fetched per title, and pressings that read alike are listed once ("N other
-pressings like it"). `best` marks an option at 0.45 or more and 0.12 ahead of the next. The automatic adds keep their own, cheaper
+pressings like it"). `best` marks an option at 0.45 or more and 0.12 ahead of the next that isn't another pressing of
+it (the same artist and the same songs).
+
+What photos showed (decision 95): Discogs matches catalog numbers loosely, and a misread one finds a page of other
+records. So the search by song always runs when songs were read, its hit (checked to carry every printed song, by the
+artist) is fetched first, and a single's songs are also searched together as free text, which is what a person
+types, and finds what the strict artist field doesn't ("With the DeLons"). A catalog-number hit whose pressing
+carries a different number counts half (+0.125, "catalog number like ..."); a 7" whose two printed songs are both on
+it scores +0.15 ("both sides as on the labels"). Each Discogs pressing carries its labels, catalog numbers and
+matrix / runout text, and a number or record company read from the photo that is on it counts: the catalog number
+(+0.25 when not found by it already), a matrix number (+0.25), the record company (+0.1). A 7" picture sleeve's title
+is looked up as a song.
+
+## Scoring intake against photos you know
+
+`python -m needlestack.intake.evaluate --truth truth.json --photos DIR [--lookup] [--wrong] [--json OUT]` runs photos
+whose contents you know through a scratch intake (nothing live changes) and scores each stage: labels and picture
+sleeves found (and anything extra), each field read, records whole / split / mixed and their kind, and with
+`--lookup` whether each record's lookup picked the right record, offered it in the top three, or didn't find it.
+Every reader answer is cached by prompt, model and image, so a change to pairing or lookups re-runs in seconds and a
+prompt change re-reads only what it changes; lookups keep the catalog's HTTP cache beside it. The truth file format
+is in the module's docstring. Run it before and after a change to the reader, pairing or lookups. The automatic adds keep their own, cheaper
 order (they run on every recognized song); a lookup costs a few seconds to a minute (MusicBrainz allows one request a
 second), so it runs in the background and the card refreshes when it's done.
 
