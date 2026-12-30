@@ -554,7 +554,7 @@ def component(svc, every_s=60.0, clock=time.monotonic):
         n, b = svc.purge_trash(everything=True)
         seen["at"] = None
         return f"Emptied the trash now: {n} file(s), {b / 1e6:.0f} MB deleted for good." if n else "The trash was already empty."
-    acts = [Action("empty_trash", "Empty the trash", run=empty,
+    acts = [Action("empty-trash", "Empty the trash", run=empty,
                    confirm="Delete everything in the archive's trash for good, now? It can't be undone.")]
     return Component("archive", active, actions=acts)
 

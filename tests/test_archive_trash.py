@@ -75,10 +75,11 @@ def test_the_component_shows_the_trash_and_empties_it(tmp_path):
     s.deleteTake("9")
     comp = server.component(s)
     st = comp.status()
-    assert {"id": "empty_trash", "label": "Empty the trash", "confirm": st["actions"][-1]["confirm"]} in st["actions"]
+    assert {"id": "empty-trash", "label": "Empty the trash", "confirm": st["actions"][-1]["confirm"]} in st["actions"]
+    assert not vc.errors("api#/$defs/component_status", st)                     # the action id is a contract slug
     rows = {d["label"]: d["value"] for d in st["details"]}
     assert rows["trash"].startswith("2 file(s)") and rows["trash kept"].startswith("3 days, at most 1 GB")
-    code, res = comp.act("empty_trash")
+    code, res = comp.act("empty-trash")
     assert code == 200 and "Emptied the trash now: 2 file(s)" in json.dumps(res)
     assert T.usage(root)[0] == 0
 
