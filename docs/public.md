@@ -75,6 +75,14 @@ Everything about who is listening and who visits the page happens here, the one 
 - **The listen log** (`listen_log`): one private JSON line per session start and end - address, user agent, how it
   listened, GeoIP city/region/country and network (`asn_db`), how long and how much was relayed - to the service log,
   or to a syslog server (`listen_syslog` host:port, tag `listen_tag`), for the owner's own logs. Never served.
+- **Places data** (`geoip_download`, decision 91): public downloads DB-IP's free *IP to City Lite* (places) and
+  *IP to ASN Lite* (networks, for the listen log only) into `<data>/geo/` and keeps them current: every 6 hours it
+  looks for the new month's files (they appear in a month's first days), keeps last month's until then and whenever
+  a download fails, checks a new file is a MaxMind-format database before it replaces the old one, and uses it at
+  once (no restart). Explicit `geoip_db` / `asn_db` paths win over the downloads. Status shows each database's
+  month (yellow when one is missing or over 45 days old); **Download the places databases again now** forces it.
+  The Lite databases are CC BY 4.0: credit DB-IP wherever places are shown. Needs `maxminddb`
+  (`needlestack[public]`) and outbound HTTPS to `download.db-ip.com`.
 - **Restarts.** Sessions, quiet windows and the salt are kept in `<data>/listeners.json`: a session seen in the last
   minute goes on (no second push, no second start line); one that ended while the component was down gets its end
   line at its last-seen time (`recovered`).

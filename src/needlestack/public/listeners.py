@@ -54,6 +54,12 @@ def home(ip):
     return a.is_private or a.is_loopback or a.is_link_local or any(a in n for n in TAILNET)
 
 
+def downloaded(w, db):
+    """The database public downloaded itself ([public] geoip_download, decision 91), if it's there; else ""."""
+    p = Path(w["data"]) / "geo" / f"dbip-{db}-lite.mmdb"
+    return str(p) if w["geoip_download"] and p.exists() else ""
+
+
 def open_mmdb(path):
     """A MaxMind-format reader (`maxminddb`, optional), or None."""
     if not path:
@@ -78,8 +84,8 @@ class Listeners:
         self.ice_user = api.cfg["outputs"]["stream_titles"]["user"]
         self.ice_pw = (icecast_password if icecast_password is not None
                        else os.environ.get("NEEDLESTACK_ICECAST_ADMIN_PASSWORD", ""))
-        self.geo = geo if geo is not None else open_mmdb(w["geoip_db"])
-        self.asn = asn if asn is not None else open_mmdb(w["asn_db"])
+        self.geo = geo if geo is not None else open_mmdb(w["geoip_db"] or downloaded(w, "city"))
+        self.asn = asn if asn is not None else open_mmdb(w["asn_db"] or downloaded(w, "asn"))
         self.lock = threading.Lock()
         self.streams = {}            # connection -> (listener key, place)
         self.beats = {}              # sid -> (last beat, place)

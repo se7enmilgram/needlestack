@@ -116,6 +116,10 @@ class Public:
         self._clients = set()
         self._dirty = threading.Event()
         self.listeners = Listeners(self, log=log, **({"opener": opener} if opener else {}))
+        self.geo_dl = None
+        if cfg["public"]["geoip_download"]:                  # decision 91: places data kept current here
+            from .geoip import GeoDownloads
+            self.geo_dl = GeoDownloads(cfg["public"]["data"], on_new=self._geo_new, log=log)
         self.visits = Visits(cfg, log=log)
         p = cfg["public"]
         self.site = Site(p["site_dir"], p["data"], p["browser_ttl_s"], p["surrogate_ttl_s"], purger=purger,
@@ -123,6 +127,15 @@ class Public:
                          sie_s=p["stale_if_error_s"]) if p["site_dir"] else None
 
     # ---------- what Listeners needs of its host ----------
+    def _geo_new(self, db, path):
+        """A new month's database is in place: use it now (explicit geoip_db / asn_db paths win)."""
+        from .listeners import open_mmdb
+        p = self.cfg["public"]
+        if db == "city" and not p["geoip_db"]:
+            self.listeners.geo = open_mmdb(path)
+        elif db == "asn" and not p["asn_db"]:
+            self.listeners.asn = open_mmdb(path)
+
     def snapshot(self):
         with self._lock:
             n = self.now or vc.empty_now()
@@ -254,11 +267,18 @@ def component(pub):
             return "red", f"web-api's feed can't be read ({pub.feed_error})", det
         if pub.now is None:
             return "yellow", "starting: no state from web-api yet", det
+        geo = pub.geo_dl.check() if pub.geo_dl else None
+        if geo:
+            det.append(("places data", geo[1], geo[0]))
         if pub.site and pub.site.purge_error:
             return "yellow", f"cache purge failing: {pub.site.purge_error}", det
+        if geo and geo[0] != "green":
+            return "yellow", f"listener places: {geo[1]}", det
         return "green", f"serving; {len(pub._clients)} following live", det
     from needlestack.component import Action
     acts = [Action("purge", "Purge what changed", pub.site.purge_now)] if pub.site and pub.site.purger else []
+    if pub.geo_dl:
+        acts.append(pub.geo_dl.action())
     return Component("public", active, actions=acts)
 
 
@@ -511,6 +531,8 @@ def main():
                  purger=purger_from(cfg["public"]["purge"], os.environ), log=lambda m: print(m, flush=True))
     threading.Thread(target=pub.follow, daemon=True).start()
     threading.Thread(target=pub.listeners.run, daemon=True).start()
+    if pub.geo_dl:
+        threading.Thread(target=pub.geo_dl.run, daemon=True, name="geoip").start()
     if pub.site:
         threading.Thread(target=pub.site.watch, daemon=True).start()
     if a.status_listen:
