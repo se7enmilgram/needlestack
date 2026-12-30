@@ -65,7 +65,7 @@ def test_a_record_form_saves_or_files_what_it_shows(console):  # noqa: F811
     assert console.fake.calls[-1][:3] == ("PATCH", "/intake/7", body)
     st, h, _ = console.req("POST", "/intake/7/file", form)
     assert [c[:3] for c in console.fake.calls if c[0] == "POST"][-1] == ("POST", "/intake/7/file", body)
-    assert "waiting%20in%20Review" in h["Location"]
+    assert "Added%20to%20your%20records" in h["Location"]
     console.req("POST", "/intake/items/15/rotate", {"csrf": tok, "by": "90"})
     assert console.fake.calls[-1][:3] == ("POST", "/intake/items/15/rotate", {"by": 90})
     console.req("POST", "/intake/7/merge", {"csrf": tok, "with": "9"})
@@ -122,5 +122,5 @@ def test_cli_intake_list_edit_and_file(monkeypatch):
     assert sent[-1] == ("http://intake:8085", "PATCH", "/intake/7", {"catno": "BUY 50", "sides": [{"item": 15, "side": "B", "title": "Common as Muck"},
                                                                                                   {"item": 11, "side": "A"}]})
     out = io.StringIO()
-    assert cli.main(["intake", "file", "7"], out=out) == 0 and "waiting in review" in out.getvalue()
+    assert cli.main(["intake", "file", "7"], out=out) == 0 and "added to your records" in out.getvalue()
     assert sent[-1][1:] == ("POST", "/intake/7/file", None)

@@ -1,5 +1,5 @@
 """The console's Intake page: take or choose photos of records, check what was read, file each record (it then waits
-in Review). Uploads go one photo at a time to uploadIntakePhoto; everything else is one intake operation per form."""
+in your records). Uploads go one photo at a time to uploadIntakePhoto; everything else is one intake operation per form."""
 from __future__ import annotations
 
 import urllib.parse
@@ -70,7 +70,7 @@ def record_card(r, csrf, others, shelves_id="shelves", lk=None):
             f'<label>Shelf<input name="shelf" list="{shelves_id}" value="{e(r.get("shelf") or "")}" placeholder="not shelved"></label></div>'
             + "".join(_side_row(s, r["kind"]) for s in r["sides"])
             + '<div class="row"><button>Save</button>'
-            + (f'<button class="go" formaction="{e(_act("intake", rid, "file"))}"{" disabled" if busy else ""}>File it → Review</button>'
+            + (f'<button class="go" formaction="{e(_act("intake", rid, "file"))}"{" disabled" if busy else ""}>Add to my records (now)</button>'
                if not lk or lk["status"] == "failed" else "") + '</div></form>')
     if lk:                                                   # what the catalog found for it: pick one to file it (decision 73)
         form += L.options(lk, csrf, None, printed_ok=r["kind"] != "LP" and any(s.get("title") for s in r["sides"]))
@@ -94,7 +94,8 @@ def filed_row(r):
     res = r.get("result") or {}
     where = ("already yours: nothing added" if res.get("status") == "owned" and not res.get("review") else
              f'answered Review item {res.get("review")}' if res.get("review") else
-             f'waiting in <a href="/review">Review</a>' + ("" if res.get("matched") else " (made from the labels: no source had it)"))
+             (f'added to your records (<a href="/library/record?id={e(res["record_id"])}">see it</a>)' if res.get("record_id") else
+              'added to your records') + ("" if res.get("matched") else " (made from the labels: no source had it)"))
     face = next((s.get("crop") for s in r["sides"] if s.get("crop")), None)
     return (f'<div class="filed">{_crop(face)}<span><b>{e(res.get("artist") or r.get("artist"))}</b> – {e(res.get("title") or _name(r))}'
             f' <span class="muted">· {where}</span></span></div>')

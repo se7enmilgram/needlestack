@@ -829,7 +829,7 @@ def make_handler(con):
                     con._catalog, con._tracks = (None, None), {}
                     note = (f"Answered: it was {res.get('artist')} – {res.get('title')}." if res.get("review")
                             else f"Already yours: {res.get('artist')} – {res.get('title')} (nothing added)." if res.get("status") == "owned"
-                            else f"Filed: {res.get('artist')} – {res.get('title')} is waiting in Review.")
+                            else f"Added to your records: {res.get('artist')} – {res.get('title')}.")
                 elif 200 <= code < 300 and op_id == "updateRecord":
                     note = (f"Moved: {out['title']}." if set(payload) == {"shelf_pos"}
                             else f"Saved: {out['artist']} – {out['title']}.")

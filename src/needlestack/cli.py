@@ -637,7 +637,7 @@ def intake(a, base, tok, out, show):
         show(b)
         return 0
     res = b.get("result") or {}
-    out.write((f"filed: {res['artist']} – {res['title']}: " + ("already yours" if res["status"] == "owned" else "waiting in review (needlestack review)")
+    out.write((f"filed: {res['artist']} – {res['title']}: " + ("already yours" if res["status"] == "owned" else "added to your records")
                if act == "file" else f"{act}: done") + "\n")
     return 0
 

@@ -1,5 +1,5 @@
 """Intake (decision 59): photos -> labels and sleeves found and read -> records (a single's labels paired) -> filed with
-the catalog (proposeRecord) as candidates waiting in Review. Photos here are synthetic (coloured discs); the reads are
+the catalog (proposeRecord), added to your records. Photos here are synthetic (coloured discs); the reads are
 records the project owner owns."""
 import io
 import json

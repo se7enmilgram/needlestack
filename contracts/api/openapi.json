@@ -2699,7 +2699,7 @@
   "/proposals": {
    "post": {
     "operationId": "proposeRecord",
-    "summary": "File a record you own, read from a photo: found at a source or made from what's printed; it waits in Review",
+    "summary": "File a record you own, read from a photo: found at a source or made from what's printed; added to your records at once",
     "x-component": "catalog",
     "x-access": "admin",
     "requestBody": {

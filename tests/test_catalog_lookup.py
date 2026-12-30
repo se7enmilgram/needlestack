@@ -139,7 +139,7 @@ def test_a_photo_for_a_review_item_files_the_pick_and_answers_the_item(rig):
     assert rig.svc.store.question(q["id"])["status"] == "answered"
     code, _, out = rig.call("POST", "/proposals", {"kind": '7"', "sides": [{"side": "A", "title": "Saturday Night's Alright"}],
                                                    "artist": "Elton John", "ref": "printed"}, op="proposeRecord")
-    assert code == 200 and out["status"] == "candidate" and out["record_id"].startswith("local:") and not out["matched"]
+    assert code == 200 and out["status"] == "confirmed" and out["record_id"].startswith("local:") and not out["matched"]
     lp = {"kind": "LP", "sides": [], "artist": "Elton John", "title": "Caribou", "ref": "printed"}
     assert rig.call("POST", "/proposals", lp, op="proposeRecord")[0] == 409
     assert rig.call("POST", "/proposals", {"kind": "LP", "sides": [], "ref": "not a link"}, op="proposeRecord")[0] == 422

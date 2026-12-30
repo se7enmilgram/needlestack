@@ -1287,7 +1287,7 @@
         "title",
         "matched"
       ],
-      "description": "Where a filed record went: a candidate waiting in Review, a record you already own, or (a photo taken for a Review item) confirmed as that item's answer.",
+      "description": "Where a filed record went: added to your records (confirmed), a record you already own, or (a photo taken for a Review item) confirmed as that item's answer. candidate: only while a Review item's answer is pending.",
       "properties": {
         "record_id": {
           "$ref": "event.schema.json#/$defs/record_id"

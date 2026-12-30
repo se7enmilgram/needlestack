@@ -68,11 +68,11 @@ def find_link(item, artist="", title="", intake=None):
 
 
 def _intake_find(res, csrf, intake):
-    """Searching for an intake record's release yourself: picking one files the record as it now (it then waits in
-    Review); a link pasted does the same."""
+    """Searching for an intake record's release yourself: picking one adds the record as it to your records now; a
+    link pasted does the same."""
     act = _act("intake", intake, "file")
     out = [CSS, '<div class="row"><a href="/intake">← Intake</a></div><h3>Find the record</h3>'
-                '<p class="muted">Picking one files your photographed record as it, now: it then waits in Review. A record '
+                '<p class="muted">Picking one adds your photographed record as it to your records, now. A record '
                 'you already have says so instead of adding another.</p>',
            '<form method="get" action="/find" class="card row">'
            f'<input type="hidden" name="intake" value="{e(intake)}">'
@@ -80,7 +80,7 @@ def _intake_find(res, csrf, intake):
            f'<input name="title" value="{e(res.get("title") if res else "")}" placeholder="Album or song (blank: named after the artist)">'
            '<button class="go">Search</button></form>',
            f'<form method="post" action="{e(act)}" class="card row"><input type="hidden" name="csrf" value="{e(csrf)}">'
-           '<input name="ref" placeholder="or paste a MusicBrainz / Discogs link" size="44" required><button>Use this link</button></form>']
+           '<input name="ref" placeholder="or paste a MusicBrainz / Discogs link" size="44" required><button>Add it from this link (now)</button></form>']
     if res is None:
         return "".join(out)
     for n in res.get("notes") or []:

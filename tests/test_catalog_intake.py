@@ -1,4 +1,4 @@
-"""proposeRecord (decision 59): a record read from a photo becomes a candidate waiting in Review, already-owned ones
+"""proposeRecord (decisions 59, 97): a record read from a photo is added to your records at once, already-owned ones
 aren't added twice, and your photo of it is a cover option (the cover when the source has none)."""
 import io
 import re
@@ -46,16 +46,15 @@ def rig(tmp_path, monkeypatch):
 
 def test_a_single_no_source_has_is_made_from_its_labels_with_your_photo_as_cover(rig):
     code, _, out = rig.call("POST", "/proposals", SINGLE, op="proposeRecord")
-    assert code == 200 and out["status"] == "candidate" and out["matched"] is False
+    assert code == 200 and out["status"] == "confirmed" and out["matched"] is False
     r = rig.svc.store.get(out["record_id"])
-    assert r["status"] == "candidate" and r["kind"] == '7"' and r["rpm"] == 45 and r["shelf"] == "45s crate"
+    assert r["status"] == "confirmed" and r["kind"] == '7"' and r["rpm"] == 45 and r["shelf"] == "45s crate"
     assert r["title"] == "Reasons to Be Cheerful, Part 3 / Common as Muck"
     assert [(t["n"], t["title"]) for t in r["tracks"]] == [("A", "Reasons to Be Cheerful, Part 3"), ("B", "Common as Muck")]
     assert r["cover"].startswith("covers/") and rig.fetched == ["http://intake:8085/intake/crops/11-r0.jpg"]
     assert "from your photo: Ian Dury and the Blockheads – Reasons to Be Cheerful, Part 3 / Common as Muck (Stiff BUY 50 A)" in r["evidence"]
-    _, _, page = rig.call("GET", "/review", token=None, op="listReview")       # waits in Review, one click from yours
-    item = next(i for i in page["items"] if i["id"] == "cand-" + r["id"])
-    assert item["candidates"][0]["record_id"] == r["id"] and item["heard"] == ["Reasons to Be Cheerful, Part 3", "Common as Muck"]
+    _, _, page = rig.call("GET", "/review", token=None, op="listReview")       # filed is yours: Review doesn't ask again
+    assert not any(i["id"] == "cand-" + r["id"] for i in page["items"])
     _, _, opts = rig.call("GET", f"/records/{r['id']}/covers", op="listCoverOptions")
     assert [o["id"] for o in opts["options"]] == ["current"]                  # the photo IS the cover: offered once
 

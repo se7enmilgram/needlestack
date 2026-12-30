@@ -138,11 +138,11 @@ def test_an_intake_card_files_by_picking_from_its_lookup():
     from needlestack.console import intake
     html = intake.record_card(rec, "tok", [rec], lk=lk)
     assert 'action="/intake/31/file"' in html and 'name="ref" value="mb:00c29cb4-7411-3932-ae77-10db473c9de9"' in html
-    assert "File it → Review" not in html and "make it from what" not in html      # an LP: no record from the sleeve alone
+    assert "Add to my records (now)" not in html and "add it now, as printed" not in html      # an LP: no record from the sleeve alone
     assert "paste a MusicBrainz / Discogs link" in html
     single = {**rec, "kind": '7"', "sides": [{"item": 5, "photo": 1, "type": "label", "status": "read", "rotation": 0, "title": "Grey Seal"}]}
-    assert "make it from what&#x27;s printed" in intake.record_card(single, "tok", [single], lk=lk) or \
-        "make it from what's printed" in intake.record_card(single, "tok", [single], lk=lk)
-    assert "File it → Review" in intake.record_card(rec, "tok", [rec])               # no lookup: the old button
+    assert "add it now, as printed" in intake.record_card(single, "tok", [single], lk=lk) or \
+        "add it now, as printed" in intake.record_card(single, "tok", [single], lk=lk)
+    assert "Add to my records (now)" in intake.record_card(rec, "tok", [rec])               # no lookup: the old button
     running = {**lk, "status": "running", "options": []}
     assert "data-busy" in intake.record_card(rec, "tok", [rec], lk=running)

@@ -71,12 +71,14 @@ sleeves get their size, and records are paired again.
 
 Filing from the Intake page is a pick: when a record has been read (and again each time you save a change) the intake
 component asks the catalog to **look it up** (below), and the card lists what was found, best first, each with its
-reasons. One click on the right one files it; "None of these: make it from what's printed" makes a local 7" from the
+reasons. One click on the right one adds it; "None of these: add it now, as printed" makes a local 7" from the
 labels; a pasted link files that. Only when there's no lookup (nothing read yet to look up by, or the catalog didn't
 answer) is the old **File it** button there, which takes the first match.
 
-It is kept as a **candidate** with the evidence "from your photo: …". The photo of the A side (or the sleeve)
-becomes a cover option (`listCoverOptions`, "your photo of it"), and the cover when the source has none.
+It goes straight into your records (decision 97): you have it in hand and you filed it, so Review doesn't ask
+again. Its evidence says "from your photo: …"; a record filed by mistake is removed from its Library page. The photo
+of the A side (or the sleeve) becomes a cover option (`listCoverOptions`, "your photo of it"), and the cover when the
+source has none.
 
 ## Looking a record up (decision 73)
 

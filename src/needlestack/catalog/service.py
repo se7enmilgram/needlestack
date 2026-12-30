@@ -1268,7 +1268,7 @@ class CatalogService:
 
     def proposeRecord(self, body, **_):
         """A record you own, read from a photo (intake, decision 59): found at a source when it can be, else made from
-        what's printed; kept as a candidate, so it waits in Review like a record heard but not yet in the catalog.
+        what's printed, and added to your records at once: you filed it, which is the confirmation (decision 97).
         Your photo of it is a cover option, and becomes the cover when the source has none. -> where it went."""
         artist = (body.get("artist") or "").strip()
         ref, review = (body.get("ref") or "").strip(), body.get("review")
@@ -1364,7 +1364,13 @@ class CatalogService:
                 r = self.store.add({**rec, "evidence": evidence, "heard": songs or [title], "first_heard": None}, status="candidate")
             except vc.ContractError as e:
                 return err(422, "that record doesn't fit the catalog", e.errors)
-        return self._proposed(review, body, {"record_id": r["id"], "status": "candidate", "artist": r["artist"], "title": r["title"],
+        status = "candidate"
+        if not review:                                                 # a Review item's photo: answering it confirms it
+            code, out = self.confirmCandidate(r["id"])
+            if code != 200:
+                return code, out
+            r, status = self.store.get(r["id"]), "confirmed"
+        return self._proposed(review, body, {"record_id": r["id"], "status": status, "artist": r["artist"], "title": r["title"],
                                              "matched": d is not None or mine is not None, "evidence": evidence})
 
     def _proposed(self, review, body, out):

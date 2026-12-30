@@ -82,7 +82,7 @@ def options(lk, csrf, item=None, printed_ok=False):
         link = f' <a href="{e(o["url"])}" target="_blank" rel="noopener noreferrer">open ↗</a>' if o.get("url") else ""
         pct = round(o["score"] * 100)
         mine = o.get("record_id")
-        label = "That's the one" if mine else "That's the one (adds it)"
+        label = "That's the one" if mine else "That's the one: add it now" if lk.get("intake") and not item else "That's the one (adds it)"
         rows.append(f'<div class="opt{" best" if o["ref"] == lk.get("best") else ""}">{_img(o.get("thumb"), zoom=True)}<div class="grow">'
                     f'<b>{e(o["artist"])} – {e(o["title"])}</b>'
                     + (f' <span class="muted">side {e(o["side"])}</span>' if o.get("side") else "")
@@ -96,11 +96,11 @@ def options(lk, csrf, item=None, printed_ok=False):
     tail = []
     if lk.get("intake"):
         if printed_ok:
-            tail.append(_btn(_act("intake", lk["intake"], "file"), "None of these: make it from what's printed", csrf, "",
+            tail.append(_btn(_act("intake", lk["intake"], "file"), "None of these: add it now, as printed", csrf, "",
                              ref="printed", **({"from": "review"} if item else {})))
         tail.append(f'<form method="post" action="{e(_act("intake", lk["intake"], "file"))}" class="row">'
                     f'<input type="hidden" name="csrf" value="{e(csrf)}">' + ('<input type="hidden" name="from" value="review">' if item else "")
-                    + '<input name="ref" placeholder="or paste a MusicBrainz / Discogs link" size="36" required><button>Use this link</button></form>')
+                    + '<input name="ref" placeholder="or paste a MusicBrainz / Discogs link" size="36" required><button>Add it from this link (now)</button></form>')
         if not item:
             from .find import find_link
             tail.append(f'<a href="{e(find_link(None, ev.get("artist") or "", ev.get("title") or "", intake=lk["intake"]))}">'
