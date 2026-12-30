@@ -22,10 +22,26 @@ that is visible. Answer with a JSON array only, no prose:
 bbox_2d is the box in this image. rotation = degrees clockwise to turn it so its printed text reads upright."""
 
 READ = {
-    "label": """This is one record label (a 7-inch single or an LP label). Read what is printed on it.
+    "label": """This is one record label (a 7-inch single or an LP label). Read what is printed on it, field by field.
+A label carries many names and numbers. Put each in its own field, so that only the right ones are the artist, the
+title and the catalog number:
+- artist: the performer (not the writer, producer or arranger).
+- title: the song on this side (for an LP label: the album title).
+- catno: the record company's number for this record, usually printed large near the company name or the edge
+  (e.g. "45-3372", "DE 829", "F-101").
+- matrix: a matrix or master number: often smaller, under or beside the title, with letters like ST-, ZTSP- or a
+  side suffix (e.g. "ST-A-32899", "ZTSP-64862"). Never put it in catno.
+- time: a playing time ("2:45"). rpm: "33", "45" or "78" if printed.
+- writers: the songwriters (often in brackets under the title). publisher: the publisher and rights society (BMI,
+  ASCAP). producer: "Produced by", "Arranged by" and the like.
+- album: "From the album ..." text. year: a year if printed.
+- promo: true if it says promotion, promotional copy, not for sale, DJ copy, audition or the like.
+- sound: "stereo" or "mono" if printed.
+- other: any other text or stickers (shop stickers, prices, handwriting), as short strings.
 Answer with JSON only, no prose:
-{"artist": "...", "title": "the song title on this side (for an LP label: the album title)", "side": "A" | "B" | null,
- "label": "record company", "catno": "catalog number as printed", "year": "year if printed"}
+{"artist": "...", "title": "...", "side": "A" | "B" | null, "label": "record company", "catno": "...", "matrix": "...",
+ "time": "...", "rpm": "...", "writers": "...", "publisher": "...", "producer": "...", "album": "...", "year": "...",
+ "promo": false, "sound": null, "other": []}
 Use null for anything you can't read. Do not invent text that isn't printed.""",
     "cover": """This is one album cover (a record sleeve). Read what is printed on it.
 Answer with JSON only, no prose:
@@ -33,6 +49,7 @@ Answer with JSON only, no prose:
 Use null for anything you can't read. Do not invent text that isn't printed.""",
 }
 FIELDS = ("artist", "title", "side", "label", "catno", "year")
+EXTRA = ("matrix", "time", "rpm", "writers", "publisher", "producer", "album", "sound")   # read so they aren't the above
 
 
 class ReaderError(Exception):
@@ -53,9 +70,27 @@ def parse_json(text, want):
     return out
 
 
+def _blank(v):
+    return not v or v.lower() in ("null", "none", "unknown", "n/a", "...")
+
+
 def clean_read(d):
-    """A model's read -> {field: str} with nulls, "null" and placeholders dropped."""
+    """A model's read -> {field: str} with nulls, "null" and placeholders dropped; the extra fields (matrix, time,
+    writers, ...) kept alongside, "promo" as true or absent, "other" as a short list. A catalog number that is the
+    matrix number is dropped: it's the wrong number."""
     out = {}
+    for k in EXTRA:
+        v = d.get(k)
+        if isinstance(v, (str, int)) and not _blank(v := re.sub(r"\s+", " ", str(v)).strip()):
+            out[k] = v.lower() if k == "sound" else v
+    if out.get("sound") not in (None, "stereo", "mono"):
+        del out["sound"]
+    if d.get("promo") is True:
+        out["promo"] = True
+    other = [re.sub(r"\s+", " ", str(x)).strip() for x in d.get("other") or [] if isinstance(x, (str, int))] \
+        if isinstance(d.get("other"), list) else []
+    if [x for x in other if not _blank(x)]:
+        out["other"] = [x for x in other if not _blank(x)][:8]
     for k in FIELDS:
         v = d.get(k)
         if v is None or not isinstance(v, (str, int)):
@@ -66,6 +101,9 @@ def clean_read(d):
         out[k] = v.upper()[:1] if k == "side" and v[:1].upper() in "ABCD" else v
         if k == "side" and out[k] not in "ABCD":
             del out[k]
+    m = lambda c: re.sub(r"[^0-9a-z]", "", (c or "").lower())
+    if out.get("catno") and out.get("matrix") and m(out["catno"]) == m(out["matrix"]):
+        del out["catno"]
     return out
 
 
@@ -134,7 +172,7 @@ class OpenAICompat:
         return clean_boxes(parse_json(self._ask(image, FIND, self.find_size, 1500), list))
 
     def read(self, image, kind):
-        return clean_read(parse_json(self._ask(image, READ.get(kind, READ["label"]), self.read_size, 400), dict))
+        return clean_read(parse_json(self._ask(image, READ.get(kind, READ["label"]), self.read_size, 700), dict))
 
 
 def make(cfg):

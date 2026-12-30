@@ -278,7 +278,8 @@ class IntakeService:
 
         - the other side of a single: one label each, from different photos, different songs, the same artist (a
           letter or two misread is the same), and the same or nearly the same catalog number - or, when the catalog
-          numbers were misread, the same record company, as long as only one record fits;
+          numbers were misread, the same record company, as long as only one record fits (a promo with the same
+          song on both sides, or one side stereo and one mono, is one record too);
         - a picture sleeve and its record: the same artist and the same catalog number or the same song;
         - a sleeve's front and back: different photos, the same catalog number, the same artist or title.
 
@@ -329,7 +330,9 @@ class IntakeService:
                 return 0
             a, b = rl[0], ol[0]
             if (a["title"] or "").strip().lower() == (b["title"] or "").strip().lower():
-                return 0                                 # the same side twice: two copies, not one single
+                ra, rb = json.loads(a["read"] or "{}"), json.loads(b["read"] or "{}")
+                one = (ra.get("promo") and rb.get("promo")) or {ra.get("sound"), rb.get("sound")} == {"stereo", "mono"}
+                return 3 if one and cat else 0           # a promo's same song both sides (stereo/mono); else two copies
             if a["side"] and a["side"] == b["side"] and json.loads(a["read"] or "{}").get("side") \
                     and json.loads(b["read"] or "{}").get("side"):
                 return 0                                 # both say they're side A: two singles

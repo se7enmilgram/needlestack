@@ -1259,6 +1259,18 @@
         },
         "read": {
           "type": "object",
+          "properties": {
+            "promo": {
+              "const": true
+            },
+            "other": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string"
+              }
+            }
+          },
           "additionalProperties": {
             "type": "string"
           }

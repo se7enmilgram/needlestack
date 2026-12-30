@@ -360,3 +360,34 @@ def test_unsleeve_tidies_what_an_older_intake_left_open_once(svc, monkeypatch):
     recs = page(svc)["records"]
     assert len(recs) == 3 and sorted(r["kind"] for r in recs) == ['7"'] * 3
     assert svc.unsleeve() == 0                                  # once: a second start changes nothing
+
+
+def test_a_read_keeps_the_numbers_and_names_that_are_not_the_artist_title_or_catalog_number():
+    got = R.clean_read({"artist": "ABBA", "title": "Dancing Queen", "catno": "45-3372", "matrix": "ST-A-32899 SP",
+                        "time": "3:50", "rpm": 45, "writers": "Andersson, Ulvaeus", "publisher": "Countless Songs (BMI)",
+                        "producer": None, "album": "null", "promo": "yes", "sound": "Stereo", "other": ["$1.29", "", None]})
+    assert got == {"artist": "ABBA", "title": "Dancing Queen", "catno": "45-3372", "matrix": "ST-A-32899 SP", "time": "3:50",
+                   "rpm": "45", "writers": "Andersson, Ulvaeus", "publisher": "Countless Songs (BMI)", "sound": "stereo",
+                   "other": ["$1.29"]}                                  # promo only when it's true; nulls dropped
+    assert R.clean_read({"catno": "ZTSP-64862", "matrix": "ZTSP 64862", "promo": True}) == {"matrix": "ZTSP 64862", "promo": True}
+
+
+class PromoReader(FakeReader):
+    def read(self, image, kind):
+        c = image.getpixel((image.width // 2, image.height // 2))
+        out = {"artist": "The Blue Emotions", "title": "Sincerely", "label": "Ambient Sound", "catno": "ZS4 03409"}
+        return {**out, "promo": True} if c[0] > 100 else {**out, "sound": "mono"} if c[2] > 100 else out
+
+
+def test_a_promo_with_the_same_song_on_both_sides_is_one_record(svc):
+    svc.reader = PromoReader()
+    send(svc, (RED, (250, 300), "label"))
+    send(svc, (RED, (750, 300), "label"))                 # both promos: one record
+    assert len(page(svc)["records"]) == 1
+
+
+def test_the_same_song_twice_without_promo_is_still_two_copies(svc):
+    svc.reader = PromoReader()
+    send(svc, (GREEN, (250, 300), "label"))
+    send(svc, (GREEN, (750, 300), "label"))
+    assert len(page(svc)["records"]) == 2
