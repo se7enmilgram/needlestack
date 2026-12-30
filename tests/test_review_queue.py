@@ -37,6 +37,21 @@ def test_a_recording_and_the_question_about_it_are_one_card(console):  # noqa: F
     assert "Records heard that aren't in your catalog" in body                # the candidate: a record question
 
 
+def test_every_card_names_its_take(console):  # noqa: F811
+    console.login()
+    body = body_of(console)
+    card = next(c for c in body.split('<div class="card">') if 'src="/takes/418/audio"' in c)
+    assert "take 418" in card
+
+
+def test_a_candidate_card_names_its_take_and_says_not_mine_removes_it():
+    from needlestack.console import pages
+    it = {"id": "cand-x", "kind": "candidate", "prompt": "Is A - B yours?", "heard": ["Song"], "heard_on": 3,
+          "candidates": [], "evidence": ["Song is on B"]}
+    out = html.unescape(pages.review_card(it, "tok"))
+    assert "heard on take 3" in out and "Not mine – remove it" in out and "Removes this card now" in out
+
+
 def test_unfiled_is_review_now(console):  # noqa: F811
     console.login()
     st, h, _ = console.req("GET", "/unfiled?msg=hi")

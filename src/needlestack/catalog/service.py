@@ -1007,7 +1007,9 @@ class CatalogService:
         for c in self.store.list("candidate", order="heard"):
             heard = [(t, c["artist"], None, None) for t in c.get("heard") or []]
             cands = rank.rank(owned + [(c, False)], heard, None, [c["id"]])
+            on = self.store.play_at(c.get("first_heard"))
             items.append({"id": f"cand-{c['id']}", "kind": "candidate", "prompt": f"Is {c['artist']} - {c['title']} yours?",
+                          **({"heard_on": on} if on is not None else {}),
                           **({"when": c["first_heard"]} if c.get("first_heard") else {}), "heard": c.get("heard") or [],
                           "evidence": c.get("evidence") or ["no evidence recorded"], "candidates": cands})
         return [self._with_lookup(it) for it in items]

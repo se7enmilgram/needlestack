@@ -443,7 +443,9 @@ def review_card(it, csrf, tz="UTC", ph=None, audio=None, inner=False, stale=None
     act = _act("review", it["id"], "answer")
     out = []
     if not inner:
-        meta = [x for x in (_when(it.get("when"), tz), (_mmss(it["duration_s"]) + " played") if it.get("duration_s") else "",
+        ref = (f'take {it["play_id"]}' if it.get("play_id") is not None
+               else f'heard on take {it["heard_on"]}' if it.get("heard_on") is not None else "")
+        meta = [x for x in (ref, _when(it.get("when"), tz), (_mmss(it["duration_s"]) + " played") if it.get("duration_s") else "",
                             ("heard: " + ", ".join(it["heard"])) if it["heard"] else "", "; ".join(it.get("evidence") or [])) if x]
         out.append(f'<div class="card"><b>{e(it["prompt"])}</b>' + (f'<div class="muted">{e(" · ".join(meta))}</div>' if meta else ""))
         out.append(_stale(stale, tz))
@@ -474,7 +476,7 @@ def review_card(it, csrf, tz="UTC", ph=None, audio=None, inner=False, stale=None
         tools = [L.look_button(it["id"], csrf)] if (it["heard"] or it["kind"] == "candidate") and not lk else []   # else: again, in its block
         out.append('<div class="row">' + "".join(tools) + L.camera(it["id"], csrf)
                    + f'<span class="lkst muted"{" data-busy" if pend else ""}>{"Reading the photo…" if pend else ""}</span></div>')
-    words = {"candidate": [("Not mine", "not_mine"), ("Skip", "skip_candidate")],
+    words = {"candidate": [("Not mine – remove it", "not_mine"), ("Skip", "skip_candidate")],
              "confirm_record": [("Wrong – undo it", "undo"), ("A guest's record", "guest"), ("Skip", "skip")],
              "which_side": [("Skip", "skip")]}.get(it["kind"], [("A guest's record", "guest"), ("Skip", "skip")])
     for label, a in words:
@@ -501,7 +503,8 @@ ANSWER_DOES = {
     "skip_candidate": "Not now: hides it for 30 minutes, then it's back.",
     "guest": "Notes it as a guest's record now: never asked about again. Its recording (if any) stays here to keep or "
              "delete.",
-    "not_mine": "Notes the record as not yours now: it isn't suggested again.",
+    "not_mine": "Removes this card now and notes the record as not yours: it isn't suggested again. Any recording "
+                "stays where it is.",
     "undo": "Removes the record from your catalog now (it was added by mistake).",
 }
 
@@ -771,7 +774,7 @@ def _rec_card(t, ri, stale, csrf, tz, albums, names, live, photos, audio):
     names_of = lambda t: f'{names.get(t["record_id"]) or t["record_id"]} side {t["side"]}'   # noqa: E731
     rec = names.get(t.get("record_id")) or t.get("record_id")
     music = t.get("music_s") or t["seconds"]
-    head = [_when(t["recorded"], tz), _mmss(music) + " of music", f'{t["bytes"] / 1e6:.0f} MB' if t.get("bytes") else ""]
+    head = [f'take {t["take"]}', _when(t["recorded"], tz), _mmss(music) + " of music", f'{t["bytes"] / 1e6:.0f} MB' if t.get("bytes") else ""]
     more = (t.get("short") or {}).get("why") or (t.get("overlong") or {}).get("why") or WHY_MORE[t["why"]]
     u = t.get("unfiled") or {}
     out = [f'<div class="card"><b>{e(WHY[t["why"]])}</b> <span class="muted">{e(" · ".join(x for x in head if x))}</span>',

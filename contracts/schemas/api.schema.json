@@ -1005,6 +1005,11 @@
           "type": "integer",
           "minimum": 0
         },
+        "heard_on": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "A candidate: the play (= archive take) it was first heard on."
+        },
         "when": {
           "type": "string",
           "format": "date-time"

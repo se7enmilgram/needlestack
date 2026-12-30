@@ -120,6 +120,19 @@ def test_candidates_are_review_items_yours_another_record_or_not_mine(rig):
     assert rig.call("POST", "/review/q-1/answer", {"answer": "not_mine"}, op="answerReview")[0] == 409
 
 
+def test_a_candidate_says_which_play_it_was_heard_on(rig):
+    ts = "2026-12-11T22:40:32.589Z"
+    rig.svc.store.feed_put({"seq": 1, "type": "play.started", "ts": ts, "data": {"play_id": 3}})
+    rig.svc.store.add({"id": "local:9", "artist": "Various", "title": "Mix", "tracks": [{"n": "A1", "title": "Song"}],
+                       "heard": ["Song"], "evidence": ["Song is on Mix"], "first_heard": ts}, status="candidate")
+    rig.svc.store.add({"id": "local:8", "artist": "Various", "title": "Old", "tracks": [{"n": "A1", "title": "Song"}],
+                       "heard": ["Song"], "evidence": ["Song is on Old"]}, status="candidate")
+    _, _, page = rig.call("GET", "/review", token=None, op="listReview")
+    by = {i["id"]: i for i in page["items"]}
+    assert by["cand-local:9"]["heard_on"] == 3 and "heard_on" not in by["cand-local:8"]
+    assert "play_id" not in by["cand-local:9"]                              # still a record question, not a recording
+
+
 # ---------- covers ----------
 
 def caa(mbid):

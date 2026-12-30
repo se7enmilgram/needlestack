@@ -333,6 +333,14 @@ class CatalogStore:
                             (play_id, play_id)).fetchone()
         return r["play_id"] if r else None
 
+    def play_at(self, ts):
+        """The play whose feed has an event at ts (a candidate's first_heard is its play's first event) -> id | None."""
+        if not ts:
+            return None
+        r = self.db.execute("SELECT play_id FROM feed WHERE play_id IS NOT NULL AND json_extract(body, '$.ts') = ? "
+                            "ORDER BY seq LIMIT 1", (ts,)).fetchone()
+        return r[0] if r else None
+
     def feed_play(self, play_id):
         return [json.loads(r["body"]) for r in self.db.execute("SELECT body FROM feed WHERE play_id = ? ORDER BY seq", (play_id,))]
 
