@@ -62,3 +62,11 @@ def test_filing_passes_the_pick_and_the_review_item_on(svc, looks):  # noqa: F81
     svc.updateIntake(plain["id"], {"artist": None})
     code, _ = svc.fileIntake(plain["id"], {"ref": "rg:80df0f1b-4ce7-348a-aa1b-0d31ebff111a"})   # a pick needs no artist
     assert code == 200 and "artist" not in svc.proposed[-1] and "review" not in svc.proposed[-1]
+
+
+def test_a_singles_picture_sleeve_is_looked_up_by_its_title_as_a_song_and_every_number_read(svc, looks):  # noqa: F811
+    send(svc, (RED, (250, 300), "label"), (GREEN, (700, 600), "cover"))    # a sleeve beside a label, its size: a 7"
+    sleeve = next(b for b in looks if b.get("title") == "Naturally")
+    assert sleeve["kind"] == '7"' and sleeve["songs"] == ["Naturally"] and not vc.errors(OPS["lookupRecord"]["request"], sleeve)
+    label = next(b for b in looks if b.get("catno") == "BUY 50 A")
+    assert label["numbers"] == ["BUY 50 A"]

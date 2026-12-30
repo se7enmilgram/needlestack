@@ -443,6 +443,10 @@ class IntakeService:
             if r[k]:
                 b[k] = r[k]
         songs = [i["title"] for i in items if i["type"] == "label" and i["title"] and r["kind"] != "LP"]
+        if r["kind"] != "LP":                            # a 7" picture sleeve's title is a song (often both sides')
+            for i in items:
+                t = json.loads(i["read"] or "{}").get("title") if i["type"] == "cover" else None
+                songs += [x.strip() for x in re.split(r"\s+/\s+", t or "") if x.strip() and x.strip() not in songs]
         if songs:
             b["songs"] = songs[:8]
         nums = []
