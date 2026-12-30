@@ -140,7 +140,9 @@ def test_a_joined_take_is_spliced_onto_the_one_before(tmp_path):
     assert rep["spliced"] == 1
     assert calls == [("take-10.flac", "take-11.flac", RATE, 20 * RATE, 0)]       # b's first 20 s overlap a's tail
     inc = tmp_path / "incoming"
-    assert sorted(f.name for f in inc.iterdir()) == ["take-10.j1.flac", "take-10.json"]
+    assert sorted(f.name for f in inc.iterdir() if not f.name.startswith(".")) == ["take-10.j1.flac", "take-10.json"]
+    assert sorted(f.name for f in inc.glob(".deleted.*")) == [".deleted.take-10.flac", ".deleted.take-11.flac",
+                                                              ".deleted.take-11.json"]      # decision 98: the trash
     m = json.loads((inc / "take-10.json").read_text())
     assert m["joined"] == ["11"] and m["audio"]["file"] == "take-10.j1.flac" and m["audio"]["seconds"] == 480.0
     assert m["recorded"] == {"start": 1000.0, "end": 1480.0, "take_start": 1020.0}
@@ -156,7 +158,8 @@ def test_a_run_cut_short_after_the_splice_only_cleans_up(tmp_path):
     put(tmp_path, b)
     k = Keeper(tmp_path, log=lambda *a: None, splice=lambda *a: pytest.fail("spliced twice"))
     k.join_takes({"11": {"status": "joined", "into": "10"}})
-    assert sorted(f.name for f in (tmp_path / "incoming").iterdir()) == ["take-10.flac", "take-10.json"]
+    assert sorted(f.name for f in (tmp_path / "incoming").iterdir() if not f.name.startswith(".")) == ["take-10.flac",
+                                                                                                    "take-10.json"]
 
 
 def test_a_take_joined_into_a_missing_one_stays(tmp_path):

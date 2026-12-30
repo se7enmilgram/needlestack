@@ -23,6 +23,10 @@ fileTake files one under the side it was labelled with however long it is (a pin
 Changes take the keeper's lock (`.keeper.lock` in the archive root) without waiting: while a keeper run holds it the
 answer is 409, try again in a minute. Reads never take it.
 
+Deleting never deletes at once (decision 98): a take's files go to the archive's trash (`.deleted.<name>` beside
+them, see trash.py), emptied on a timer (`[archive] trash_days`, `trash_max_gb`, `trash_every_min`) or by the
+component's "Empty the trash" action. Every change is logged (journald): the operation, the take, who asked, the answer.
+
 Every operation but listTakes needs NEEDLESTACK_ADMIN_TOKEN."""
 from __future__ import annotations
 
@@ -37,6 +41,7 @@ from pathlib import Path
 
 import needlestack.contracts as vc
 
+from . import trash as T
 from .keeper import KEEPABLE, Busy, lock, music_s, read_pin, safe
 
 TAKE = re.compile(r"[A-Za-z0-9_-]{1,64}")
@@ -64,6 +69,7 @@ class ArchiveService:
         self.reject = reject
         self.index_url = (a.get("index") or "").strip()
         self._index = (0.0, {})
+        self.trash_days, self.trash_max_gb, self.trash_every_min = a["trash_days"], a["trash_max_gb"], a["trash_every_min"]
 
     # ---------- reading ----------
     def _manifests(self, d):
@@ -317,8 +323,8 @@ class ArchiveService:
             with lock(self.root):                             # the copy is complete: the take leaves the archive
                 pj = self.root / "incoming" / f"take-{take}.json"
                 if pj.exists():
-                    src.unlink(missing_ok=True)
-                    pj.unlink()
+                    T.trash(src, self.clock())
+                    T.trash(pj, self.clock())
             print(f"saveTakeSession: take {take} -> session {sid}", flush=True)
         except Exception as e:                                # the take stays; the half-made session goes
             print(f"saveTakeSession: take {take}: {type(e).__name__}: {e}", flush=True)
@@ -377,9 +383,11 @@ class ArchiveService:
                     return err(409, f"take {take} is {why}: only spares are deleted")
                 f = p.with_name(m["audio"]["file"])
                 size = m["audio"].get("bytes") or (f.stat().st_size if f.exists() else 0)
-                f.unlink(missing_ok=True)
-                p.unlink()
-                return 200, self._changed(p, m, deleted=True, bytes=size)
+                now = self.clock()
+                T.trash(f, now)
+                T.trash(p, now)
+                print(f"deleteTake: take {take} ({'unfiled' if unfiled else 'spare'}, {size / 1e6:.0f} MB) -> trash", flush=True)
+                return 200, self._changed(p, m, deleted=True, trashed=True, bytes=size)
         except Busy:
             return err(409, "the archive keeper is running: try again in a minute")
 
@@ -439,6 +447,19 @@ class ArchiveService:
                 return code, res
             out["session"] = res["session"]
         return 200, out
+
+    # ---------- trash (decision 98) ----------
+    def trash_usage(self):
+        return T.usage(self.root)
+
+    def purge_trash(self, everything=False):
+        """Delete for good what is past the trash's limits (everything=True: all of it). -> (files, bytes)."""
+        with lock(self.root):
+            n, b = T.purge(self.root, self.trash_days, self.trash_max_gb * 1e9, self.clock(), everything=everything)
+        if n:
+            why = "emptied by hand" if everything else f"older than {self.trash_days:g} days or over {self.trash_max_gb:g} GB"
+            print(f"trash: {n} file(s), {b / 1e6:.0f} MB deleted for good ({why})", flush=True)
+        return n, b
 
     # ---------- status ----------
     def counts(self):
@@ -506,13 +527,13 @@ def routes():
 def component(svc, every_s=60.0, clock=time.monotonic):
     """Status: the archive root readable (red when not: the share is down), with its records, takes and waiting takes;
     yellow while a take the keeper found too long for its side waits for someone to look at it."""
-    from needlestack.component import Component
-    seen = {"at": None, "v": None}
+    from needlestack.component import Action, Component
+    seen = {"at": None, "v": None, "trash": (0, 0, None)}
 
     def active():
         if seen["at"] is None or clock() - seen["at"] >= every_s:
             try:
-                seen["v"] = svc.counts()
+                seen["v"], seen["trash"] = svc.counts(), svc.trash_usage()
             except OSError as e:
                 seen["v"] = e
             seen["at"] = clock()
@@ -520,13 +541,32 @@ def component(svc, every_s=60.0, clock=time.monotonic):
         if isinstance(v, OSError):
             return "red", f"can't read the archive at {svc.root}: {v.strerror or v}", [("archive", str(svc.root), "red")]
         recs, takes, waiting, overlong = v
+        tn, tb, _ = seen["trash"]
         det = [("archive", str(svc.root)), ("records", recs), ("takes", takes),
-               ("waiting for their record", waiting - overlong), ("too long for their side", overlong, "yellow" if overlong else None)]
+               ("waiting for their record", waiting - overlong), ("too long for their side", overlong, "yellow" if overlong else None),
+               ("trash", f"{tn} file(s), {tb / 1e9:.1f} GB"),
+               ("trash kept", f"{svc.trash_days:g} days, at most {svc.trash_max_gb:g} GB (checked every {svc.trash_every_min:g} min)")]
         why = f"{recs} records, {takes} takes" + (f", {waiting - overlong} waiting" if waiting - overlong else "")
         if overlong:
             return "yellow", why + f"; {overlong} take(s) too long for their side, not filed (a set? a skip?)", det
         return "green", why, det
-    return Component("archive", active)
+    def empty():
+        n, b = svc.purge_trash(everything=True)
+        seen["at"] = None
+        return f"Emptied the trash now: {n} file(s), {b / 1e6:.0f} MB deleted for good." if n else "The trash was already empty."
+    acts = [Action("empty_trash", "Empty the trash", run=empty,
+                   confirm="Delete everything in the archive's trash for good, now? It can't be undone.")]
+    return Component("archive", active, actions=acts)
+
+
+def trash_timer(svc, sleep=time.sleep):
+    """Decision 98: empty what is past the trash's limits now, then every trash_every_min (runs in a thread)."""
+    while True:
+        try:
+            svc.purge_trash()
+        except Exception as e:                            # the share is down, say: next time
+            print(f"trash: {type(e).__name__}: {e}", flush=True)
+        sleep(svc.trash_every_min * 60)
 
 
 def make_handler(svc, token=None, comp=None):
@@ -592,6 +632,12 @@ def make_handler(svc, token=None, comp=None):
             except Exception as e:                        # never leak a traceback; log it
                 print(f"{op['id']}: {type(e).__name__}: {e}", flush=True)
                 code, out = err(500, "internal error")
+            if self.command not in ("GET", "HEAD"):       # decision 98: every change is logged, with who asked
+                what = " ".join(f"{k}={v}" for k, v in kw.items() if k != "body")
+                body = json.dumps(kw["body"], ensure_ascii=False)[:200] if kw.get("body") else ""
+                res = f" {out.get('error')}" if code >= 400 and isinstance(out, dict) else ""
+                print(f"change: {op['id']} {what} {body} from {self.client_address[0]} -> {code}{res}".replace("  ", " "),
+                      flush=True)
             if code == 200 and isinstance(out, Path):
                 return self._sendfile(out)
             self._send(code, out)
@@ -667,6 +713,8 @@ def main(argv=None):
             gone = code == 409 and "already set aside" in str((out or {}).get("error", ""))    # set aside before
             return 200 <= code < 300 or gone, f"{code} {(out or {}).get('error', '')}".strip()
     svc = ArchiveService(cfg, reject=reject)
+    import threading
+    threading.Thread(target=trash_timer, args=(svc,), daemon=True, name="trash").start()
     srv = serve(svc, a.listen, token)
     print(f"archive on {a.listen}, root {svc.root}, admin {'on' if token else 'OFF (no NEEDLESTACK_ADMIN_TOKEN): reads only'}", flush=True)
     srv.serve_forever()

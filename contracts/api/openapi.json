@@ -4384,7 +4384,7 @@
   "/takes/{take}": {
    "delete": {
     "operationId": "deleteTake",
-    "summary": "Delete a spare or an unfiled take now (never the master, a fill or a pinned take)",
+    "summary": "Move a spare or an unfiled take to the archive's trash now (never the master, a fill or a pinned take); the trash is emptied after [archive] trash_days or past trash_max_gb (decision 98)",
     "x-component": "archive",
     "x-access": "admin",
     "parameters": [

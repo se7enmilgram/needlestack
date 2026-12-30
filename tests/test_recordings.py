@@ -60,7 +60,7 @@ def test_take_actions_return_to_the_record(console):  # noqa: F811
     back = f"/library/record?id={Q}"
     for path, op, note in (("/takes/1765824000/pin", ("POST", "/takes/1765824000/pin"), "Chosen as the master"),
                            ("/takes/1765393210/pin/delete", ("DELETE", "/takes/1765393210/pin"), "The archive keeper chooses this side"),
-                           ("/takes/1765824000/delete", ("DELETE", "/takes/1765824000"), "Recording deleted"),
+                           ("/takes/1765824000/delete", ("DELETE", "/takes/1765824000"), "Moved to the archive's trash"),
                            ("/plays/7/restore", ("POST", "/plays/7/restore"), "Brought back")):
         st, h, _ = console.req("POST", path, {"csrf": tok, "back": back})
         assert st == 303 and h["Location"].startswith(back + "&msg=" + urllib.parse.quote(note)), (path, h["Location"])

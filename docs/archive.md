@@ -37,7 +37,8 @@ Takes of one side are ranked in this order:
 6. the later play.
 
 A later play that ranks higher becomes the best take, and the previous best becomes a spare. Spares
-are deleted `grace_days` (30) after they were recorded. The best take is never deleted.
+are deleted `grace_days` (30) after they were recorded. The best take is never deleted. Deleted, here and everywhere
+in the archive, means moved to the trash first (decision 98, below).
 
 A take whose needle was lifted early, after song k, is split into songs 1..k when those songs alone fit the take
 within 8 s or 3 %, whichever is more (a full side may be 10 % off). The tighter limit means a song cut short isn't taken for a whole one.
@@ -79,7 +80,7 @@ and the choices:
   with `source_take` - then removed from the archive. Done in the background; a failed copy keeps the take.
 - **File under … now** (`fileTake`): moved into the side's folder at once, with a pin there, so the keeper keeps it however long or incomplete it is (and ranks it first).
 - **Bring the play back** (a set-aside one): the store's `restorePlay`; the index says what it is again.
-- **Delete** (`deleteTake`): says whether a session holds a copy.
+- **Move to the trash** (`deleteTake`): says whether a session holds a copy.
 
 Review shows the same player on the card of a play that has a recording, so an unnamed play can be named by ear.
 
@@ -92,7 +93,7 @@ recording of … / deleted) instead of its buttons until the keeper makes it so,
 Two things at the top of the page do many at once (CLI `needlestack unfiled --accept` / `--flush`), each only on the recordings the page listed that still qualify, one operation each:
 
 - **Accept all** labelled recordings: a set-aside play with a record and side is brought back (`restorePlay`), unless it holds more music than that side can (the keeper's limit: a set that ended on that record isn't that side); too-long ones are left out (decision 88: decide each on its own card). Each such card also has its own Accept.
-- **Delete** the recordings nothing identified: no song heard, no record named, not set aside by hand, and not back to back with another recording (a silent piece between parts of one side is joined, not deleted). The confirmation says how many exist nowhere else.
+- **Move to the trash** the recordings nothing identified: no song heard, no record named, not set aside by hand, not back to back with another recording (a silent piece between parts of one side is joined, not deleted), and no question about its play waiting in Review (decision 98: music no recognizer knows, a record that isn't on Discogs, is a person's to name). The confirmation says how many exist nowhere else and lists the takes with when and how long.
 The archive component needs `[sessions] dir` and `[site] timezone` (session ids are local time) besides `[archive]`.
 
 The take index is the fingerprint store's `getArchiveIndex` (`--index http://<prints>/archive-index`); the gate
@@ -238,7 +239,7 @@ Choosing by hand:
   as the pin stays, so it is the side's best take: never pruned, and the one the library export uses. The keeper's gate
   includes the pins, so the change lands on its next tick (5 minutes on this site), the export right after it.
 - **Let the keeper choose** (`unpinTake`) removes the pin.
-- **Delete** (`deleteTake`) removes a spare now. The master, a fill and a pinned take are refused (409).
+- **Move to the trash** (`deleteTake`) removes a spare now (to the trash). The master, a fill and a pinned take are refused (409).
 
 The keeper holds `.keeper.lock` (flock) in the archive root for a whole run; the component's changes take it without
 waiting and answer 409 while a run is under way, so a delete never races a re-rank. A pin naming a take that is gone
@@ -253,3 +254,26 @@ A filed take that isn't its record - a run of 45s filed as one LP side, say - is
 3. `then`: `review` leaves it on Review to name, keep or delete; `session` copies it to Sessions; `delete` deletes it now.
 
 Accept all on Review brings back set-aside plays labelled with a side; it no longer files too-long ones (a too-long recording is decided one at a time, and one longer than any vinyl side says so).
+
+## The trash (decision 98)
+
+Nothing the archive deletes is gone at once. Every take file that goes - by hand (`deleteTake`, the bulk deletes,
+"Not this record… → delete") or by the keeper (a rejected play, a spare past `grace_days`, the pieces of a spliced
+side, an orphan chunk, a take copied to Sessions) - is renamed to `.deleted.<name>` in the same folder and stamped
+with the time it went. Every listing matches `take-*`, so nothing sees it; the keeper's gate ignores dotfiles.
+
+The archive component empties it:
+
+| `[archive]` | default | |
+|---|---|---|
+| `trash_days` | 7 | deleted for good after this long in the trash |
+| `trash_max_gb` | 200 | above this, the oldest files there go first |
+| `trash_every_min` | 60 | how often it checks (also once at start) |
+
+Its status shows the trash (files, GB) and the limits; its action **Empty the trash** deletes everything there now
+(after a confirmation). To get a take back before then, rename its two files without the `.deleted.` prefix: the
+keeper files it again on its next run. The trash lives on the archive's own storage, so it counts against it.
+
+Every change the component makes is logged (journald, `change: <operation> take=<id> … from <address> -> <code>`),
+and so is every take the keeper moves to the trash (`keeper: take N -> trash (why)`).
+

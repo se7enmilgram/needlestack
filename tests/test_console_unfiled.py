@@ -180,7 +180,7 @@ def test_the_unfiled_page_accepts_all_and_flushes_in_one_go(console):  # noqa: F
     assert "1 set aside but labelled with a record and side" in body and "Accept all 1" in body   # decision 88: restores only
     assert "Accept as Luciano Pavarotti – O Holy Night side A" in body and 'action="/plays/1/restore"' in body
     assert "File under Luciano Pavarotti – O Holy Night side B now" in body
-    assert "2 nothing identified" in body and "Delete these 2" in body and "1 exist nowhere else" in body
+    assert "2 nothing identified" in body and "Move these 2 to the trash" in body and "1 exist nowhere else" in body
     assert "Bring the play back" in body                                  # take 7: set aside, unnamed
     tok = console.csrf()
     n = len(console.fake.calls)
@@ -190,7 +190,7 @@ def test_the_unfiled_page_accepts_all_and_flushes_in_one_go(console):  # noqa: F
     assert sent == [("POST", "/plays/1/restore")]          # 2 files by hand, on its own card; 3 isn't labelled
     n = len(console.fake.calls)
     st, h, _ = console.req("POST", "/unfiled/flush", {"csrf": tok, "takes": "3,6,7"})  # 4 wasn't on the page
-    assert st == 303 and "Deleted%201" in h["Location"]
+    assert st == 303 and "Moved%201" in h["Location"]
     assert [c[:2] for c in console.fake.calls[n:] if c[0] == "DELETE"] == [("DELETE", "/takes/3")]
 
 
@@ -210,6 +210,8 @@ def test_the_cli_accepts_and_flushes_like_the_console(monkeypatch):
             return 200, {"takes": MIX}
         if path == "/catalog.json":
             return 200, {"albums": [PAV]}
+        if path == "/review":                            # decision 98: a play Review asks about is never flushed
+            return 200, {"items": [{"id": "q-1", "kind": "what_record", "play_id": 99}]}
         sent.append((base, method, path))
         return 200, {}
     monkeypatch.setattr(cli, "call", call)
@@ -264,5 +266,5 @@ def test_incomplete_sides_can_all_be_deleted(console):  # noqa: F811
     assert "File under Luciano Pavarotti – O Holy Night side A now anyway" in body
     n = len(console.fake.calls)
     st, h, _ = console.req("POST", "/unfiled/incomplete", {"csrf": console.csrf(), "takes": "8,3"})
-    assert st == 303 and "Deleted%201" in h["Location"]
+    assert st == 303 and "Moved%201" in h["Location"]
     assert [c[:2] for c in console.fake.calls[n:] if c[0] == "DELETE"] == [("DELETE", "/takes/8")]

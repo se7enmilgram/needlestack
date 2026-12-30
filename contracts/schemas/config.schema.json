@@ -1297,6 +1297,24 @@
           "type": "string",
           "default": "",
           "description": "The fingerprint store's take index URL (the keeper's --index, e.g. http://prints:8087/archive-index). Set: Unfiled shows what's already decided for a take (filed, joined, thrown out) before the keeper's next run makes it so. Empty: it doesn't."
+        },
+        "trash_days": {
+          "type": "number",
+          "minimum": 0,
+          "default": 7,
+          "description": "Decision 98: how long a deleted take stays in the archive's trash (`.deleted.` files) before it is deleted for good."
+        },
+        "trash_max_gb": {
+          "type": "number",
+          "minimum": 0,
+          "default": 200,
+          "description": "Decision 98: the most the trash may hold; above it the oldest files there are deleted for good first."
+        },
+        "trash_every_min": {
+          "type": "number",
+          "minimum": 1,
+          "default": 60,
+          "description": "Decision 98: how often the archive component checks the trash against trash_days and trash_max_gb."
         }
       }
     },

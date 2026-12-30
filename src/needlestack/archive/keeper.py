@@ -8,7 +8,7 @@
 recorded before their record was in the catalog get attributed later. It is the fingerprint store's
 `getArchiveIndex` (a URL, decision 81) or a file of the same shape. `set_aside` takes (a person set the play aside)
 stay unfiled in incoming, never pruned, until someone decides (the console's Unfiled page); only `rejected` (noise)
-is deleted. Spare takes are deleted `grace_days` after
+is deleted. Deleted = moved to the archive's trash (decision 98, archive/trash.py). Spare takes are deleted `grace_days` after
 they were recorded; best takes and unattributed takes never are. Records are never pruned.
 
 A best take can start late on the side (the needle went down on song 2). A spare that starts earlier holds songs the
@@ -31,6 +31,8 @@ import subprocess
 import time
 from contextlib import contextmanager
 from pathlib import Path
+
+from .trash import trash
 
 KEEPABLE = {"labelled", "provisional"}
 SHORT_S = 30.0           # decision 83: a split side this much shorter than its catalog length isn't whole
@@ -216,7 +218,8 @@ class Keeper:
         swept = 0
         for f in self.incoming.glob("take-*.c[0-9][0-9][0-9].flac"):
             if f.name not in claimed and self.clock() - f.stat().st_mtime > ORPHAN_S:
-                f.unlink()
+                trash(f, self.clock())
+                self.log(f"keeper: orphan chunk {f.name} -> trash (no take claimed it)")
                 swept += 1
         return joined, swept
 
@@ -253,7 +256,7 @@ class Keeper:
             m["audio"] = {**m["audio"], "file": out.name, "bytes": out.stat().st_size}
             self._save(ap, m)
             if af != out:
-                af.unlink(missing_ok=True)
+                trash(af, self.clock())                  # the audio before the splice
             self._drop_take(bp, b)
             found[into] = (ap, m)
             n += 1
@@ -287,9 +290,11 @@ class Keeper:
                                              f"part of it never reached the archive"}
         return out
 
-    def _drop_take(self, path, m):
-        path.with_name(m["audio"]["file"]).unlink(missing_ok=True)
-        path.unlink(missing_ok=True)
+    def _drop_take(self, path, m, why="spliced onto another take"):
+        """Decision 98: a take the keeper deletes goes to the trash (`.deleted.` files), never straight away."""
+        trash(path.with_name(m["audio"]["file"]), self.clock())
+        trash(path, self.clock())
+        self.log(f"keeper: take {m['take']} -> trash ({why})")
 
     def _move(self, path, m, dest_dir):
         dest_dir.mkdir(parents=True, exist_ok=True)
@@ -322,8 +327,7 @@ class Keeper:
                 changed = {k: info[k] for k in ("status", "record_id", "side", "quality") if k in info and m.get(k) != info[k]}
                 m.update(changed)
             if m["status"] == "rejected":            # the identifier threw it out (a false start, noise): so do we
-                path.with_name(m["audio"]["file"]).unlink(missing_ok=True)
-                path.unlink()
+                self._drop_take(path, m, "its play was rejected")
                 report["rejected"] += 1
                 continue
             where = self.masters / safe(m["record_id"]) / safe(m["side"]) if (
@@ -377,8 +381,7 @@ class Keeper:
                 else:
                     kept = "spare"
                 if kept == "spare" and m["recorded"]["end"] < now - grace_days * 86400:
-                    path.with_name(m["audio"]["file"]).unlink(missing_ok=True)
-                    path.unlink()
+                    self._drop_take(path, m, f"spare, over {grace_days:g} days old")
                     report["pruned"] += 1
                     continue
                 if m.get("kept") != kept or m.get("overlap") != ov:

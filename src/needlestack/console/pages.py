@@ -625,7 +625,9 @@ DOES = {
     "join_next": f"Makes the two one play now; the recordings are spliced into one {NEXT_RUN}.",
     "session": "Copies it to Sessions (a minute or two, longer for a long one), then removes it from here. "
                "Sessions are never in the music library.",
-    "delete": "Deletes the audio now. Permanent.",
+    "delete": "Moves the audio to the archive's trash now; it's deleted for good after the trash's time limit (7 days "
+              "unless set otherwise), or sooner once the trash passes its size limit. Components → archive → Empty the "
+              "trash deletes it at once.",
 }
 
 
@@ -734,7 +736,8 @@ def queue(items, takes, csrf, tz="UTC", albums=None, photos=None, audio=None, de
         out.append(f'<details class="card"><summary><b>Recently decided</b> <span class="muted">({len(hidden)}: hidden while '
                    'it happens, at most 30 minutes)</span></summary>' + "".join(rows) + "</details>")
     live = [t for _, t, _, _ in recs if t]
-    out += _bulk(live, csrf, albums, names)
+    asked = {str(ri["play_id"]) for _, t, ri, _ in recs if t and ri and ri.get("play_id") is not None}
+    out += _bulk(live, csrf, albums, names, asked, tz)
     out += [_rec_card(t, ri, st, csrf, tz, albums, names, live, photos, audio) for _, t, ri, st in recs]
     if qs:
         out.append('<h3>Records heard that aren\'t in your catalog</h3>')
@@ -751,18 +754,20 @@ def queue(items, takes, csrf, tz="UTC", albums=None, photos=None, audio=None, de
     return "".join(out)
 
 
-def _bulk(live, csrf, albums, names):
+def _bulk(live, csrf, albums, names, asked=(), tz="UTC"):
     from needlestack.archive.keeper import side_limits
     from needlestack.identifier import joins
     limit = side_limits({"albums": albums or []})
     names_of = lambda t: f'{names.get(t["record_id"]) or t["record_id"]} side {t["side"]}'   # noqa: E731
     ok = [t for t in live if joins.acceptable(t, limit) == "restore"]         # too-long ones: one at a time
-    gone, cut, out = joins.flushable(live), joins.incomplete(live), []
+    gone, cut, out = joins.flushable(live, asked), joins.incomplete(live), []
 
     def bulk(action, label, items, confirm):
         only = sum(1 for t in items if t["only_copy"])
+        which = ", ".join(f'take {t["take"]} ({_when(t["recorded"], tz)}, {_mmss(t.get("music_s") or t["seconds"])})'
+                          for t in items[:8]) + (f" and {len(items) - 8} more" if len(items) > 8 else "")
         return (f'<form method="post" action="{action}" onsubmit="return confirm(\'{confirm} {len(items)} recording(s)? '
-                f'{only} exist nowhere else.\')"><input type="hidden" name="csrf" value="{e(csrf)}">'
+                f'{only} exist nowhere else. {e(which)}\')"><input type="hidden" name="csrf" value="{e(csrf)}">'
                 f'<input type="hidden" name="takes" value="{e(",".join(t["take"] for t in items))}">'
                 f'<button>{e(label)}</button></form>')
     if ok:
@@ -775,12 +780,12 @@ def _bulk(live, csrf, albums, names):
     if cut:
         out.append(f'<div class="card"><b>{len(cut)} incomplete side(s)</b> <span class="muted">pieced together from '
                    f'several plays, part of the side missing: {e("; ".join(names_of(t) for t in cut if t.get("record_id")))}'
-                   '</span>' + _choice(bulk("/unfiled/incomplete", f"Delete these {len(cut)}", cut, "Delete"), DOES["delete"])
+                   '</span>' + _choice(bulk("/unfiled/incomplete", f"Move these {len(cut)} to the trash", cut, "Move to the trash:"), DOES["delete"])
                    + '</div>')
     if gone:
         out.append(f'<div class="card"><b>{len(gone)} nothing identified</b> <span class="muted">no song heard, no record '
                    'named, not next to other recordings</span>'
-                   + _choice(bulk("/unfiled/flush", f"Delete these {len(gone)}", gone, "Delete"), DOES["delete"]) + '</div>')
+                   + _choice(bulk("/unfiled/flush", f"Move these {len(gone)} to the trash", gone, "Move to the trash:"), DOES["delete"]) + '</div>')
     return out
 
 
@@ -867,9 +872,9 @@ def _rec_card(t, ri, stale, csrf, tz, albums, names, live, photos, audio):
                        f'<input type="hidden" name="csrf" value="{e(csrf)}"><input name="title" placeholder="Session title (optional)">'
                        '<button>Keep as a session</button></form>', DOES["session"]))
     warn = "Its audio exists nowhere else." if t["only_copy"] else "A session holds a copy."
-    out.append(_choice(f'<form method="post" action="{e(_act("takes", t["take"], "delete"))}" onsubmit="return confirm(\'Delete this '
-                       f'recording? {e(warn)}\')"><input type="hidden" name="csrf" value="{e(csrf)}">'
-                       '<input type="hidden" name="back" value="/review"><button>Delete now</button></form>',
+    out.append(_choice(f'<form method="post" action="{e(_act("takes", t["take"], "delete"))}" onsubmit="return confirm(\'Move this '
+                       f'recording to the trash? {e(warn)}\')"><input type="hidden" name="csrf" value="{e(csrf)}">'
+                       '<input type="hidden" name="back" value="/review"><button>Move to the trash</button></form>',
                        f'{DOES["delete"]} {warn}') + '</div>')
     return "".join(out)
 

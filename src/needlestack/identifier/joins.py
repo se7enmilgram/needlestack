@@ -104,12 +104,15 @@ def acceptable(t, limit=None):
     return None
 
 
-def flushable(takes):
+def flushable(takes, asked=()):
     """Takes nothing identified (no song heard, no record named, not set aside by hand) that aren't back to back with
-    other takes (a silent piece between parts of one side is joined, not deleted)."""
+    other takes (a silent piece between parts of one side is joined, not deleted). asked = plays Review has a question
+    about (what was playing?): music nobody's recognizer knows, left for a person to name, never bulk-deleted."""
     chained = {t["take"] for run in chains(takes) for t in run}
+    asked = {str(x) for x in asked}
     return [t for t in takes if t.get("why") in ("waiting", "unidentified") and not t.get("songs") and not t.get("marks")
-            and not t.get("record_id") and not t.get("saving") and not t.get("coming") and t["take"] not in chained]
+            and not t.get("record_id") and not t.get("saving") and not t.get("coming") and t["take"] not in chained
+            and str(t["take"]) not in asked]
 
 
 def incomplete(takes):

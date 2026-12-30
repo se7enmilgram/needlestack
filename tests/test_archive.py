@@ -257,7 +257,8 @@ def test_rejected_takes_are_deleted_once_the_index_says_so(tmp_path):
     k = Keeper(tmp_path, log=lambda *a: None)
     drop(tmp_path, manifest(17, 1000, status="unknown", seconds=16))
     r = k.run(index={"17": {"status": "rejected"}}, now=2000)
-    assert r["rejected"] == 1 and not list((tmp_path / "incoming").iterdir())
+    names = sorted(f.name for f in (tmp_path / "incoming").iterdir())
+    assert r["rejected"] == 1 and names == [".deleted.take-17.flac", ".deleted.take-17.json"]   # decision 98: the trash
 
 
 def test_a_spare_holding_songs_the_best_take_lacks_is_kept_as_fill(tmp_path):

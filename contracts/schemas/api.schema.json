@@ -3215,6 +3215,10 @@
         "session": {
           "type": "string",
           "pattern": "^[0-9]{8}-[0-9]{6}$"
+        },
+        "trashed": {
+          "type": "boolean",
+          "description": "deleteTake (decision 98): its files are in the archive's trash, deleted for good later."
         }
       }
     },

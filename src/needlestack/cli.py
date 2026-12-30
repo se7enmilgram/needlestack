@@ -374,8 +374,19 @@ def recordings(a, base, tok, out, show):
                 todo = [(prints, "POST", f"/plays/{t['take']}/restore") if joins.acceptable(t, limit) == "restore"
                         else (base, "POST", f"/takes/{t['take']}/file") for t in b["takes"] if joins.acceptable(t, limit)]
             else:
-                pick = joins.incomplete if a.incomplete else joins.flushable
-                todo = [(base, "DELETE", f"/takes/{t['take']}") for t in pick(b["takes"])]
+                if a.incomplete:
+                    picked = joins.incomplete(b["takes"])
+                else:                                     # never a play Review asks about (decision 98)
+                    try:
+                        rc, rv = call(getattr(a, "catalog_base", None) or base, "GET", "/review")
+                    except Unreachable:
+                        rc, rv = 0, None
+                    if rc != 200:
+                        out.write("the catalog didn't answer: can't tell which plays Review asks about, nothing deleted\n")
+                        return 1
+                    items = rv.get("items", []) if isinstance(rv, dict) else rv
+                    picked = joins.flushable(b["takes"], {i["play_id"] for i in items if i.get("play_id") is not None})
+                todo = [(base, "DELETE", f"/takes/{t['take']}") for t in picked]
             ok = bad = 0
             for where, method, path in todo:
                 code, r = call(where, method, path, {} if method == "POST" else None, tok)

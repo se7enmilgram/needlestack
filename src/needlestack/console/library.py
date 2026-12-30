@@ -176,7 +176,8 @@ UNFILE_DOES = {
               "where you can name it, keep it or delete it.",
     "session": "Sets its play aside now and copies the recording to Sessions (a minute or two, longer for a long one); "
                "then it leaves the archive.",
-    "delete": "Sets its play aside now and deletes the recording now. Permanent.",
+    "delete": "Sets its play aside now and moves the recording to the archive's trash now (deleted for good after the "
+              "trash's time limit: 7 days unless set otherwise).",
 }
 
 
@@ -185,9 +186,9 @@ def unfile_choices(take, csrf, back):
     act = _act("takes", take, "unfile")
     rows = [_choice(_btn(act, "Move it to Review", csrf, then="review", back=back), UNFILE_DOES["review"]),
             _choice(_btn(act, "Keep it as a session", csrf, then="session", back=back), UNFILE_DOES["session"]),
-            _choice(f'<form method="post" action="{e(act)}" onsubmit="return confirm(\'Delete this recording? Its audio is '
-                    f'gone for good.\')"><input type="hidden" name="csrf" value="{e(csrf)}"><input type="hidden" name="then" '
-                    f'value="delete"><input type="hidden" name="back" value="{e(back)}"><button>Delete it</button></form>',
+            _choice(f'<form method="post" action="{e(act)}" onsubmit="return confirm(\'Move this recording to the trash? It is '
+                    f'deleted for good after the trash time limit.\')"><input type="hidden" name="csrf" value="{e(csrf)}"><input type="hidden" name="then" '
+                    f'value="delete"><input type="hidden" name="back" value="{e(back)}"><button>Move it to the trash</button></form>',
                     UNFILE_DOES["delete"])]
     return '<details class="unfile"><summary>Not this record…</summary>' + "".join(rows) + "</details>"
 
@@ -212,9 +213,9 @@ def _take(t, side_s, csrf, back, tz):
     else:
         acts.append(_btn(_act("takes", t["take"], "pin"), "Keep as master" if t["kept"] == "best" else "Make master", csrf, back=back))
     if t["kept"] == "spare" and not t["pinned"]:
-        acts.append(f'<form method="post" action="{e(_act("takes", t["take"], "delete"))}" onsubmit="return confirm(\'Delete this take now? '
-                    f'Its audio is gone for good.\')"><input type="hidden" name="csrf" value="{e(csrf)}">'
-                    f'<input type="hidden" name="back" value="{e(back)}"><button>Delete</button></form>')
+        acts.append(f'<form method="post" action="{e(_act("takes", t["take"], "delete"))}" onsubmit="return confirm(\'Move this take to the trash now? '
+                    f'It is deleted for good after the trash time limit.\')"><input type="hidden" name="csrf" value="{e(csrf)}">'
+                    f'<input type="hidden" name="back" value="{e(back)}"><button>Move to the trash</button></form>')
     acts.append(unfile_choices(t["take"], csrf, back))
     songs = ", ".join(t.get("songs") or [])
     tail = (f'<br><span class="muted">heard: {e(songs)}</span>' if songs else "") + (

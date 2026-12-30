@@ -205,13 +205,13 @@ DONE = {"setParty": "Requests are now {mode}.", "fillRequest": "On deck: the ide
         "unshareSession": "Stopped sharing: that link no longer works.",
         "pinTake": "Chosen as the master: the archive keeper makes it so within a few minutes, and the music library follows.",
         "unpinTake": "The archive keeper chooses this side's master again (on its next run).",
-        "deleteTake": "Recording deleted: gone now.",
+        "deleteTake": "Moved to the archive's trash now: deleted for good after the trash's time limit.",
         "saveTakeSession": "Copying it to Sessions: there in a minute or two (longer for a long one), then it leaves Review.",
         "unfileTake:review": "Not this record: its play is set aside now, and the recording is in Review now: name it, keep "
                              "it or delete it there.",
         "unfileTake:session": "Not this record: its play is set aside now; the recording is being copied to Sessions (a "
                               "minute or two, longer for a long one), then it leaves the archive.",
-        "unfileTake:delete": "Not this record: its play is set aside and the recording deleted, now.",
+        "unfileTake:delete": "Not this record: its play is set aside and the recording moved to the archive's trash, now.",
         "fileTake": "Filed under its side now. The music library picks it up within 5 minutes.",
         "labelPlay": "Named. Its recording is filed under that side at the archive keeper's next run (within 5 minutes); "
                      "until then its card says so.",
@@ -913,13 +913,13 @@ def make_handler(con):
                 if 200 <= code < 300:
                     done += 1
                     con.mark(op_id, params, None, {}, "Accepted: filed under its side at the archive keeper's next run (within "
-                             "5 minutes)." if what == "accept" else "Deleted: gone now.")
+                             "5 minutes)." if what == "accept" else "Moved to the archive's trash now.")
                 else:
                     bad.append(f"{next(iter(params.values()))}: {(out or {}).get('error', code)}")
             con._recorded = None
             note = (f"Accepted {done}: each is filed under its side at the archive keeper's next run (within 5 minutes)."
                     if what == "accept"
-                    else f"Deleted {done} recording(s): gone now.") + (f" {len(bad)} failed: " + "; ".join(bad[:3]) if bad else "")
+                    else f"Moved {done} recording(s) to the archive's trash now.") + (f" {len(bad)} failed: " + "; ".join(bad[:3]) if bad else "")
             return self._go("/review?" + ("err=1&" if bad else "") + "msg=" + urllib.parse.quote(note))
 
         def _local(self, what, m, f):
