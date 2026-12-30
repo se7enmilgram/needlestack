@@ -48,8 +48,18 @@ def norm(s):
 
 
 def catno_core(c):
-    """"BUY 99A" / "BUY-99-B" -> "buy99": the part both sides of a single share."""
-    return re.sub(r"(?<=\d)[ab]$", "", norm(c))
+    """"BUY 99A" / "BUY-99-B" -> "buy99": the part both sides of a single share ("No. 31656" -> "31656")."""
+    return re.sub(r"(?<=\d)[ab]$", "", re.sub(r"^no(?=\d)", "", norm(c)))
+
+
+def _dist(a, b):
+    prev = list(range(len(b) + 1))                     # edit distance
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
+        prev = cur
+    return prev[-1]
 
 
 def _near(a, b):
@@ -60,13 +70,35 @@ def _near(a, b):
         return True
     if abs(len(a) - len(b)) > 2:
         return False
-    prev = list(range(len(b) + 1))                     # edit distance
-    for i, ca in enumerate(a, 1):
-        cur = [i]
-        for j, cb in enumerate(b, 1):
-            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
-        prev = cur
-    return prev[-1] <= 2 and min(len(a), len(b)) >= 5
+    return _dist(a, b) <= 2 and min(len(a), len(b)) >= 5
+
+
+def _alike(a, b, least=6):
+    """Two normalised names that are the same one, maybe misread by a letter or two ("squirrely" / "squirrelly")."""
+    if not a or not b:
+        return False
+    if a == b or (min(len(a), len(b)) >= 4 and (a in b or b in a)):
+        return True
+    return min(len(a), len(b)) >= least and abs(len(a) - len(b)) <= 2 and _dist(a, b) <= 2
+
+
+def company(s):
+    """A record company's name without the words around it: "DeLite RECORDS" -> "delite"."""
+    return re.sub(r"(records?|recordings?|international|music|inc|ltd)+$", "", norm(s)) or norm(s)
+
+
+def _words(s):
+    return set(re.findall(r"[a-z0-9']+", (s or "").lower())) - {"the", "a", "an", "of", "and"}
+
+
+def same_title(a, b):
+    """Titles that are the same song or record, read twice ("Sing Me All the Love You've Got" / "Give Me All the
+    Love You've Got"): most of their words shared, or one's words all in the other's."""
+    wa, wb = _words(a), _words(b)
+    if len(wa) < 2 or len(wb) < 2:
+        return bool(wa) and wa == wb
+    both = wa & wb
+    return len(both) >= 2 and (wa <= wb or wb <= wa or len(both) / len(wa | wb) >= 0.6)
 
 
 class Store:
@@ -213,35 +245,92 @@ class IntakeService:
         self._settle(self.store.one("SELECT record_id FROM items WHERE id=?", iid)["record_id"])
 
     def _pair(self, iid):
-        """Put a just-read label with the other side of its single, if that's here already (same artist, same or
-        nearly the same catalog number, a different song, a different photo, and only one side so far)."""
+        """Put a just-read label or sleeve with the rest of its record, if that's here already (decision 93):
+
+        - the other side of a single: one label each, from different photos, different songs, the same artist (a
+          letter or two misread is the same), and the same or nearly the same catalog number - or, when the catalog
+          numbers were misread, the same record company, as long as only one record fits;
+        - a picture sleeve and its record: the same artist and the same catalog number or the same song;
+        - a sleeve's front and back: different photos, the same catalog number, the same artist or title.
+
+        Nothing joins a record you edited, one for a Review item, or one from before [intake] pair_window_h."""
         it = self.store.one("SELECT * FROM items WHERE id=?", iid)
-        mine = self.store.one("SELECT * FROM records WHERE id=?", it["record_id"])
-        if it["type"] != "label" or not mine or mine["edited"] or not mine["artist"] or mine["review"]:
-            return
-        if self.store.one("SELECT COUNT(*) n FROM items WHERE record_id=?", mine["id"])["n"] != 1:
+        mine = self.store.one("SELECT * FROM records WHERE id=?", it["record_id"]) if it else None
+        if not mine or mine["edited"] or mine["review"]:
             return
         cut = datetime.fromtimestamp(self.clock() - self.pair_window_s, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        a, c = norm(mine["artist"]), catno_core(mine["catno"])
-        for r in self.store.q("SELECT * FROM records WHERE status IN ('open','reading') AND id<>? AND at>=? ORDER BY id", mine["id"], cut):
-            others = self.store.q("SELECT * FROM items WHERE record_id=?", r["id"])
-            if len(others) != 1 or others[0]["type"] != "label" or others[0]["photo_id"] == it["photo_id"]:
-                continue
-            ra = norm(r["artist"])
-            if not ra or not (a == ra or (min(len(a), len(ra)) >= 4 and (a in ra or ra in a))):
-                continue
-            if not _near(c, catno_core(r["catno"])):
-                continue
-            if (it["title"] or "").strip().lower() == (others[0]["title"] or "").strip().lower():
-                continue                                     # the same side twice: two copies, not one single
-            self.store.q("UPDATE items SET record_id=? WHERE id=?", r["id"], iid)
-            self.store.q("DELETE FROM records WHERE id=?", mine["id"])
-            self._sides(r["id"])
+        mi = self.store.q("SELECT * FROM items WHERE record_id=?", mine["id"])
+        fits = []
+        for r in self.store.q("SELECT * FROM records WHERE status IN ('open','reading') AND id<>? AND at>=? AND edited=0 "
+                              "AND review IS NULL ORDER BY id", mine["id"], cut):
+            how = self._fits(mine, mi, r, self.store.q("SELECT * FROM items WHERE record_id=?", r["id"]))
+            if how:
+                fits.append((how, r))
+        if not fits:
             return
+        best = max(h for h, _ in fits)
+        top = [r for h, r in fits if h == best]
+        if len(top) != 1:
+            return                                       # two records fit as well: leave it to you
+        other = top[0]
+        if mine["kind"] != "LP" and any(i["type"] == "label" for i in mi) and not any(
+                i["type"] == "label" for i in self.store.q("SELECT * FROM items WHERE record_id=?", other["id"])):
+            src, dst = other, mine                       # a sleeve joins its record, not the other way round
+        else:
+            src, dst = mine, other
+        self.store.q("UPDATE items SET record_id=? WHERE record_id=?", dst["id"], src["id"])
+        self.store.q("UPDATE records SET artist=COALESCE(artist, ?), label=COALESCE(label, ?), catno=COALESCE(catno, ?), "
+                     "title=COALESCE(title, ?) WHERE id=?", src["artist"], src["label"], src["catno"], src["title"], dst["id"])
+        if any(i["type"] == "label" for i in self.store.q("SELECT * FROM items WHERE record_id=?", dst["id"])):
+            self.store.q("UPDATE records SET kind=? WHERE id=? AND kind='LP'", '7"', dst["id"])
+        self.store.q("DELETE FROM records WHERE id=?", src["id"])
+        self._sides(dst["id"])
+        if src["id"] != mine["id"]:
+            self._settle(dst["id"])
+
+    @staticmethod
+    def _fits(r, ri, o, oi):
+        """How well record o's photos go with record r's: 0 = not the same record; higher = surer."""
+        rl, ol = [i for i in ri if i["type"] == "label"], [i for i in oi if i["type"] == "label"]
+        rc, oc = [i for i in ri if i["type"] == "cover"], [i for i in oi if i["type"] == "cover"]
+        artist = _alike(norm(r["artist"]), norm(o["artist"]))
+        cat = _near(catno_core(r["catno"]), catno_core(o["catno"]))
+        if rl and ol:                                    # two labels: the two sides of a single
+            if len(rl) != 1 or len(ol) != 1 or rl[0]["photo_id"] == ol[0]["photo_id"] or not artist:
+                return 0
+            a, b = rl[0], ol[0]
+            if (a["title"] or "").strip().lower() == (b["title"] or "").strip().lower():
+                return 0                                 # the same side twice: two copies, not one single
+            if a["side"] and a["side"] == b["side"] and json.loads(a["read"] or "{}").get("side") \
+                    and json.loads(b["read"] or "{}").get("side"):
+                return 0                                 # both say they're side A: two singles
+            if cat:
+                return 3
+            return 1 if _alike(company(r["label"]), company(o["label"]), least=5) else 0
+        if rl or ol:                                     # a sleeve and its record
+            lab, sl = (r, o) if rl else (o, r)
+            labs, covers = (rl, oc) if rl else (ol, rc)
+            if len(covers) + len([i for i in (ri if rl else oi) if i["type"] == "cover"]) > 2 or not artist:
+                return 0
+            if cat:
+                return 3
+            titles = [sl["title"]] + [json.loads(i["read"] or "{}").get("title") for i in covers]
+            return 2 if any(same_title(t, x["title"]) for t in titles if t for x in labs) else 0
+        if len(rc) == 1 and len(oc) == 1 and rc[0]["photo_id"] != oc[0]["photo_id"] and cat:
+            return 2 if artist or same_title(r["title"], o["title"]) else 0     # a sleeve's front and back
+        return 0
+
+    def regroup(self):
+        """Pair what's still open, once (after an upgrade that pairs more): each record's first read item."""
+        for r in self.store.q("SELECT id FROM records WHERE status='open' AND edited=0 AND review IS NULL ORDER BY id"):
+            if self.store.one("SELECT 1 FROM records WHERE id=?", r["id"]):
+                it = self.store.one("SELECT id FROM items WHERE record_id=? AND status='read' ORDER BY id LIMIT 1", r["id"])
+                if it:
+                    self._pair(it["id"])
 
     def _sides(self, rid):
         """Side letters for a record's labels: as read; else from the catalog number's last letter; else in order."""
-        items = self.store.q("SELECT * FROM items WHERE record_id=? ORDER BY id", rid)
+        items = self.store.q("SELECT * FROM items WHERE record_id=? AND type='label' ORDER BY id", rid)
         if len(items) < 2:
             return
         used = set()
@@ -256,7 +345,7 @@ class IntakeService:
             if s:
                 used.add(s)
             self.store.q("UPDATE items SET side=? WHERE id=?", s, it["id"])
-        for it in self.store.q("SELECT * FROM items WHERE record_id=? AND side IS NULL ORDER BY id", rid):
+        for it in self.store.q("SELECT * FROM items WHERE record_id=? AND type='label' AND side IS NULL ORDER BY id", rid):
             s = next(x for x in "ABCDEFGH" if x not in used)
             used.add(s)
             self.store.q("UPDATE items SET side=? WHERE id=?", s, it["id"])

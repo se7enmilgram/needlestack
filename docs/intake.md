@@ -26,11 +26,22 @@ right on 44 of 48, about 3.5 s a label. Which way is up is the weak spot, so eac
 
 ## Records from labels
 
-Each label or sleeve is an item. A single's two labels are paired into one record when they have the same artist and
-the same (or nearly the same, one misread character) catalog number, different songs, came from **different** photos
-(you can't see both sides at once) and arrived within `pair_window_h`. Side letters come from what's printed, else
-the catalog number's last letter, else the order they arrived. Anything can be merged or split by hand, and every
-field edited.
+Each label or sleeve is an item. Items that arrived within `pair_window_h` are put together into one record
+(decision 93) when:
+
+- **A single's two labels**: one label each, from **different** photos (you can't see both sides at once), different
+  songs, the same artist (a letter or two misread is still the same: "Squirrely" / "Squirrelly"), and the same or
+  nearly the same catalog number. When the catalog numbers were misread, the same record company is enough, but only
+  if no other record fits as well. Two labels that both say "side A" are two singles.
+- **A picture sleeve and its record**: the same artist, and the same catalog number or the same song (read a little
+  differently: "Sing Me All the Love You've Got" / "Give Me All the Love You've Got"). The sleeve can be in the same
+  photo as the record.
+- **A sleeve's front and back**: different photos, the same catalog number, and the same artist or title.
+
+When two records fit equally well, nothing is joined: you choose. Side letters (labels only) come from what's
+printed, else the catalog number's last letter, else the order they arrived. Anything can be merged or split by
+hand, and every field edited; a record you edited is never joined automatically. On start, intake pairs what's still
+open once more, so records read before an upgrade get the same treatment.
 
 ## Filing
 

@@ -126,6 +126,46 @@ def test_labels_in_one_photo_are_never_paired_and_two_copies_stay_two(svc):
     assert sorted(len(r["sides"]) for r in page(svc)["records"]) == [1, 1, 2]
 
 
+PINK, TEAL, OLIVE, NAVY, PLUM = (230, 120, 200), (20, 180, 180), (130, 130, 20), (10, 10, 90), (110, 20, 90)
+
+
+def test_misread_catalog_numbers_and_names_still_pair_and_sleeves_join_their_record(svc, monkeypatch):
+    """Decision 93, from real reads: a single's sides whose catalog numbers were misread (Fernwood 109 read F-175 and
+    54-109, the company once as FERAWOOD), and a picture sleeve beside its record, then the sleeve's back."""
+    monkeypatch.setitem(READS, PINK, {"artist": "Thomas Wayne with the DeLons", "title": "Tragedy", "label": "FERNWOOD RECORDS", "catno": "F-175"})
+    monkeypatch.setitem(READS, TEAL, {"artist": "THOMAS WAYNE With the DeLons", "title": "Saturday Date", "label": "FERAWOOD RECORDS", "catno": "54-109"})
+    monkeypatch.setitem(READS, OLIVE, {"artist": "Claudia Whitten", "title": "Give Me All the Love You've Got", "side": "A", "label": "Skillet Records"})
+    monkeypatch.setitem(READS, NAVY, {"artist": "Claudia Whitten", "title": "Sing Me All the Love You've Got", "label": "Skillet Records", "catno": "127"})
+    monkeypatch.setitem(READS, PLUM, {"artist": "CLAUDIA WHITTEN", "title": "Sing Me All the Love You've Got", "label": "Skillet", "catno": "127"})
+    send(svc, (PINK, (250, 300), "label"), (OLIVE, (750, 300), "label"), (NAVY, (500, 750), "cover"))
+    send(svc, (TEAL, (250, 300), "label"), (PLUM, (500, 750), "cover"))
+    recs = page(svc)["records"]
+    assert len(recs) == 2
+    wayne = next(r for r in recs if r["artist"].lower().startswith("thomas"))
+    assert sorted(s["title"] for s in wayne["sides"]) == ["Saturday Date", "Tragedy"]
+    whitten = next(r for r in recs if r["artist"] == "Claudia Whitten")
+    assert whitten["kind"] == '7"' and [s["type"] for s in whitten["sides"]].count("cover") == 2
+    assert [s.get("side") for s in whitten["sides"] if s["type"] == "label"] == ["A"]
+
+
+def test_a_company_alone_never_pairs_when_two_records_fit(svc, monkeypatch):
+    monkeypatch.setitem(READS, PINK, {"artist": "Rick Nelson", "title": "Lonesome Town", "label": "Imperial", "catno": "5545"})
+    monkeypatch.setitem(READS, TEAL, {"artist": "Rick Nelson", "title": "Hello Mary Lou", "label": "Imperial", "catno": "5741"})
+    monkeypatch.setitem(READS, OLIVE, {"artist": "Rick Nelson", "title": "Travelin' Man", "label": "Imperial", "catno": "9999"})
+    send(svc, (PINK, (250, 300), "label"), (TEAL, (750, 300), "label"))
+    send(svc, (OLIVE, (250, 300), "label"))                          # either could be its other side: neither
+    assert sorted(len(r["sides"]) for r in page(svc)["records"]) == [1, 1, 1]
+
+
+def test_names_and_titles_read_a_little_differently_are_the_same():
+    from needlestack.intake.service import _alike, company, norm, same_title
+    assert _alike(norm("Shirley & Squirrely"), norm("Shirley & Squirrelly")) and not _alike(norm("Jerry Wallace"), norm("The Soul Surfers"))
+    assert company("DeLite RECORDS") == company("De-Lite") and company("GRT") == "grt"
+    assert same_title("Sing Me All the Love You've Got", "GIVE ME ALL THE LOVE YOU'VE GOT")
+    assert same_title("A Happy Guy", "Don't Break My Breath / A Word / A Happy Guy") and not same_title("Tragedy", "Saturday Date")
+    assert catno_core("No. 31656") == "31656"
+
+
 def test_catalog_number_matching():
     assert catno_core("BUY 50 A") == catno_core("buy-50-b") == "buy50"
     assert _near("tc2140", "tc214") and _near("ms117", "mms117") and not _near("tc2140", "pb6000") and not _near("", "x")
