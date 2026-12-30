@@ -567,9 +567,9 @@ def test_an_unnamed_break_is_announced_after_the_hold(tmp_path):
     assert [d["index"] for d in r.ev("track.started")] == [0, 1]
 
 
-def test_compare_reads_the_bridge_feed_like_the_prototype_writes_it():
-    """The prototype's feed: plays mirrored by the bridge without a status or record ids, labelled later by
-    another source; a run-out blip; and a shadow that split a song on a quiet passage."""
+def test_compare_reads_a_feed_without_statuses_labelled_by_another_source():
+    """A real feed mirrored from elsewhere: plays without a status or record ids, labelled later by another
+    source; a run-out blip; and a shadow that split a song on a quiet passage."""
     from needlestack.identifier import compare
 
     def ev(ts, typ, src, **d):

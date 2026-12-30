@@ -9,8 +9,8 @@ how long after its track started each name came (the shadow's latency against th
 listed: a play only one identifier heard is a segmentation difference. Rejected plays (too short to keep: needle
 drops, run-out blips) are left out on both sides.
 
-A play.labelled from any source names the play with that id (the prototype's bridge mirrors plays and its
-identifier labels them). A play.ended without a status (the bridge's) gets one: labelled once a label arrives,
+A play.labelled from any source names the play with that id (a feed mirrored from another system may label its
+plays from a separate source). A play.ended without a status (such a mirror's) gets one: labelled once a label arrives,
 rejected under RETAIN_MIN_S, else pending.
 """
 from __future__ import annotations
