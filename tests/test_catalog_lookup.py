@@ -154,3 +154,33 @@ def test_the_cli_looks_an_item_up_and_says_how_to_answer(rig):
     assert f"needlestack review {q['id']} LINK" in text
     code, text = rig.cli("review", q["id"], link)
     assert code == 0 and rig.svc.store.get(GYBR)["status"] == "confirmed"
+
+
+class _Discogs:
+    def __init__(self, by_number):
+        self.by_number, self.asked = by_number, []
+
+    def by_catno(self, catno, artist=""):
+        return [{"ref": "discogs:1", "artist": self.by_number, "title": "Whatever"}]
+
+    def search(self, artist, title):
+        return []
+
+    def release_with(self, artist, songs, single=False):
+        self.asked.append(songs)
+        return "discogs:2", False
+
+
+class _Resolver:
+    def __init__(self, src):
+        self.sources, self.lookups = {"discogs": src}, ["discogs"]
+
+
+@pytest.mark.parametrize("by_number, searched", [("Burl Ives", True), ("Sam Cooke", False)])
+def test_a_misread_number_finding_someone_elses_record_still_searches_by_song(by_number, searched):
+    """From real intake photos: a misread catalog number found another artist's record, and that stopped the search
+    by artist and song that would have found the single."""
+    src = _Discogs(by_number)
+    ev = {"heard": [], "printed": {"artist": "Sam Cooke", "catno": "3-106", "kind": '7"'}, "songs": ["Win Your Love for Me"]}
+    found = L.gather(_Resolver(src), ev, [])
+    assert bool(src.asked) == searched and ("discogs:2" in found) == searched and "discogs:1" in found
