@@ -384,7 +384,7 @@ def test_cover_is_sent_before_the_screen_that_uses_it(monkeypatch):
     h.step()
     assert panel.shows()[-1]["screen"]["art"] is None      # drawn at once, without the cover
     for t in list(__import__("threading").enumerate()):
-        if t.name != "MainThread" and t.daemon:
+        if t.name == "panel-art":                            # the cover fetch only: other tests leave threads behind
             t.join(2)
     h.step()
     kinds = [f["t"] for f in panel.sent]

@@ -202,7 +202,7 @@ class Host:
         url = art.resolve(self.m.image(), self.art_base)
         if url and aid not in self._fetching:
             self._fetching.add(aid)
-            threading.Thread(target=self._fetch, args=(aid, url), daemon=True).start()
+            threading.Thread(target=self._fetch, args=(aid, url), daemon=True, name="panel-art").start()
         return dict(screen, art=None)              # draw without it now; the cover follows
 
     def _fetch(self, aid, url):
