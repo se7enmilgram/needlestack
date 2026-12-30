@@ -33,7 +33,8 @@ if(live.querySelector('[data-busy]')){if(!live.querySelector('form[data-dirty]')
 
 
 def _crop(file):
-    return f'<img src="/intake/crops/{e(file)}" alt="" loading="lazy">' if file else '<span class="thumb"></span>'
+    return (f'<img src="/intake/crops/{e(file)}" alt="" loading="lazy" data-zoom="" title="Tap to magnify">' if file
+            else '<span class="thumb"></span>')
 
 
 def _side_row(s, kind):

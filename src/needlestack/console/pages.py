@@ -7,7 +7,7 @@ import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-CSS = """[hidden]{display:none!important}body{font:15px/1.45 system-ui,sans-serif;margin:0;background:#111;color:#eee}
+CSS = """[hidden]{display:none!important}img[data-zoom]{cursor:zoom-in}#nszoom{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.94);display:flex;flex-direction:column}#nszoom .zw{flex:1;overflow:auto;display:flex;align-items:center;justify-content:center;-webkit-overflow-scrolling:touch}#nszoom.big .zw{display:block;cursor:grab}#nszoom img{max-width:100vw;max-height:calc(100vh - 3.5em);object-fit:contain;cursor:zoom-in;user-select:none;-webkit-user-drag:none}#nszoom.big img{max-width:none;max-height:none;cursor:zoom-out}#nszoom .zx{position:absolute;top:.3em;right:.3em;z-index:2;font-size:1.5em;line-height:1;padding:.2em .5em;border-radius:6px;background:#333;color:#eee;border:1px solid #555}#nszoom .zh{text-align:center;padding:.5em;color:#aaa;font-size:.9em}body{font:15px/1.45 system-ui,sans-serif;margin:0;background:#111;color:#eee}
 header{display:flex;flex-wrap:wrap;gap:.4em 1em;align-items:center;padding:.6em 1em;background:#1c1c1c;border-bottom:1px solid #333}
 header b{margin-right:auto}a{color:#9cf}nav a{margin-right:.8em}main{padding:1em;max-width:52em}
 .card{background:#1c1c1c;border:1px solid #333;border-radius:8px;padding:.7em .9em;margin:.6em 0}
@@ -68,6 +68,27 @@ if(f.classList.contains('addreq')&&u.searchParams.get('err')!=='1'){f.reset();f.
 await nsLive()}catch(_){f.submit();return}if(b&&!f.closest('#live'))b.disabled=f.classList.contains('addreq')})</script>"""
 
 
+# the magnifier (any img with data-zoom: the full-size image, or "" = its own src). Outside #live, so a refresh
+# doesn't close it. Tap: full screen; tap again: magnified at that spot (drag or swipe to move); tap: back to fit.
+ZOOM = """<div id="nszoom" hidden><button type="button" class="zx" aria-label="Close">×</button><div class="zw"><img alt=""></div>
+<div class="zh">Tap the photo to magnify that spot · drag to move · tap again to fit · × or Esc closes</div></div>
+<script>(()=>{const z=document.getElementById('nszoom'),w=z.querySelector('.zw'),im=w.querySelector('img');let big=false,drag=null,moved=false;
+function fit(){big=false;z.classList.remove('big');im.style.width=''}
+function open(src){im.src=src;fit();z.hidden=false;document.body.style.overflow='hidden'}
+function close(){z.hidden=true;im.removeAttribute('src');document.body.style.overflow=''}
+document.addEventListener('click',ev=>{const t=ev.target.closest&&ev.target.closest('img[data-zoom]');if(!t||z.contains(t))return;
+ev.preventDefault();open(t.dataset.zoom||t.currentSrc||t.src)});
+im.addEventListener('click',ev=>{ev.stopPropagation();if(moved){moved=false;return}if(big){fit();return}
+const r=im.getBoundingClientRect(),fx=(ev.clientX-r.left)/r.width,fy=(ev.clientY-r.top)/r.height;
+big=true;z.classList.add('big');im.style.width=Math.max(r.width*2.5,im.naturalWidth||0)+'px';
+requestAnimationFrame(()=>{w.scrollLeft=fx*im.offsetWidth-w.clientWidth/2;w.scrollTop=fy*im.offsetHeight-w.clientHeight/2})});
+w.addEventListener('mousedown',ev=>{if(!big)return;drag={x:ev.clientX,y:ev.clientY,l:w.scrollLeft,t:w.scrollTop};moved=false;ev.preventDefault()});
+addEventListener('mousemove',ev=>{if(!drag)return;const dx=ev.clientX-drag.x,dy=ev.clientY-drag.y;if(Math.abs(dx)+Math.abs(dy)>5)moved=true;
+w.scrollLeft=drag.l-dx;w.scrollTop=drag.t-dy});addEventListener('mouseup',()=>{drag=null});
+w.addEventListener('click',ev=>{if(ev.target===w&&!moved)close()});z.querySelector('.zx').addEventListener('click',close);
+document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&!z.hidden)close()})})()</script>"""
+
+
 def e(s):
     return html.escape("" if s is None else str(s), quote=True)
 
@@ -85,7 +106,7 @@ if(r.ok){{document.getElementById('live').innerHTML=await r.text()}}}}catch(_){{
     cls = ' class="wide"' if wide else ""
     return (f'<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<meta name="robots" content="noindex"><title>{e(title)}</title><style>{CSS}</style></head><body>'
-            f'<header><b>{e(title)}</b>{links}</header><main{cls}>{note}{body}</main>{js}{script}</body></html>')
+            f'<header><b>{e(title)}</b>{links}</header><main{cls}>{note}{body}</main>{ZOOM if nav else ""}{js}{script}</body></html>')
 
 
 def login(title, msg=None):

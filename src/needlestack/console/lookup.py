@@ -116,7 +116,8 @@ def photo_read(r, csrf):
         it = s["item"]
         tools = (_btn(_act("intake", "items", it, "rotate"), "↻", csrf, by="90", **{"from": "review"})
                  + _btn(_act("intake", "items", it, "read"), "read again", csrf, **{"from": "review"}))
-        src = f'<img src="/intake/crops/{e(s["crop"])}" alt="" loading="lazy">' if s.get("crop") else '<span class="thumb"></span>'
+        src = (f'<img src="/intake/crops/{e(s["crop"])}" alt="" loading="lazy" data-zoom="" title="Tap to magnify">'
+               if s.get("crop") else '<span class="thumb"></span>')
         crops.append(f'<div class="crop">{src}<div class="row">{tools}</div>'
                      + ('<span class="busy" data-busy>reading…</span>' if s["status"] == "reading" else "") + "</div>")
     busy = r["status"] == "reading"

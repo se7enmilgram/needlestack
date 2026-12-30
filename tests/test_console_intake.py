@@ -43,6 +43,8 @@ def test_intake_page_lists_records_to_check_and_whats_filed(console):  # noqa: F
     console.login()
     st, _, body = console.req("GET", "/intake")
     assert st == 200 and 'href="/intake"' in body and 'capture="environment"' in body and "&lt;b&gt;Ian Dury" in body
+    assert 'src="/intake/crops/11-r0.jpg" alt="" loading="lazy" data-zoom=""' in body   # the magnifier opens it
+    assert body.count('id="nszoom"') == 1
     assert 'src="/intake/crops/11-r0.jpg"' in body and 'name="title_15" value="Common as Muck"' in body
     assert 'formaction="/intake/7/file"' in body and 'action="/intake/items/15/rotate"' in body and 'action="/intake/7/merge"' in body
     assert "data-busy" in body                                      # a photo is still being read: the page polls
