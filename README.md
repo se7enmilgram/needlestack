@@ -116,7 +116,7 @@ export NEEDLESTACK_CONFIG=$PWD/needlestack.toml
 ## Develop
 
 ```sh
-sh tools/ci.sh                 # venv, install, full test suite (needs Python 3.11+)
+sh tools/ci.sh                 # venv, install, full test suite in parallel (needs Python 3.11+)
 .venv/bin/pytest -k webapi     # a subset
 docker build -t needlestack .  # the components image (web-api by default; catalog: python -m needlestack.catalog.server)
 ```

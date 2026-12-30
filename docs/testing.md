@@ -2,7 +2,7 @@
 
 **Rule: nothing crosses a component boundary unless a contract test covers it.** Every event, API body, shared file
 (`catalog.json`, `now`), and config section has a schema, valid **and** invalid fixtures, docs, and tests from both
-sides. Run: `sh tools/ci.sh` (or `.venv/bin/pytest`).
+sides. Run: `sh tools/ci.sh` (or `.venv/bin/pytest -n auto`: in parallel, one worker per core; plain `pytest` runs them one at a time, about 4 minutes). Tests must not share fixed ports, paths or global state, so they can run side by side.
 
 ## Layout
 
