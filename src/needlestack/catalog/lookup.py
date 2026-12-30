@@ -31,7 +31,7 @@ SAME_NUMBER = 2              # pressings fetched per title a catalog number find
 BEST_MIN, BEST_GAP = 0.45, 0.12
 SINGLES = ('7"', '10"')
 # where a ref came from, most telling first: the order records are fetched in when there are more than MOST
-PRIORITY = ("catno", "songs", "title", "album", "artist")
+PRIORITY = ("songs", "catno", "title", "album", "artist")   # songs: checked to carry every printed song
 
 
 def _bare(t):

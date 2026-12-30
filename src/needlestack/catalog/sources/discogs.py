@@ -123,7 +123,13 @@ class Discogs:
             lists.append([r["id"] for r in d.get("results", [])])
             complete = complete and (d.get("pagination") or {}).get("items", 0) <= per_page
         common = [i for i in lists[0] if all(i in rest for rest in lists[1:])]
-        for rid in list(dict.fromkeys(common + [i for ids in lists for i in ids]))[:fetch]:
+        both = []
+        if len(titles) >= 2 and len(common) < fetch:           # free text with every song ranks the single above the
+            bare = [re.sub(r"\s*[\(\[][^\)\]]*[\)\]]", "", t).strip() or t for t in titles]   # compilations
+            d = self._get("database/search", type="release", format="Vinyl", q=" ".join([artist] + bare),
+                          per_page=10) or {}
+            both = [r["id"] for r in d.get("results", [])]
+        for rid in list(dict.fromkeys(common + both + [i for ids in lists for i in ids]))[:fetch]:
             try:
                 d = self.draft(f"discogs:{rid}")
             except SourceError:

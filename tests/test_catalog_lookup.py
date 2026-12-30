@@ -251,3 +251,25 @@ def test_a_loose_number_match_counts_half_and_a_singles_two_sides_count_extra():
     assert b - a >= L.BEST_GAP and b >= L.BEST_MIN
     exact = {**lp, "pressing": {"catnos": ["3-106"]}}
     assert "catalog number 3-106" in L._score(exact, ev, {"catno"}, {})[2]
+
+
+def test_a_song_hit_is_looked_at_even_when_a_short_number_finds_a_page_of_strangers():
+    """From real intake photos: "50" (misread) found ten other records, which filled the candidates before the single
+    the song search had found was looked at."""
+    class Flood(_Discogs):
+        def by_catno(self, catno, artist=""):
+            return [{"ref": f"discogs:{i}", "artist": f"Stranger {i}", "title": f"Record {i}"} for i in range(1, 20)]
+
+        def release_with(self, artist, songs, single=False):
+            return "discogs:99", False
+
+        def draft(self, ref, songs=()):
+            if ref == "discogs:99":
+                return {"id": ref, "artist": "Sam Cooke", "title": "Win Your Love for Me", "kind": '7"', "vinyl": True,
+                        "tracks": [{"n": "A", "title": "Win Your Love for Me"}, {"n": "B", "title": "Love Song from \"Houseboat\""}]}
+            return {"id": ref, "artist": "Stranger", "title": ref, "kind": "LP", "vinyl": True, "tracks": [{"n": "A1", "title": "x"}]}
+
+    ev = {"heard": [], "printed": {"artist": "Sam Cooke", "catno": "50", "kind": '7"'},
+          "songs": ["Win Your Love for Me", "Love Song from \"Houseboat\""]}
+    opts, best, _ = L.run(_Resolver(Flood("x")), ev)
+    assert best == "discogs:99" and opts[0]["ref"] == "discogs:99"
