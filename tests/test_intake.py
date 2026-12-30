@@ -376,13 +376,15 @@ class PromoReader(FakeReader):
     def read(self, image, kind):
         c = image.getpixel((image.width // 2, image.height // 2))
         out = {"artist": "The Blue Emotions", "title": "Sincerely", "label": "Ambient Sound", "catno": "ZS4 03409"}
-        return {**out, "promo": True} if c[0] > 100 else {**out, "sound": "mono"} if c[2] > 100 else out
+        if c[2] > 100:                                   # the other side: its number only as the matrix
+            return {**{k: v for k, v in out.items() if k != "catno"}, "promo": True, "matrix": "ZS4 03409-3"}
+        return {**out, "promo": True} if c[0] > 100 else out
 
 
 def test_a_promo_with_the_same_song_on_both_sides_is_one_record(svc):
     svc.reader = PromoReader()
     send(svc, (RED, (250, 300), "label"))
-    send(svc, (RED, (750, 300), "label"))                 # both promos: one record
+    send(svc, (BLUE, (750, 300), "label"))                # both promos (the other read with only a matrix): one record
     assert len(page(svc)["records"]) == 1
 
 

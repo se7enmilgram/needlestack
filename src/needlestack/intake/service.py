@@ -332,7 +332,8 @@ class IntakeService:
             if (a["title"] or "").strip().lower() == (b["title"] or "").strip().lower():
                 ra, rb = json.loads(a["read"] or "{}"), json.loads(b["read"] or "{}")
                 one = (ra.get("promo") and rb.get("promo")) or {ra.get("sound"), rb.get("sound")} == {"stereo", "mono"}
-                return 3 if one and cat else 0           # a promo's same song both sides (stereo/mono); else two copies
+                mx = _near(catno_core(ra.get("matrix") or ra.get("catno")), catno_core(rb.get("matrix") or rb.get("catno")))
+                return 3 if one and (cat or mx) else 0   # a promo's same song both sides (stereo/mono); else two copies
             if a["side"] and a["side"] == b["side"] and json.loads(a["read"] or "{}").get("side") \
                     and json.loads(b["read"] or "{}").get("side"):
                 return 0                                 # both say they're side A: two singles
