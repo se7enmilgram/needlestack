@@ -176,10 +176,11 @@ class _Resolver:
         self.sources, self.lookups = {"discogs": src}, ["discogs"]
 
 
-@pytest.mark.parametrize("by_number, searched", [("Burl Ives", True), ("Sam Cooke", False)])
-def test_a_misread_number_finding_someone_elses_record_still_searches_by_song(by_number, searched):
-    """From real intake photos: a misread catalog number found another artist's record, and that stopped the search
-    by artist and song that would have found the single."""
+@pytest.mark.parametrize("by_number", ["Burl Ives", "Sam Cooke"])
+def test_a_number_finding_a_record_still_searches_by_song(by_number):
+    """From real intake photos: a misread catalog number found another record (someone else's, or another of the
+    artist's: Discogs matches numbers loosely), and that stopped the search by song that would have found the single."""
+    searched = True
     src = _Discogs(by_number)
     ev = {"heard": [], "printed": {"artist": "Sam Cooke", "catno": "3-106", "kind": '7"'}, "songs": ["Win Your Love for Me"]}
     found = L.gather(_Resolver(src), ev, [])
@@ -201,3 +202,34 @@ def test_the_pressing_whose_numbers_and_label_are_on_the_photo_is_ahead_of_other
     assert "label ATLANTIC RECORDS as on this pressing" in why
     found = L._score(us, ev, {"catno"}, {})[2]                       # found by its number already: counted once
     assert not any("on this pressing" in r and r.startswith("catalog number") for r in found)
+
+
+class _Pressings(_Discogs):
+    def __init__(self, drafts):
+        super().__init__("Kool & the Gang")
+        self.drafts = drafts
+
+    def by_catno(self, catno, artist=""):
+        return [{"ref": f"discogs:{i}", "artist": d["artist"], "title": d["title"]} for i, d in self.drafts.items()]
+
+    def release_with(self, artist, songs, single=False):
+        return None, False
+
+    def draft(self, ref, songs=()):
+        d = self.drafts[int(ref.split(":")[1])]
+        return {"id": ref, "kind": '7"', "vinyl": True, **d}
+
+
+def _single(title, *songs):
+    return {"artist": "Kool & the Gang", "title": title, "tracks": [{"n": n, "title": t} for n, t in zip("ABCD", songs)]}
+
+
+@pytest.mark.parametrize("second, best", [(_single("Joanna / Place for Us", "Joanna", "Place for Us"), True),
+                                          (_single("Joanna EP", "Joanna", "Place for Us", "Tonight"), False)])
+def test_pressings_of_one_record_dont_keep_it_from_being_best(second, best):
+    """From real intake photos: three pressings of one single tied, titled differently, so none was best."""
+    src = _Pressings({1: _single("Joanna", "Joanna", "Place for Us"), 2: second})
+    ev = {"heard": [], "printed": {"artist": "Kool & the Gang", "catno": "DE 829", "kind": '7"'},
+          "songs": ["Joanna", "Place for Us"]}
+    opts, got, _ = L.run(_Resolver(src), ev)
+    assert len(opts) == 2 and abs(opts[0]["score"] - opts[1]["score"]) < 0.01 and bool(got) == best

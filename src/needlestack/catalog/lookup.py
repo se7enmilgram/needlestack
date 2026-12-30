@@ -87,7 +87,6 @@ def gather(resolver, ev, notes):
     artist, printed = artist_of(ev), ev.get("printed", {})
     srcs = {n: resolver.sources[n] for n in resolver.lookups}
     cat = catno_core(printed.get("catno"))
-    theirs = False                                     # the number found a record by this artist (not just anyone's)
     if cat:
         for n in ("discogs", "musicbrainz"):
             if n in srcs and hasattr(srcs[n], "by_catno"):
@@ -97,7 +96,6 @@ def gather(resolver, ev, notes):
                     per[k] += 1
                     if per[k] <= SAME_NUMBER:              # the rest are the same record: not worth a request each
                         add(h["ref"], "catno", h)
-                    theirs = theirs or bool(artist and same(main_artist(h.get("artist") or ""), main_artist(artist)))
     if not artist:
         if not found:
             notes.append("no artist to search for: say who it is (or take a photo of the label)")
@@ -120,8 +118,8 @@ def gather(resolver, ev, notes):
                 add(h["ref"], how, h)
     songs = songs_of(ev)
     if songs and artist != VARIOUS:
-        if "discogs" in srcs and not theirs:             # the number found their record: the song search is slower and
-            #                                               vaguer. A misread number finds someone else's: search anyway
+        if "discogs" in srcs:                            # always: a misread number finds someone else's record, or a
+            #                                               different one of theirs (Discogs matches numbers loosely)
             single = printed.get("kind") in SINGLES or (len(songs) <= 2 and not ev.get("secs", 0) > 600 and not printed.get("title"))
             got = safely("discogs by song", lambda: srcs["discogs"].release_with(artist, songs[:4], single=single and len(songs) <= 2))
             if got and got[0]:
@@ -247,7 +245,8 @@ def run(resolver, ev, known=None, most=MOST):
                     **({"thumb": thumb} if thumb and thumb.startswith("https://") else {}),
                     **({"url": ref_url(o["ref"])} if ref_url(o["ref"]) else {}),
                     **({"record_id": rid} if rid else {}), **({"side": side} if side else {}),
-                    "score": score, "reasons": reasons or ["found by name"], "_vinyl": d.get("vinyl") is not False})
+                    "score": score, "reasons": reasons or ["found by name"], "_vinyl": d.get("vinyl") is not False,
+                    "_same": (norm(main_artist(d["artist"])), frozenset(norm(_bare(t["title"])) for t in d["tracks"]))})
     out.sort(key=lambda o: (-o["score"], o["artist"].lower(), o["title"].lower()))
     seen, kept = {}, []
     for o in out:                                              # pressings of one record read alike: list the best one
@@ -263,10 +262,11 @@ def run(resolver, ev, known=None, most=MOST):
             o["reasons"].append(f"{n} other pressing{'s' if n > 1 else ''} like it")
     out = kept
     best = None
-    if out and out[0]["score"] >= BEST_MIN and out[0]["_vinyl"] and (len(out) == 1 or out[0]["score"] - out[1]["score"] >= BEST_GAP):
+    rivals = [o for o in out[1:] if not out or o["_same"] != out[0]["_same"]]    # another pressing of it is no rival
+    if out and out[0]["score"] >= BEST_MIN and out[0]["_vinyl"] and (not rivals or out[0]["score"] - rivals[0]["score"] >= BEST_GAP):
         best = out[0]["ref"]                                   # never a CD-only edition: this is a vinyl library
     for o in out:
-        del o["_vinyl"]
+        del o["_vinyl"], o["_same"]
     if not out and not notes:
         notes.append("nothing found on " + ", ".join(resolver.lookups) + ": search by name, or paste a link")
     return out, best, notes
