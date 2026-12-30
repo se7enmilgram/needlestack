@@ -84,6 +84,20 @@ def test_whats_printed_finds_the_pressing_by_its_catalog_number(tmp_path):
     rig.stop()
 
 
+def test_a_photo_with_no_catalog_number_hit_is_searched_by_its_artist_and_songs(tmp_path):
+    """From real intake photos: ABBA, the Everly Brothers... found nothing, "no artist to search for", because the
+    artist printed on the label wasn't read from the lookup's printed fields."""
+    rig = Rig(tmp_path, lookups=["musicbrainz", "discogs"])
+    body = {"for": "intake:6", "intake": 6, "artist": "Elton John", "catno": "ZZ-0000", "kind": '7"',
+            "songs": ["Candle in the Wind", "Bennie and the Jets"]}
+    assert rig.call("POST", "/lookups", body, op="lookupRecord")[0] == 202
+    lk = looked(rig, "intake:6")
+    assert not any("no artist to search for" in n for n in lk["notes"])
+    assert any("Elton" in u and "catno" not in u for u, _ in rig.net.calls)         # searched by who it is, not just the number
+    assert L.artist_of({"printed": {"artist": "ABBA"}, "heard": []}) == "ABBA"
+    rig.stop()
+
+
 def test_songs_on_the_labels_count_and_a_kind_that_doesnt_fit_is_marked_down():
     d = {"id": GYBR, "artist": "Elton John", "title": "Goodbye Yellow Brick Road", "kind": "LP", "vinyl": True,
          "tracks": [{"n": "A1", "title": "Candle in the Wind"}, {"n": "A2", "title": "Bennie and the Jets"}]}

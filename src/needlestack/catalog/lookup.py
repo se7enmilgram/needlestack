@@ -45,8 +45,9 @@ def catno_core(c):
 def artist_of(ev):
     """The artist to search for: as printed, else whoever most of the heard songs are by (Various Artists when nobody
     has most of them: a compilation)."""
-    if ev.get("artist"):
-        return ev["artist"]
+    a = ev.get("artist") or (ev.get("printed") or {}).get("artist")     # a photo's lookup: printed on its label
+    if a:
+        return a
     names = [main_artist(h[1]) for h in ev.get("heard", []) + ev.get("flip", []) if h[1]]
     if not names:
         return ""
