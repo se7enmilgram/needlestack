@@ -26,7 +26,7 @@ The first question is the machine's role:
 | Role | Runs | Optional |
 |---|---|---|
 | `single` | everything on one machine: web-api, catalog, prints, capture, identifier | archive, sessions, public, publisher, hls, relay, outputs, ha, mqtt, intake, panel, console |
-| `turntable` | the machine with the audio input: prints, capture, identifier | panel |
+| `turntable` | the machine with the audio input: prints, capture, identifier (no [site]: only server-side components read it) | panel |
 | `server` | web-api, catalog | archive, sessions, public, publisher, hls, relay, outputs, ha, mqtt, intake, console |
 
 Each component that runs here gets `[urls] <name> = http://127.0.0.1:<port>`. When a component needs one that

@@ -384,7 +384,7 @@ def test_a_turntable_machine_asks_where_the_server_is(box):
     cfg = box.cfg()
     assert cfg["urls"]["web_api"] == "http://server.lan:8080" and cfg["urls"]["prints"] == "http://127.0.0.1:8087"
     state = json.loads((box.conf / "setup.state").read_text())
-    assert set(state["components"]) == {"site", "prints", "capture", "identifier"}
+    assert set(state["components"]) == {"prints", "capture", "identifier"}
     assert not (box.conf / "units/needlestack-catalog.service").exists()
 
 

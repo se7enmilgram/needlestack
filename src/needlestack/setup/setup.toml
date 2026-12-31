@@ -4,7 +4,7 @@
 [[component]]
 name = "site"
 summary = "Your site: its name and time zone"
-roles = ["single", "turntable", "server"]
+roles = ["single", "server"]   # the page, catalog, archive and console read it; the turntable side doesn't
 
 [[component.ask]]
 key = "site.title"
