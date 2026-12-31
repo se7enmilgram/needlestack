@@ -16,9 +16,9 @@ def component(pub):
     return Component("publisher", pub.active, actions=[
         Action("publish-now", "Publish now (only if something changed; done in a few seconds)",
                run=lambda: pub.step()[1]),
-        Action("republish", "Republish everything now (every file, every target)",
+        Action("republish", "Republish everything now (checks every file on every target, fixes any that differ)",
                run=lambda: pub.step(force=True)[1],
-               confirm="Rewrite every file (covers too) on every target and push now?"),
+               confirm="Check every file (covers too) on every target now, rewrite any that differ, and push?"),
         Action("show-changes", "Show what would change (writes nothing)", run=lambda: pub.step(dry=True)[1]),
     ])
 

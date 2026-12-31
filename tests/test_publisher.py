@@ -71,6 +71,17 @@ def test_a_dir_target_gets_the_bundle_and_a_second_run_is_a_304(tmp_path):
     assert pub.active()[0] == "green"
 
 
+def test_a_cover_replaced_under_the_same_name_is_rewritten(tmp_path):
+    site = tmp_path / "site"
+    pub, c = make(tmp_path, [DirTarget(site)])
+    pub.step()
+    real = c.__call__
+    c.__class__ = type("C2", (Catalog,), {"__call__": lambda self, url, h: (200, b"new cover", {}) if "/covers/" in url else real(url, h)})
+    c.doc = cat(title="Prince (1979)")
+    what, text = pub.step()
+    assert (site / "covers" / "abc.jpg").read_bytes() == b"new cover" and "1 cover(s) written" in text
+
+
 def test_only_play_data_waits_then_refreshes_daily(tmp_path):
     now = [1000.0]
     pub, c = make(tmp_path, [DirTarget(tmp_path / "site")], clock=lambda: now[0])

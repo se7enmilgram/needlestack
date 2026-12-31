@@ -113,7 +113,8 @@ class Publisher:
 
     # ---------- a run ----------
     def step(self, force=False, dry=False):
-        """-> (what, text). force: write every file and finish every target even if nothing changed."""
+        """-> (what, text). force: publish even if the catalog looks unchanged: every file on every target is checked
+        and any that differs is rewritten (then committed and pushed for git)."""
         self.read(fresh=force or dry)
         cat = self.doc
         if cat is None:
@@ -133,23 +134,22 @@ class Publisher:
         retry = any(not ok for _, ok, _ in self.results.values())
         if what in ("unchanged", "plays-later") and not retry:
             return what, "catalog unchanged" if what == "unchanged" else "only play data changed: served live by public"
-        return self.publish(cat, covers, what, force)
+        return self.publish(cat, covers, what)
 
-    def publish(self, cat, covers, what, force=False):
+    def publish(self, cat, covers, what):
         body = (json.dumps(cat, indent=1, ensure_ascii=False) + "\n").encode()
         page = page_files(self.p["page"])
         msg = f"Catalog: {cat['count']} records" + (" (daily play refresh)" if what == "plays-refresh" else "")
-        fetched, ok_all, wrote = {}, True, []
+        fetched, ok_all, wrote, covers_written = {}, True, [], 0
         for t in self.targets:
             try:
-                for c in covers:
-                    if force or not t.has(c):
-                        if c not in fetched:
-                            st, raw, _ = self.get(f"{self.cat}/{c}", {})
-                            if st != 200:
-                                raise RuntimeError(f"cover {c}: the catalog answered {st}")
-                            fetched[c] = raw
-                        t.write(c, fetched[c])
+                for c in covers:                    # every one: a cover replaced in the catalog keeps its name
+                    if c not in fetched:
+                        st, raw, _ = self.get(f"{self.cat}/{c}", {})
+                        if st != 200:
+                            raise RuntimeError(f"cover {c}: the catalog answered {st}")
+                        fetched[c] = raw
+                    covers_written += t.write(c, fetched[c])     # written only if its bytes changed
                 for rel, data in page:
                     t.write(rel, data)
                 t.write("catalog.json", body)
@@ -172,7 +172,7 @@ class Publisher:
                 purged = f"purge failed: {e}"
                 self.log(f"publisher: {purged}")
         text = (f"published {cat['count']} records to {', '.join(wrote)}" if wrote else "nothing to change on the targets") + \
-            (f" ({len(fetched)} cover(s) copied)" if fetched else "") + (f"; {purged}" if purged else "")
+            (f" ({covers_written} cover(s) written)" if covers_written else "") + (f"; {purged}" if purged else "")
         if not ok_all:
             text += "; a target failed (retried on the next run)"
         self.last = (self.clock(), what, text)

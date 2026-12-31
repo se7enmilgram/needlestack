@@ -18,7 +18,8 @@ Every `every_s` (60) it asks the catalog component (`[urls] catalog`) for `catal
   play statistics live from public (`/api/plays.json`), so a publish per play would only churn the target.
 - Anything else: it publishes. An empty catalog is refused.
 
-A publish writes, to each target: the covers it doesn't have yet (only files directly under `covers/`), the page
+A publish writes, to each target: every cover the catalog names, read again each time and written only when its
+bytes changed (a cover replaced in the catalog keeps its file name; only files directly under `covers/`), the page
 files (every file under `page`, hidden ones skipped), then `catalog.json`. One target failing never stops another;
 the failing one is retried on the next run, and status shows it yellow. After a publish that changed something it
 runs the `purge` action of the component named by `purge` (public, decision 79), so a CDN in front drops what changed.
@@ -41,6 +42,7 @@ Green with the record count; yellow while the catalog hasn't been read or a targ
 can't be read for 10 minutes. Details: the catalog, when it last published, each target's last result.
 
 - **Publish now (only if something changed; done in a few seconds)**: one run, now.
-- **Republish everything now**: every file (covers too) to every target, and a push, even if nothing changed (after a
-  target was reset). Asks first.
+- **Republish everything now**: publishes even if the catalog looks unchanged: every file (covers too) on every
+  target is checked and any that differs is rewritten, then committed and pushed for git (after a target was reset or
+  edited by hand). Asks first.
 - **Show what would change (writes nothing)**: the dry run, as the action's message.
