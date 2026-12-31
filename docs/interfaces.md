@@ -18,6 +18,10 @@ role has one implementation, and it gets in the way as soon as a second one appe
 The aim is to let a component say "I provide X" and "I consume Y", and to test X once for every provider, while
 keeping everything as plain data and configuration.
 
+An interface is an **extension of the contracts**, not a new kind of thing. The contracts already define the shapes
+(schemas, operations, event types). An interface groups some of them under a role and a version (`now/1`), says who
+may provide them and who consumes them, and has one conformance suite every provider runs.
+
 ## Principles
 
 1. **Light.** Interfaces are declarations in `contracts/`, bindings are configuration, compliance is tests.
@@ -29,6 +33,24 @@ keeping everything as plain data and configuration.
    (`postEvent`). Fan-out to end users (browsers, phones) is each consuming component's own job.
 4. **Strict out, tolerant in** (unchanged): producers are checked strictly, consumers ignore what they don't know.
 5. **Versions in the name.** `events/1`; a breaking change is `events/2`, and a provider may offer both for a while.
+6. **Every interface has a kind, and the kind sets its delivery rule** (below). Replay belongs to logs only.
+
+## Kinds of interface
+
+What a consumer that was down (or just started) needs depends on what the interface carries:
+
+| Kind | Carries | A consumer that missed some | Replay | Conformance checks |
+|---|---|---|---|---|
+| **log** | things that happened, in order | needs every one it missed, once | yes: from its stored position (`?since=<seq>`) | order, `seq` strictly increasing, resume from a position, `oldest_seq` reported so a gap is detectable |
+| **state** | how things are now | needs only the current value | no: fetch it again | the document validates; a change notice (SSE), where offered, is a hint and a reconnect means "fetch again" |
+| **stream** | live bytes | rejoins live; what played meanwhile is gone | no | the declared format (codec, rate, channels); reconnecting works |
+| **call** | a request to do something | the caller retries if it wants to | no | request and answer validate; each operation says whether a retry is safe |
+
+**The rule for consumers:** if a consumer needs *every* event (it counts, records or notifies), it consumes a **log**
+and keeps a position. If it only needs *the latest* (it shows what's playing), it consumes the **state**
+interface, or reads the log for the latest picture and doesn't care what it skipped (the output sinks'
+`latest_only`). A consumer that rebuilds its state by replaying recent events (the panel, public's RSS list) is a
+state consumer that happens to read the log; it keeps no position.
 
 ## Inventory: three kinds of boundary
 
@@ -46,15 +68,15 @@ keeping everything as plain data and configuration.
 
 ### Shared interfaces (candidates)
 
-| Interface | Operations / documents | Providers today | Consumers today |
-|---|---|---|---|
-| `component/1` | `getComponentStatus`, `runComponentAction` | every component (`x-component: any`) | console Components page, CLI |
-| `events/1` | `getEvents` (JSON + SSE, `?since=`), `postEvent`; `event` schema | web-api; `tests/fakes/feed.py` | outputs, panel, public, catalog, prints, archive, ha, mqtt |
-| `now/1` | `getNow` / `getPublicNow`; `now` schema | web-api (LAN), public (trimmed) | console, panel, the page, mqtt |
-| `catalog/1` (read) | `getCatalog`, `getRecord`, `getCover`; `catalog` schema | catalog component; a static `catalog.json` (Pages) | identifier, prints, panel, web-api, intake, archive keeper/export |
-| `take-index/1` | `getArchiveIndex`; `archive_index` schema | prints store; a file of the same shape | archive keeper |
-| `audio/1` | a PCM/MP3 stream: Icecast mount, `getCaptureAudio`, `getStream` (relay) | Icecast, capture tap, public relay | identifier, sessions, outputs |
-| `recent/1` | `getRecent` (RSS with the extension namespace) | public | feed readers, conformance |
+| Interface | Kind | Operations / documents | Providers today | Consumers today |
+|---|---|---|---|---|
+| `component/1` | state + call | `getComponentStatus` (state), `runComponentAction` (call) | every component (`x-component: any`) | console Components page, CLI |
+| `events/1` | log | `getEvents` (JSON + SSE, `?since=`), `postEvent`; `event` schema | web-api; `tests/fakes/feed.py` | with a position: catalog, outputs, ha, mqtt. Replaying recent events for their state: panel, public. Writing: identifier, prints. Reading during a session: sessions |
+| `now/1` | state | `getNow` / `getPublicNow`; `now` schema | web-api (LAN), public (trimmed) | console, panel, the page, mqtt |
+| `catalog/1` (read) | state | `getCatalog`, `getRecord`, `getCover`; `catalog` schema | catalog component; a static `catalog.json` (Pages) | identifier, prints, panel, web-api, intake, archive keeper/export |
+| `take-index/1` | state | `getArchiveIndex`; `archive_index` schema | prints store; a file of the same shape | archive keeper |
+| `audio/1` | stream | a PCM/MP3 stream: Icecast mount, `getCaptureAudio`, `getStream` (relay) | Icecast, capture tap, public relay | identifier, sessions, outputs |
+| `recent/1` | state | `getRecent` (RSS with the extension namespace) | public | feed readers, conformance |
 
 `audio/1` is the loosest: it describes a byte stream and its format, not JSON.
 
@@ -73,8 +95,8 @@ These are interfaces too, one process deep. They get the same treatment: a docum
 
 ## Mechanics
 
-1. **`contracts/interfaces.json`**: one entry per interface: name, version, the operations (by operationId), the
-   document schemas, the event types it carries, and a description.
+1. **`contracts/interfaces.json`**: one entry per interface: name, version, **kind** (log, state, stream, call),
+   the operations (by operationId), the document schemas, the event types it carries, and a description.
 2. **`x-interface`** on an operation that belongs to an interface; `x-component` stays for private operations. An
    interface operation can be served by any component that declares the interface.
 3. **Declarations**: each component's `Component(...)` gets `provides=[...]` and `consumes=[...]`, reported on
@@ -82,13 +104,20 @@ These are interfaces too, one process deep. They get the same treatment: a docum
 4. **Binding**: a consumer resolves an interface to a base URL from `[interfaces] <name> = "<url>"`, falling back to
    today's `[urls].<component>` for its default provider. Existing installs don't change.
 5. **Conformance per interface**: `tests/contract/interfaces/` holds one suite per interface, parametrized over every
-   provider in the tree (and the fakes). `tools/conformance.py` gains `kind = "interface"` to check a live provider.
+   provider in the tree (and the fakes), starting from the checks its kind requires (table above).
+   `tools/conformance.py` gains `kind = "interface"` to check a live provider.
 
 ## `events/1`: what it adds
 
-- **Consumer positions.** A follower keeps the last `seq` it processed in its own state, so delivery is at least
-  once across restarts, and `seq` is the idempotency key (no duplicate text message after a restart). Today a
-  follower without a position starts at the end and delivery is at most once.
+- **Consumer positions, as part of the contract.** They exist already, twice: the catalog keeps its last `seq` with
+  its data (`feed_seq`) and logs a gap when web-api has purged events it never saw; outputs, ha and mqtt share one
+  follower (`outputs/follow.py`) that keeps its position in `<data>/cursor.json`. `events/1` makes this the
+  interface's rule instead of two implementations: a consumer that needs every event stores its position, resumes
+  from it (delivery at least once across restarts, `seq` the idempotency key: no duplicate text message after a
+  restart), and reports a gap (`oldest_seq` past its position + 1) the same way. One shared follower in the core
+  library, used by every such consumer, and one conformance suite for it.
+- **Retention is part of it.** web-api keeps events 14 days by default; a consumer down longer than that has a gap,
+  and says so (the catalog's count of missed events is the model).
 - **Derived events.** A component may post its own event types (namespaced, e.g. `notify.*`) with `postEvent`;
   consumers filter by type. Nothing else is needed for components to talk through the feed.
 
@@ -96,7 +125,8 @@ These are interfaces too, one process deep. They get the same treatment: a docum
 
 Two planned components, web notifications to open pages and SMS to subscribers, both about "on air" moments.
 
-- Both **consume** `events/1` (with a position) and `now/1`, and **provide** `component/1`.
+- Both **consume** `events/1` (log, with a position: a missed "on air" must still be sent once) and `now/1`
+  (state), and **provide** `component/1`.
 - Each **owns its fan-out**: the web notifier keeps its connected or subscribed browsers and pushes over SSE or
   WebSocket (or Web Push); the SMS notifier keeps its subscribers and sends through its provider's own mechanisms
   (messaging service, opt-out handling, delivery callbacks). Retries live in each one's own outbox.
@@ -116,7 +146,8 @@ This is the order the proposal would be adopted in; none of it is built yet. (It
 earlier system, which finished at the 2026-12-28 cutover.)
 
 1. `component/1` (formalise what `any` already is) and `take-index/1` (two providers exist).
-2. `events/1` with consumer positions; move outputs onto it.
+2. `events/1`: the two existing position-keeping followers (catalog, outputs/ha/mqtt) become one shared
+   follower with the same resume and gap rules; then new log consumers (the notifiers) use it.
 3. `now/1` and `catalog/1` (static catalog.json as the second provider).
 4. The in-process hooks: protocols + testkit fakes + shared suites.
 5. New components (the notifiers) are written against interfaces from the start.
