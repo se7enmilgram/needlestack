@@ -106,17 +106,6 @@
           "default": "default",
           "description": "ALSA device, e.g. hw:1,0."
         },
-        "bitrate": {
-          "type": "integer",
-          "enum": [
-            128,
-            160,
-            192,
-            256,
-            320
-          ],
-          "default": 192
-        },
         "sample_rate": {
           "enum": [
             44100,
