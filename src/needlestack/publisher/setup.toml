@@ -9,7 +9,6 @@ optional = true
 enable = "publisher.enabled"
 needs = ["catalog"]
 commands = { git = "git" }
-notes = ["Where it publishes is [[publisher.targets]] in needlestack.toml (docs/publisher.md): a dir, a git work tree, or both."]
 run = { module = "needlestack.publisher", port = 8099 }
 
 [[component.ask]]
@@ -19,6 +18,23 @@ prompt = "The page's folder (index.html and scripts; empty = targets keep their 
 check = "needlestack.setup.checks:directory"
 
 [[component.ask]]
+key = "publisher.targets"
+kind = "table-list"
+prompt = "Where it publishes"
+help = ["dir = a directory public serves (its [public] site_dir); git = a work tree it commits to and pushes (Pages on any host)."]
+check = "needlestack.publisher.setup_checks:target"
+suggest = "needlestack.publisher.setup_checks:suggest_targets"
+fields = [
+  { name = "kind" },
+  { name = "path", prompt = "The directory, or the git work tree" },
+  { name = "subdir", prompt = "Inside it, where the site goes (e.g. docs; Enter for the top)" },
+  { name = "remote", when = "kind == 'git'" },
+  { name = "branch", when = "kind == 'git'", prompt = "Branch" },
+  { name = "mirrors", when = "kind == 'git'", prompt = "More remotes, pushed after, best effort (comma-separated)" },
+]
+
+[[component.ask]]
 key = "publisher.purge"
 kind = "text"
-prompt = "Purge after publishing: public's status URL (e.g. http://127.0.0.1:8095; empty = none)"
+prompt = "Purge after publishing: public's status URL (empty = none)"
+suggest = "needlestack.publisher.setup_checks:suggest_purge"

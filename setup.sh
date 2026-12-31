@@ -3,7 +3,7 @@
 # (`needlestack setup`), which asks what each component on this machine needs (docs/setup.md).
 #
 #   ./setup.sh                     everything for this machine; re-running keeps your answers as the defaults
-#   ./setup.sh catalog relay ...   only these components (the old step names work too: audio, discogs, features)
+#   ./setup.sh catalog relay ...   only these components (each is added to this machine if it wasn't)
 #   ./setup.sh --role turntable    this machine's role again: single (everything here), turntable, or server
 #   ./setup.sh --status            what runs here, whether it answers, which secrets are set
 #   ./setup.sh --list              every component and its roles

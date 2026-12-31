@@ -1,13 +1,86 @@
 {
   "component": [
-    {"name": "relay", "summary": "The stream sent on", "section": "relay", "roles": ["single", "server"], "optional": true,
-     "needs": ["stream"], "commands": {"ffmpeg": "ffmpeg"},
-     "run": {"module": "needlestack.relay.server", "port": 8098, "args": ["--data", "{data}/relay"]},
-     "ask": [{"key": "relay.target", "kind": "text"},
-             {"env": "NEEDLESTACK_RELAY_PASSWORD", "key": "relay.password", "kind": "secret"},
-             {"env": "NEEDLESTACK_WEBHOOK_", "key": "outputs.events.webhooks", "kind": "secret-list",
-              "check": "needlestack.setup.checks:webhook_url"},
-             {"key": "relay.enabled", "kind": "bool", "when": "relay.target != ''"}],
-     "test": [{"id": "level", "prompt": "Test?", "run": "needlestack.archive.setup_checks:level_test"}]}
+    {
+      "name": "relay",
+      "summary": "The stream sent on",
+      "section": "relay",
+      "roles": [
+        "single",
+        "server"
+      ],
+      "optional": true,
+      "needs": [
+        "stream"
+      ],
+      "commands": {
+        "ffmpeg": "ffmpeg"
+      },
+      "run": {
+        "module": "needlestack.relay.server",
+        "port": 8098,
+        "args": [
+          "--data",
+          "{data}/relay"
+        ]
+      },
+      "ask": [
+        {
+          "key": "relay.target",
+          "kind": "text"
+        },
+        {
+          "env": "NEEDLESTACK_RELAY_PASSWORD",
+          "key": "relay.password",
+          "kind": "secret"
+        },
+        {
+          "env": "NEEDLESTACK_WEBHOOK_",
+          "key": "outputs.events.webhooks",
+          "kind": "secret-list",
+          "check": "needlestack.setup.checks:webhook_url"
+        },
+        {
+          "key": "relay.enabled",
+          "kind": "bool",
+          "when": "relay.target != ''"
+        },
+        {
+          "key": "publisher.targets",
+          "kind": "table-list",
+          "check": "needlestack.publisher.setup_checks:target",
+          "fields": [
+            {
+              "name": "kind"
+            },
+            {
+              "name": "path"
+            },
+            {
+              "name": "remote",
+              "when": "kind == 'git'"
+            }
+          ]
+        },
+        {
+          "env": "NEEDLESTACK_INTAKE_API_KEY",
+          "key": "intake.reader.api_key_env",
+          "ref": "name",
+          "kind": "secret"
+        },
+        {
+          "key": "intake.reader.model",
+          "kind": "menu",
+          "options": "needlestack.intake.setup_checks:models",
+          "free": true
+        }
+      ],
+      "test": [
+        {
+          "id": "level",
+          "prompt": "Test?",
+          "run": "needlestack.archive.setup_checks:level_test"
+        }
+      ]
+    }
   ]
 }

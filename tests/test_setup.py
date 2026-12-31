@@ -20,6 +20,7 @@ from needlestack import setup as S
 from needlestack.archive import setup_checks as audio
 from needlestack.catalog import setup_checks as catalog_checks
 from needlestack.identifier import setup_checks as olaf
+from needlestack.intake import setup_checks as reader
 from needlestack.mqtt import setup_checks as mq
 from needlestack.setup import checks as common
 from needlestack.setup import wizard as W
@@ -322,14 +323,14 @@ def test_rerun_with_yes_changes_nothing_and_keeps_hand_edits(box):
     assert 'title = "Shelf"' in text and "# my own note" in text and "segment_s = 6   # longer segments" in text
 
 
-def test_one_component_later_adds_it_and_the_old_step_names_work(box):
+def test_one_component_later_adds_it(box):
     box(answers=SINGLE)
     assert box("mqtt", answers={"mqtt.broker": "mqtt://needlestack@broker.lan:1883", "NEEDLESTACK_MQTT_PASSWORD": "mq"}) == 0
     cfg = box.cfg()
     assert cfg["mqtt"]["enabled"] is True and cfg["mqtt"]["broker"] == "mqtt://needlestack@broker.lan:1883"
     assert "mqtt" in json.loads((box.conf / "setup.state").read_text())["components"]
     assert "not checked (offline)" in box.out and (box.conf / "units/needlestack-mqtt.service").exists()
-    assert box("audio", answers={"capture.device": "plughw:CARD=CODEC,DEV=0", "test:capture.level": False}) == 0
+    assert box("capture", answers={"capture.device": "plughw:CARD=CODEC,DEV=0", "test:capture.level": False}) == 0
     assert box.cfg()["capture"]["device"] == "plughw:CARD=CODEC,DEV=0"
     assert "catalog:" not in box.out                    # only the component asked for
 
@@ -432,3 +433,86 @@ def test_setup_sh_bootstraps_then_runs_the_wizard(tmp_path):
     assert "identifier" in r.stdout and (tmp_path / ".local/bin/needlestack").exists()
     r = subprocess.run(["bash", str(ROOT / "setup.sh"), "--help"], capture_output=True, text=True)
     assert r.returncode == 0 and "./setup.sh catalog relay" in r.stdout
+
+
+# ---------- tables: publisher targets, the intake reader ----------
+
+def git_tree(path, *remotes):
+    path.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(path)], check=True)
+    for r in remotes:
+        subprocess.run(["git", "-C", str(path), "remote", "add", r, f"https://forge.example/{r}.git"], check=True)
+    return path
+
+
+def test_publisher_targets_from_an_answers_file(box, tmp_path):
+    box(answers=SINGLE)
+    tree = git_tree(tmp_path / "pages", "origin", "mirror")
+    targets = [{"kind": "dir", "path": str(tmp_path / "site")},
+               {"kind": "git", "path": str(tree), "subdir": "docs", "mirrors": ["mirror"]}]
+    assert box("publisher", answers={"publisher.targets": targets}) == 0, box.out
+    cfg = box.cfg()
+    assert cfg["publisher"]["enabled"] is True and cfg["publisher"]["targets"][1]["subdir"] == "docs"
+    assert "will be made on the first publish" in box.out and "pushes to origin (never forced)" in box.out
+    assert "[[publisher.targets]]" in box.toml.read_text()
+    box("publisher", answers={"publisher.targets": [{"kind": "git", "path": str(tmp_path)}]})
+    assert "isn't a git work tree" in box.out and len(box.cfg()["publisher"]["targets"]) == 2   # refused: kept
+    box("publisher", answers={"publisher.targets": [{"kind": "ftp", "path": "x"}]})
+    assert "not saved" in box.out and len(box.cfg()["publisher"]["targets"]) == 2
+
+
+def test_publisher_suggests_publics_site_dir_and_purge(box, tmp_path):
+    site = tmp_path / "site"
+    assert box(answers={**SINGLE, "component:publisher": True, "public.site_dir": str(site)}) == 0, box.out
+    cfg = box.cfg()
+    assert cfg["publisher"]["targets"] == [{"kind": "dir", "path": str(site)}]
+    assert cfg["publisher"]["purge"] == "http://127.0.0.1:8095"
+
+
+def test_publisher_targets_typed_add_and_remove(box, tmp_path):
+    box(answers=SINGLE)
+    tree = git_tree(tmp_path / "pages", "origin")
+    typed = "\n".join(["", "add", "git", str(tree), "docs", "", "gh-pages", "", ""]) + "\n"
+    assert box("publisher", lines=typed) == 0, box.out
+    t = box.cfg()["publisher"]["targets"]
+    assert t == [{"kind": "git", "path": str(tree), "subdir": "docs", "branch": "gh-pages"}]
+    box("publisher", lines="\nremove 1\n\n\n")
+    assert box.cfg()["publisher"]["targets"] == []
+
+
+def test_the_intake_reader(box):
+    box(answers=SINGLE)
+    assert box("intake", answers={"intake.reader.kind": "openai_compat", "intake.reader.url": "http://127.0.0.1:8000/api/v1",
+                                  "NEEDLESTACK_INTAKE_API_KEY": "", "intake.reader.model": "Qwen3-VL-8B"}) == 0, box.out
+    r = box.cfg()["intake"]["reader"]
+    assert r["kind"] == "openai_compat" and r["model"] == "Qwen3-VL-8B" and r["api_key_env"] == ""
+    box("intake", answers={"NEEDLESTACK_INTAKE_API_KEY": "sk-s3cret"})
+    assert box.cfg()["intake"]["reader"]["api_key_env"] == "NEEDLESTACK_INTAKE_API_KEY"
+    assert "NEEDLESTACK_INTAKE_API_KEY=sk-s3cret" in box.secrets() and "sk-s3cret" not in box.toml.read_text()
+    box("intake", answers={"intake.reader.kind": "manual"})
+    assert "Vision model" not in box.out.split("intake:")[-1]
+
+
+def test_the_reader_menu_lists_the_servers_models():
+    class R(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+    seen = {}
+
+    def opener(req, timeout):
+        seen["url"], seen["auth"] = req.full_url, req.get_header("Authorization")
+        return R(b'{"data": [{"id": "qwen-vl"}, {"id": "llava"}]}')
+    ctx = type("C", (), {"get": lambda self, k: {"intake.reader.url": "http://h:8000/api/v1/",
+                                                   "intake.reader.api_key_env": "K"}[k],
+                         "secret": lambda self, n: "key-1"})()
+    assert reader.models(ctx, opener) == [{"value": "qwen-vl", "label": "qwen-vl"}, {"value": "llava", "label": "llava"}]
+    assert seen == {"url": "http://h:8000/api/v1/models", "auth": "Bearer key-1"}
+    assert reader.server("http://h:8000/api/v1", ctx, opener) == "2 model(s) there"
+
+
+def test_old_step_names_are_not_components(box):
+    with pytest.raises(SystemExit, match="unknown component"):
+        box("audio")

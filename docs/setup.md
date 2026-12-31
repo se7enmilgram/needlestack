@@ -12,8 +12,7 @@ setup (decision 101), so a new component needs no setup code.
 ./setup.sh --list               # every component, its roles, and whether it's optional
 ```
 
-The old step names still work: `audio` (capture), `discogs` (catalog), and `features` (web-api, identifier,
-public). After the first run, `needlestack setup ...` does the same as `./setup.sh ...`.
+After the first run, `needlestack setup ...` does the same as `./setup.sh ...`.
 
 - `--yes` keeps every current answer and skips the tests (the audio level test).
 - `--answers FILE` answers by id, from a TOML or JSON table (see below).
@@ -65,7 +64,7 @@ run = { module = "needlestack.catalog.server", port = 8081, after = ["web-api"] 
 
 [[component.ask]]
 key = "catalog.lookups"
-kind = "ordered"                       # text url int number bool choice ordered list secret secret-list device
+kind = "ordered"                       # text url int number bool choice ordered list menu secret secret-list table-list
 
 [[component.ask]]
 env = "NEEDLESTACK_DISCOGS_TOKEN"      # a secret: kept in secrets.env (with a key, the key is set to env:NAME)
@@ -91,6 +90,20 @@ A check is `fn(value, ctx)`. It returns a note, or raises `SetupCheckFailed` to 
 old value stays. A check that reaches out logs in or asks but never acts: the MQTT check connects and
 disconnects without publishing, a webhook gets no POST, and the relay is never test-connected.
 
+Kinds that need more than one line:
+
+- `menu`: a numbered list from `options` (`fn(ctx) -> [{value, label}]`): the capture inputs, or the intake
+  reader's models. With `free = true` a typed value works too, and with no menu (offline, or nothing found) it's a
+  plain question.
+- `secret`: kept in secrets.env. With a `key`, the key names it: `env:NAME`, or with `ref = "name"` just `NAME`
+  (`[intake.reader] api_key_env`). Enter keeps it, `none` removes it.
+- `secret-list`: numbered secrets (`NEEDLESTACK_WEBHOOK_1`, `_2`...) listed in an array key.
+- `table-list`: an array of tables such as `[[publisher.targets]]`. It shows the list, then takes `add` (asked
+  field by field from `fields`; a field's `when` sees the table's own fields, e.g. `kind == 'git'`),
+  `remove N`, `clear`, or Enter. `check` gets one table: a git target must be a work tree with the remotes it
+  names, and nothing is pushed. `suggest` offers tables while the list is empty: publisher offers public's
+  `site_dir`.
+
 `when` is a small expression over config keys: literals, `and` / `or` / `not`, `==`, `!=`, `in`, `<`, `>`.
 Nothing else is allowed.
 
@@ -102,7 +115,7 @@ The contract tests ([`tests/test_setup.py`](../tests/test_setup.py)) check that:
 
 ## Answers files
 
-Ids: a config key (`site.title`), a secret's env name (`NEEDLESTACK_DISCOGS_TOKEN`; a list for a secret-list
+Ids: a config key (`site.title`; a table-list takes the whole list), a secret's env name (`NEEDLESTACK_DISCOGS_TOKEN`; a list for a secret-list
 prefix such as `NEEDLESTACK_WEBHOOK_`), `role`, `component:NAME` (true/false), `url:NAME`, `test:NAME.ID`, and
 `apt`.
 
@@ -113,6 +126,10 @@ role = "turntable"
 "url:catalog" = "http://server.lan:8081"
 "capture.device" = "plughw:CARD=Device,DEV=0"
 "test:capture.level" = false
+
+[[publisher.targets]]
+kind = "dir"
+path = "/srv/needlestack/site"
 ```
 
 ## Later

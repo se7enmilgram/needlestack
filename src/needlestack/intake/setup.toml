@@ -9,5 +9,36 @@ optional = true
 url = "intake"
 needs = ["catalog"]
 extras = ["intake"]
-notes = ["What reads the photos is [intake.reader] in needlestack.toml: manual (you type it) by default, or a vision model (docs/intake.md)."]
 run = { module = "needlestack.intake.server", port = 8085 }
+
+[[component.ask]]
+key = "intake.reader.kind"
+kind = "choice"
+prompt = "What reads the photos: manual (you type what's on the label) or openai_compat (a vision model)"
+help = ["openai_compat is any OpenAI-compatible API: a local server (llama.cpp, Lemonade, Ollama, vLLM) keeps photos at home."]
+
+[[component.ask]]
+env = "NEEDLESTACK_INTAKE_API_KEY"
+key = "intake.reader.api_key_env"
+ref = "name"
+kind = "secret"
+prompt = "API key (only for a hosted API: then your photos go to it)"
+when = "intake.reader.kind == 'openai_compat'"
+help = ["A local server needs none: Enter. A hosted one is an opt-in (docs/intake.md)."]
+
+[[component.ask]]
+key = "intake.reader.url"
+kind = "url"
+prompt = "The API base (…/chat/completions is added)"
+when = "intake.reader.kind == 'openai_compat'"
+check = "needlestack.intake.setup_checks:server"
+reaches_out = true
+
+[[component.ask]]
+key = "intake.reader.model"
+kind = "menu"
+prompt = "Vision model"
+options = "needlestack.intake.setup_checks:models"
+free = true
+reaches_out = true
+when = "intake.reader.kind == 'openai_compat'"

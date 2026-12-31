@@ -35,8 +35,6 @@ import tomlkit
 import needlestack.contracts as vc
 from needlestack import setup as S
 
-# Step names from the old setup.sh, so `./setup.sh audio` keeps working.
-ALIASES = {"audio": ["capture"], "discogs": ["catalog"], "features": ["web-api", "identifier", "public"]}
 HEADER = ("needlestack.toml, kept by `needlestack setup` (docs/setup.md). Edit freely: setup changes only the keys it\n"
           "asks about. Secrets are in secrets.env, named here as env:NAME.")
 
@@ -240,6 +238,7 @@ class Ctx:
         self.cfg, self.secrets, self.io, self.paths = cfg, secrets, io, paths
         self.offline = paths.offline
         self.component = ""
+        self.here = set()
 
     def get(self, key):
         return self.cfg.get(key)
@@ -285,6 +284,8 @@ def ask_one(ask, cfg, secrets, io, ctx):
         return _ask_secret(ask, cfg, secrets, io, ctx)
     if kind == "secret-list":
         return _ask_secret_list(ask, cfg, secrets, io, ctx)
+    if kind == "table-list":
+        return _ask_table_list(ask, cfg, io, ctx)
     key = ask["key"]
     sch = S.key_schema(key)
     cur = cfg.get(key)
@@ -297,8 +298,8 @@ def ask_one(ask, cfg, secrets, io, ctx):
     prompt = _prompt(ask)
     if kind == "bool":
         value = io.yesno(key, prompt, bool(default))
-    elif kind == "device":
-        value = _ask_device(ask, key, prompt, default, io, ctx)
+    elif kind == "menu":
+        value = _ask_menu(ask, key, prompt, default, io, ctx)
         if value is None:
             return
     else:
@@ -370,26 +371,135 @@ def _parse(kind, raw, sch, ask):
     raise ValueError(kind)
 
 
-def _ask_device(ask, key, prompt, default, io, ctx):
-    opts = S.resolve(ask["options"])(ctx)
+def _ask_menu(ask, key, prompt, default, io, ctx):
+    """A numbered menu from the ask's options; with `free`, a typed value too (and plain text when there's no menu)."""
+    try:
+        opts = [] if ask.get("reaches_out") and ctx.offline else S.resolve(ask["options"])(ctx)
+    except Exception as e:
+        opts = []
+        io.note(f"no menu ({e})")
+    free = ask.get("free", False)
     if not opts:
+        if free:
+            return io.ask(key, prompt, _show(default)).strip()
         io.warn(f"nothing to choose from: keeping {default}. Run `needlestack setup {ctx.component}` again once it's plugged in")
         return None
     for i, o in enumerate(opts, 1):
-        io.note(f"{i}) {o['label']}  ({o['value']})")
-    cur = next((i for i, o in enumerate(opts, 1) if o["value"] == default), 1)
-    a = io.ask(key, f"{prompt} (number)", str(cur))
-    for o in opts:                                     # an answers file may name the device itself
+        io.note(f"{i}) {o['label']}" + (f"  ({o['value']})" if o["label"] != o["value"] else ""))
+    cur = next((str(i) for i, o in enumerate(opts, 1) if o["value"] == default), _show(default) if free else "1")
+    a = io.ask(key, f"{prompt} (number{' or a name' if free else ''})", cur).strip()
+    for o in opts:                                     # an answers file (or a person) may name it
         if a == o["value"]:
             return a
-    try:
-        i = int(a)
-    except ValueError:
-        i = 0
-    if not 1 <= i <= len(opts):
-        io.warn(f"there's no {a}: keeping {default}")
-        return None
-    return opts[i - 1]["value"]
+    if a.isdigit() and 1 <= int(a) <= len(opts):
+        return opts[int(a) - 1]["value"]
+    if free and a and not a.isdigit():
+        return a
+    io.warn(f"there's no {a}: keeping {default}")
+    return None
+
+
+def _field_kind(f, sch):
+    if f.get("kind"):
+        return f["kind"]
+    if "enum" in sch:
+        return "choice"
+    return {"array": "list", "boolean": "bool", "integer": "int", "number": "number"}.get(sch.get("type"), "text")
+
+
+def _summary(item):
+    return ", ".join(f"{k} {_show(v)}" for k, v in item.items())
+
+
+def _ask_item(ask, key, props, required, cfg, io):
+    """One table of a table-list, field by field (a field's `when` sees the table's own fields by name)."""
+    item = {}
+    for f in ask["fields"]:
+        name, fsch = f["name"], props[f["name"]]
+        if f.get("when") and not S.when(f["when"], lambda k: item.get(k) if k in props else cfg.get(k)):
+            continue
+        kind, default = _field_kind(f, fsch), fsch.get("default", "")
+        prompt = f.get("prompt") or (fsch.get("description", name).split(". ")[0].rstrip(".") or name)
+        fid = f"{key}.{name}"
+        if kind == "bool":
+            v, why = io.yesno(fid, prompt, bool(default)), None
+        else:
+            if kind == "choice":
+                prompt = f"{prompt} ({' / '.join(str(x) for x in fsch['enum'])})"
+            raw = io.raw(fid) if io.given(fid) and isinstance(io.raw(fid), list) else io.ask(fid, f"{name}: {prompt}", _show(default))
+            v, why = _parse(kind, raw, fsch, f)
+        if why:
+            io.warn(f"{why}: not added")
+            return None
+        if name in required and v in ("", None, []):
+            io.warn(f"{name} is needed: not added")
+            return None
+        if name in required or v != default:
+            item[name] = v
+    return item
+
+
+def _ask_table_list(ask, cfg, io, ctx):
+    """A list of tables (e.g. [[publisher.targets]]): keep, add, remove N, clear."""
+    key = ask["key"]
+    sch = S.key_schema(key)
+    props, required = sch["items"]["properties"], set(sch["items"].get("required", []))
+    cur = [dict(t) for t in (cfg.get(key) or [])]
+
+    def checked(item):
+        ok, note = _checked(ask, item, ctx)
+        if not ok:
+            io.warn(f"not added: {note}")
+            return False
+        if note:
+            io.note(note)
+        return True
+
+    if io.given(key) and isinstance(io.raw(key), list):    # an answers file: the whole list
+        new = [dict(t) for t in io.raw(key)]
+        bad = key_errors(key, new)
+        if bad:
+            io.warn(f"not saved: {bad[0]}")
+            return
+        if all(checked(t) for t in new if t not in cur):
+            cfg.set(key, new)
+        return
+    io.note(f"{_prompt(ask)}:" + ("" if cur else " none yet"))
+    for i, t in enumerate(cur, 1):
+        io.note(f"  {i}) {_summary(t)}")
+    if not cur and ask.get("suggest"):
+        sug = S.resolve(ask["suggest"])(ctx) or []
+        if sug:
+            for t in sug:
+                io.note(f"  suggested: {_summary(t)}")
+            if io.yesno(f"{key}:suggested", "Use the suggestion?", True):
+                cur = [t for t in sug if checked(t)]
+    while True:
+        a = io.ask(f"{key}:action", "add, remove N, clear, or Enter when done", "").strip().lower()
+        once = io.given(f"{key}:action") or io.yes
+        if a == "add":
+            item = _ask_item(ask, key, props, required, cfg, io)
+            if item and checked(item):
+                cur.append(item)
+                io.note(f"added: {_summary(item)}")
+        elif a == "clear":
+            cur = []
+            io.note("removed them all")
+        elif a.startswith("remove"):
+            n = a.removeprefix("remove").strip()
+            if n.isdigit() and 1 <= int(n) <= len(cur):
+                io.note(f"removed: {_summary(cur.pop(int(n) - 1))}")
+            else:
+                io.warn(f"there's no {n or 'number given'}")
+        elif a:
+            io.warn(f"{a}? (add, remove N, clear, or Enter)")
+        if not a or once:
+            break
+    bad = key_errors(key, cur)
+    if bad:
+        io.warn(f"not saved: {bad[0]}")
+        return
+    cfg.set(key, cur)
 
 
 def _ask_secret(ask, cfg, secrets, io, ctx):
@@ -397,6 +507,7 @@ def _ask_secret(ask, cfg, secrets, io, ctx):
     have = secrets.get(env)
     io.note(f"{_prompt(ask)}: {'set (…' + have[-4:] + '); Enter keeps it, none removes it' if have else 'not set'}")
     v = io.secret(env, "Value (not shown)" if not have else "New value")
+    ref = env if ask.get("ref") == "name" else f"env:{env}"
     if v == "none":
         secrets.set(env, "")
         if key and not str(cfg.default(key)).startswith("env:"):
@@ -405,7 +516,7 @@ def _ask_secret(ask, cfg, secrets, io, ctx):
         return
     if not v:
         if have and key:
-            cfg.set(key, f"env:{env}")
+            cfg.set(key, ref)
         return
     ok, note = _checked(ask, v, ctx)
     if not ok:
@@ -413,7 +524,7 @@ def _ask_secret(ask, cfg, secrets, io, ctx):
         return
     secrets.set(env, v)
     if key:
-        cfg.set(key, f"env:{env}")
+        cfg.set(key, ref)
     io.note(f"saved in secrets.env{': ' + note if note else ''}")
 
 
@@ -688,14 +799,7 @@ def main(argv=None, inp=None, out=None, env=None):
         for c in mans:
             io.note(f"{c['name']:<11} {'/'.join(c['roles']):<24} {'optional' if c.get('optional') else '':<9} {c['summary']}")
         return 0
-    named = []
-    for n in a.components:
-        if n == "status":
-            a.status = True
-        elif n == "services":
-            pass
-        else:
-            named += ALIASES.get(n, [n])
+    named = list(dict.fromkeys(a.components))
     state = json.loads(paths.state.read_text()) if paths.state.is_file() and paths.state.stat().st_size else {}
     try:
         cfg = Config(paths.toml)
@@ -726,6 +830,7 @@ def main(argv=None, inp=None, out=None, env=None):
     dropped = sorted(n for n in before - here if any(c["name"] == n and c.get("run") for c in mans))
 
     ctx = Ctx(cfg, secrets, io, paths)
+    ctx.here = here
     wire(mans, here, walk, role, cfg, io)
     for c in walk:
         ctx.component = c["name"]

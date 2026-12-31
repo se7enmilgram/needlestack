@@ -12,7 +12,7 @@ run = { module = "needlestack.archive.capture", port = 8084, args = ["--device",
 
 [[component.ask]]
 key = "capture.device"
-kind = "device"
+kind = "menu"
 prompt = "Which input?"
 options = "needlestack.archive.setup_checks:inputs"
 
