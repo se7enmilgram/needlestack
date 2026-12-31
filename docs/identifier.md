@@ -375,7 +375,15 @@ decision core above on live audio; these are the parts the sections above don't 
   on it.
 - **Prints.** One engine per play (`[identifier] engine`: Olaf through cffi from `olaf_dir`, version
   `<commit>-eps2`; the store refuses prints from another engine). Its output is identical to the earlier system's Olaf
-  build, so a library it made keeps matching. Prints go to the store in numbered batches from a sender thread; a batch the store
+  build, so a library it made keeps matching.
+- **Building Olaf** (decision 103). Olaf isn't shipped with Needlestack; it is built where the identifier runs, from a
+  pinned commit (`OLAF_COMMIT` in `needlestack.identifier.olaf_build`). `needlestack setup` offers to build it into
+  `<data>/olaf` when `[identifier] olaf_dir` holds no build; by hand it is
+  `python -m needlestack.identifier.olaf_build --out DIR` (run with the identifier's Python: the binding is built for
+  it and cffi installed into it). It needs git, make, gcc and python3-dev, fetches the commit from GitHub, adds
+  `-D_DEFAULT_SOURCE` for GCC 14, links the binding to `libolaf.so` beside it (`$ORIGIN`), writes `COMMIT`, and loads
+  the result to check it. The same commit gives the same prints on any CPU (checked: an x86 build and an ARM build
+  agree print for print). Changing the pin is a new engine version: every play gets fingerprinted again. Prints go to the store in numbered batches from a sender thread; a batch the store
   already has is acknowledged, not added twice, so a store restart mid-side loses nothing.
 - **Play keys.** A play is opened as `ns-<start ms>-<nonce>`, the nonce per process: two identifiers sharing a
   clock never get each other's play. A key the store already knows is only reused by a resume.

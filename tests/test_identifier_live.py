@@ -518,7 +518,7 @@ def test_olaf_engine_prints_repeatably():
     import os
     d = os.environ.get("NEEDLESTACK_OLAF_DIR")
     if not d:
-        pytest.skip("NEEDLESTACK_OLAF_DIR not set (Olaf is built outside Needlestack)")
+        pytest.skip("NEEDLESTACK_OLAF_DIR not set (build Olaf: python -m needlestack.identifier.olaf_build)")
     from needlestack.identifier.engine import OlafEngine, olaf_version
     from needlestack.prints.index import fp_hash
     out = []

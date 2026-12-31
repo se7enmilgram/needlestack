@@ -198,7 +198,7 @@
         "olaf_dir": {
           "type": "string",
           "default": "",
-          "description": "Directory with libolaf and the olaf_cffi module (Olaf, AGPL-3.0, built outside Needlestack); its COMMIT file names the engine version."
+          "description": "Directory with libolaf and the olaf_cffi module (Olaf, AGPL-3.0, not shipped with Needlestack: `needlestack setup` or `python -m needlestack.identifier.olaf_build` builds the pinned commit); its COMMIT file names the engine version."
         },
         "side_state": {
           "type": "string",

@@ -134,4 +134,4 @@ Rule of the house: nothing crosses a component boundary without a contract test 
 ## License
 
 [AGPL-3.0-or-later](LICENSE). The fingerprint engine used by the identifier, [Olaf](https://github.com/JorenSix/Olaf),
-is AGPL-3.0 as well.
+is AGPL-3.0 as well; it isn't included here: setup builds a pinned commit of it on the machine the identifier runs on.

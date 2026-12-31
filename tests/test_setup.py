@@ -240,11 +240,12 @@ def test_discogs_identity_names_the_user_and_sends_the_contact():
 
 def test_olaf_dir(tmp_path):
     assert "no Olaf yet" in olaf.olaf_dir("", None)
-    with pytest.raises(S.SetupCheckFailed, match="no directory"):
+    with pytest.raises(S.SetupCheckFailed, match="no Olaf build"):
         olaf.olaf_dir(str(tmp_path / "nope"), None)
-    with pytest.raises(S.SetupCheckFailed, match="neither"):
-        olaf.olaf_dir(str(tmp_path), None)
     (tmp_path / "libolaf.so").write_text("")
+    with pytest.raises(S.SetupCheckFailed, match="no Olaf build"):          # both halves, not either
+        olaf.olaf_dir(str(tmp_path), None)
+    (tmp_path / "olaf_cffi.abi3.so").write_text("")
     (tmp_path / "COMMIT").write_text("0123456789abcdef\n")
     assert olaf.olaf_dir(str(tmp_path), None) == "Olaf 0123456789ab"
 
@@ -548,3 +549,103 @@ def test_a_turntable_machine_takes_the_servers_admin_token(box):
     out = io.StringIO()
     W.main(["--status"], out=out, env={"HOME": str(box.conf.parent.parent)})
     assert f"fingerprint {W.token_fingerprint(tok)}" in out.getvalue() and tok not in out.getvalue()
+
+
+# ---------- Olaf build (decision 103) ----------
+
+class _OlafCtx:
+    def __init__(self, tmp_path, yes=True, offline=False):
+        from needlestack.setup.wizard import Paths
+        self.paths = Paths(env={"HOME": str(tmp_path), "NEEDLESTACK_DATA_DIR": str(tmp_path / "data")})
+        self.offline, self.notes, self.asked = offline, [], []
+        ctx = self
+
+        class _IO:
+            def yesno(self, key, prompt, default):
+                ctx.asked.append(prompt)
+                return yes
+        self.io = _IO()
+
+    def note(self, s):
+        self.notes.append(s)
+
+
+def _fake_build(out, src, python=None, log=None):
+    out = Path(out)
+    out.mkdir(parents=True)
+    (out / "libolaf.so").write_text("")
+    (out / "olaf_cffi.abi3.so").write_text("")
+    (out / "COMMIT").write_text("f6f7cbe\n")
+
+
+def test_olaf_dir_offers_the_build(tmp_path, monkeypatch):
+    from needlestack.identifier import olaf_build as ob
+    monkeypatch.setattr(ob, "missing", lambda: [])
+    ctx = _OlafCtx(tmp_path)
+    d = olaf.olaf_suggest(ctx)
+    assert d == str(tmp_path / "data/olaf")
+    assert olaf.olaf_dir(d, ctx, build=_fake_build) == "Olaf f6f7cbe"
+    assert "f6f7cbe" in ctx.asked[0]
+    assert olaf.olaf_dir(d, ctx, build=_fake_build) == "Olaf f6f7cbe" and len(ctx.asked) == 1   # built: no second offer
+
+
+def test_olaf_build_refusals(tmp_path, monkeypatch):
+    from needlestack.identifier import olaf_build as ob
+    d = str(tmp_path / "olaf")
+    with pytest.raises(S.SetupCheckFailed, match="offline"):
+        olaf.olaf_dir(d, _OlafCtx(tmp_path, offline=True), build=_fake_build)
+    with pytest.raises(S.SetupCheckFailed, match="answer yes"):
+        olaf.olaf_dir(d, _OlafCtx(tmp_path, yes=False), build=_fake_build)
+    monkeypatch.setattr(ob, "missing", lambda: ["gcc", "python3-dev"])
+    with pytest.raises(S.SetupCheckFailed, match="apt-get install gcc python3-dev"):
+        olaf.olaf_dir(d, _OlafCtx(tmp_path), build=_fake_build)
+    monkeypatch.setattr(ob, "missing", lambda: [])
+
+    def broken(*a, **k):
+        raise ob.BuildFailed("make failed: boom")
+    with pytest.raises(S.SetupCheckFailed, match="boom"):
+        olaf.olaf_dir(d, _OlafCtx(tmp_path), build=broken)
+
+
+def test_olaf_build_steps(tmp_path):
+    """The port of the earlier build script: pinned checkout, _DEFAULT_SOURCE, $ORIGIN rpath, COMMIT, a load check."""
+    from needlestack.identifier import olaf_build as ob
+    src, out, cmds = tmp_path / "Olaf", tmp_path / "out", []
+
+    def run(cmd, cwd=None, env=None):
+        cmds.append((cmd, env))
+        if cmd[:2] == ["git", "clone"]:
+            (src / ".git").mkdir(parents=True)
+            (src / "bin").mkdir()
+            (src / "python-wrapper").mkdir()
+            (src / "Makefile").write_text("CFLAGS=-std=c11 -O2\nX=-std=gnu11\n")
+            (src / "python-wrapper/setup.py").write_text(f"ffibuilder.set_source(x, {ob.RPATH_FROM})\n")
+            (src / "bin/libolaf.so").write_text("")
+        if cmd[-1] == "python-wrapper/setup_needlestack.py":
+            (src / "olaf_cffi.cpython-313.so").write_text("")
+        return "16000 128\n" if cmd[1:2] == ["-c"] else ""
+
+    ob.build(out, src, python="py", run=run, log=lambda s: None)
+    mk = (src / "Makefile.needlestack").read_text()
+    assert "-std=c11 -D_DEFAULT_SOURCE" in mk and "-std=gnu11 -D_DEFAULT_SOURCE" in mk
+    assert ob.RPATH_TO in (src / "python-wrapper/setup_needlestack.py").read_text()
+    assert ["git", "-C", str(src), "checkout", "-q", ob.OLAF_COMMIT] in [c for c, _ in cmds]
+    wrapper_env = [e for c, e in cmds if c[-1] == "python-wrapper/setup_needlestack.py"][0]
+    assert "incompatible-pointer-types" in wrapper_env["CFLAGS"]
+    assert ob.built(out) and (out / "COMMIT").read_text() == ob.OLAF_COMMIT + "\n"
+    (src / "python-wrapper/setup.py").write_text("something else\n")
+    with pytest.raises(ob.BuildFailed, match="rpath"):
+        ob.build(out, src, python="py", run=run, log=lambda s: None)
+
+
+def test_olaf_build_missing_tools(tmp_path):
+    from needlestack.identifier import olaf_build as ob
+    assert ob.missing(which=lambda c: None, include=tmp_path) == ["gcc", "git", "make", "python3-dev"]
+    (tmp_path / "Python.h").write_text("")
+    assert ob.missing(which=lambda c: "/usr/bin/" + c, include=tmp_path) == []
+
+
+def test_olaf_pin_is_the_running_engine():
+    """Changing the pin makes new prints another engine version than the store's: it must be a deliberate edit."""
+    from needlestack.identifier import olaf_build as ob
+    assert ob.OLAF_COMMIT == "f6f7cbe"

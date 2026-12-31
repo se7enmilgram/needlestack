@@ -4,8 +4,8 @@ An engine turns audio into *raw* prints, three event points [t1, f1, t2, f2, t3,
 the play's clock, the shape the fingerprint store takes (prints.md, "Prints and engines"). The store hashes them,
 so a lookup can re-hash a clip over a speed grid.
 
-``OlafEngine`` loads Olaf (AGPL-3.0, like Needlestack) through cffi from ``olaf_dir``, a directory you build from
-Olaf's source outside Needlestack: it must hold ``libolaf`` and the ``olaf_cffi`` module (put on ``sys.path``), and a
+``OlafEngine`` loads Olaf (AGPL-3.0, like Needlestack) through cffi from ``olaf_dir``, a directory built from a
+pinned Olaf commit by ``needlestack.identifier.olaf_build`` (setup offers it): it must hold ``libolaf`` and the ``olaf_cffi`` module (put on ``sys.path``), and a
 ``COMMIT`` file naming the Olaf commit (the engine version). ``needlestack.testkit.fingerprint.ToyRawEngine``
 is a stand-in for tests. One engine object per play: its clock starts at the play's first sample (``offset_steps``
 moves it on, for a play resumed after a restart).
@@ -111,5 +111,5 @@ def factory(cfg):
         raise ValueError(f"unknown print engine {ic['engine']!r}")
     d = ic["olaf_dir"]
     if not d:
-        raise ValueError("[identifier] olaf_dir is empty: build Olaf (libolaf + olaf_cffi) and point it there")
+        raise ValueError("[identifier] olaf_dir is empty: `needlestack setup identifier` builds Olaf and sets it")
     return (lambda offset_steps=0: OlafEngine(d, offset_steps)), {"name": "olaf", "version": olaf_version(d)}

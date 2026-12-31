@@ -8,7 +8,7 @@ roles = ["single", "turntable"]
 url = "identifier"
 needs = ["web_api", "catalog", "prints", "stream"]
 extras = ["identifier"]
-notes = ["Olaf (the print engine, AGPL-3.0) is built outside Needlestack: docs/identifier.md says how."]
+notes = ["Olaf (the print engine, AGPL-3.0) isn't shipped with Needlestack: setup builds a pinned commit (needs git, make, gcc, python3-dev)."]
 run = { module = "needlestack.identifier.server", port = 8082, after = ["prints", "capture"], nice = 5 }
 
 [[component.ask]]
@@ -19,7 +19,8 @@ prompt = "Listen to the stream ([urls] stream) or the input itself ([capture] de
 [[component.ask]]
 key = "identifier.olaf_dir"
 kind = "text"
-prompt = "Olaf's directory (libolaf + olaf_cffi)"
+prompt = "Olaf's directory (libolaf + olaf_cffi); setup offers to build it there"
+suggest = "needlestack.identifier.setup_checks:olaf_suggest"
 check = "needlestack.identifier.setup_checks:olaf_dir"
 
 [[component.ask]]

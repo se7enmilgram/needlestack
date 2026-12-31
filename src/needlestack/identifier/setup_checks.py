@@ -6,14 +6,36 @@ from pathlib import Path
 from needlestack.setup import SetupCheckFailed
 
 
-def olaf_dir(value, ctx):
-    """Olaf is built outside Needlestack (AGPL-3.0): the directory must hold its library and the cffi module."""
+def olaf_suggest(ctx):
+    """Where setup builds Olaf: <data>/olaf."""
+    return str(ctx.paths.data / "olaf")
+
+
+def olaf_dir(value, ctx, build=None):
+    """The directory must hold Olaf's library and cffi module; setup offers to build the pinned commit there (decision 103)."""
     if not value:
         return "no Olaf yet: the identifier can't make prints until it's set (docs/identifier.md)"
     d = Path(value).expanduser()
-    if not d.is_dir():
-        raise SetupCheckFailed(f"there's no directory {value}")
-    if not (list(d.glob("libolaf*")) or list(d.glob("olaf_cffi*"))):
-        raise SetupCheckFailed(f"{value} has neither libolaf nor olaf_cffi: build Olaf there first (docs/identifier.md)")
+    if not (d.is_dir() and list(d.glob("libolaf*")) and list(d.glob("olaf_cffi*"))):
+        if ctx is None:
+            raise SetupCheckFailed(f"{value} has no Olaf build (libolaf + olaf_cffi): "
+                                   "python -m needlestack.identifier.olaf_build --out DIR")
+        _build(d, ctx, build)
     commit = d / "COMMIT"
     return f"Olaf {commit.read_text().strip()[:12]}" if commit.is_file() else "Olaf found (no COMMIT file names its version)"
+
+
+def _build(d, ctx, build=None):
+    from needlestack.identifier import olaf_build as ob
+    if ctx.offline:
+        raise SetupCheckFailed(f"{d} has no Olaf build, and building one fetches {ob.OLAF_REPO} (setup is offline)")
+    if not ctx.io.yesno("identifier.olaf_dir:build",
+                        f"Build Olaf {ob.OLAF_COMMIT} into {d} now? (fetches {ob.OLAF_REPO}; a few minutes)", True):
+        raise SetupCheckFailed(f"{d} has no Olaf build: answer yes to build it, or give a directory that has one")
+    need = ob.missing()
+    if need:
+        raise SetupCheckFailed(f"building Olaf needs {' '.join(need)}: sudo apt-get install {' '.join(need)}")
+    try:
+        (build or ob.build)(d, ctx.paths.data / "src/Olaf", python=str(ctx.paths.python), log=ctx.note)
+    except (ob.BuildFailed, OSError) as e:
+        raise SetupCheckFailed(f"the Olaf build failed: {e}")
