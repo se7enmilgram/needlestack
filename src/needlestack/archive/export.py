@@ -282,7 +282,6 @@ def best_takes(root):
 
 def main(argv=None):
     import argparse
-    import needlestack.contracts as vc
     ap = argparse.ArgumentParser(prog="python -m needlestack.archive.export", description=__doc__.splitlines()[0])
     ap.add_argument("--root", required=True, help="archive root (holds masters/)")
     ap.add_argument("--catalog", required=True, help="catalog.json, path or URL (tags; covers relative to it)")
@@ -290,11 +289,17 @@ def main(argv=None):
     ap.add_argument("--on-change", metavar="CMD", help="shell command run after a run that wrote, removed or re-covered "
                     "files (e.g. tell the music server to rescan: file watchers often miss NFS writes)")
     a = ap.parse_args(argv)
+    export(a.root, a.catalog, a.out, a.on_change)
+
+
+def export(root, catalog, out, on_change=None, log=print):
+    """One export run (the CLI's and the archive component's, decision 104) -> Exporter.run's report."""
+    import needlestack.contracts as vc
     takes = []
-    for flac, m in best_takes(a.root):
+    for flac, m in best_takes(root):
         vc.validate("archive", m)
         takes.append((flac, m))
-    Exporter(a.out).run(takes, json.loads(fetch(a.catalog)), catalog_src=a.catalog, on_change=a.on_change)
+    return Exporter(out, log=log).run(takes, json.loads(fetch(catalog)), catalog_src=catalog, on_change=on_change)
 
 
 if __name__ == "__main__":

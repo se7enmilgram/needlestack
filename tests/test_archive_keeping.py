@@ -1,0 +1,137 @@
+"""Decision 104: the archive component runs the keeper and the library export itself."""
+import needlestack.contracts as vc
+from needlestack.archive import keeper, server
+from needlestack.archive.keeper import Keeper
+from needlestack.archive.keeping import Keeping
+from test_archive import DAY, drop, manifest
+
+NOW = 1_800_000_000.0
+
+
+def cfg(root, **a):
+    return vc.load_config({"archive": {"root": str(root), **a}, "urls": {"catalog": "http://cat:8081/"}})
+
+
+class Fake:
+    def __init__(self, gate=(False, "nothing new"), fail=None):
+        self.calls, self.gate_says, self.fail = [], gate, fail
+
+    def keep(self, root, index, catalog, grace_days, log=None):
+        self.calls.append(("keep", index, catalog, grace_days))
+        if self.fail == "keep":
+            raise OSError("share down")
+        return {"attributed": 2, "pruned": 1}
+
+    def export(self, root, catalog, out, on_change, log=None):
+        self.calls.append(("export", catalog, out, on_change))
+        if self.fail == "export":
+            raise ValueError("bad catalog")
+        return {"written": 3, "removed": 0, "covers": 1}
+
+    def settle(self, root, index, state):
+        self.calls.append(("settle",))
+
+    def gate(self, root, index, state, every, now):
+        self.calls.append(("gate", str(state.name), every))
+        return self.gate_says
+
+
+def keeping(root, fake, **a):
+    return Keeping(cfg(root, **a), keep=fake.keep, export=fake.export, gate=fake.gate, settle=fake.settle, clock=lambda: NOW, log=lambda s: None)
+
+
+def test_runs_when_the_gate_says_then_exports(tmp_path):
+    f = Fake(gate=(True, "changed"))
+    k = keeping(tmp_path, f, library=str(tmp_path / "lib"), on_change="rescan", index="http://p/archive-index")
+    assert k.once() is True
+    assert f.calls == [("gate", ".keeper-gate.json", 3600), ("keep", "http://p/archive-index", "http://cat:8081/catalog.json", 30),
+                       ("export", "http://cat:8081/catalog.json", str(tmp_path / "lib"), "rescan"), ("settle",)]
+    assert k.last["keep"]["ok"] and k.last["keep"]["why"] == "changed" and k.last["export"]["report"]["written"] == 3
+
+
+def test_nothing_new_no_run_and_no_export_without_a_library(tmp_path):
+    f = Fake()
+    k = keeping(tmp_path, f)
+    assert k.once() is False and [c[0] for c in f.calls] == ["gate"]
+    assert k.once("asked for") is True                    # a wake runs whatever the gate says
+    assert [c[0] for c in f.calls] == ["gate", "gate", "keep", "settle"] and k.last["export"] is None
+
+
+def test_a_change_by_hand_wakes_it(tmp_path):
+    f = Fake()
+    k = keeping(tmp_path, f, keep_at_least_min=90)
+    assert k.soon("take 7 changed by hand") and k.wake.is_set()
+    k.soon("another")                                     # a burst is one run, for the first reason
+    assert k._take_why() == "take 7 changed by hand" and not k.wake.is_set() and k._take_why() is None
+    assert f.calls == [] and keeping(tmp_path, f, keep_every_min=0).soon("x") is False
+
+
+def test_a_failed_run_is_yellow_and_the_next_tick_retries(tmp_path):
+    root = tmp_path / "archive"
+    root.mkdir()
+    f = Fake(gate=(True, "changed"), fail="keep")
+    svc = server.ArchiveService(cfg(root, library=str(tmp_path / "lib")), clock=lambda: NOW)
+    svc.keeping = keeping(root, f, library=str(tmp_path / "lib"))
+    svc.keeping.once()
+    assert svc.keeping.last["keep"]["ok"] is False and "share down" in svc.keeping.last["keep"]["error"]
+    st = server.component(svc, every_s=0).status()
+    assert st["active"]["state"] == "yellow" and "last keeper run failed" in st["active"]["reason"]
+    f.fail = None
+    svc.keeping.once()
+    st = server.component(svc, every_s=0).status()
+    assert st["active"]["state"] == "green"
+    rows = {d["label"]: d["value"] for d in st["details"]}
+    assert "2 filed, 1 pruned" in rows["last keep"] and "3 written" in rows["last export"]
+
+
+def test_keep_now_action(tmp_path):
+    root = tmp_path / "archive"
+    root.mkdir()
+    svc = server.ArchiveService(cfg(root), clock=lambda: NOW)
+    assert "keep-now" not in [a["id"] for a in server.component(svc).status().get("actions", [])]
+    svc.keeping = keeping(root, Fake())
+    c = server.component(svc)
+    assert "keep-now" in [a["id"] for a in c.status()["actions"]]
+    code, body = c.act("keep-now")
+    assert code == 200 and "Started now" in body["message"] and svc.keeping.wake.is_set()
+    svc.keeping = keeping(root, Fake(), keep_every_min=0)
+    st = server.component(svc, every_s=0).status()
+    assert "keep-now" not in [a["id"] for a in st.get("actions", [])]
+    assert "not run here" in {d["label"]: d["value"] for d in st["details"]}["keeper"]
+
+
+def test_pin_wakes_the_keeper(tmp_path):
+    root = tmp_path / "archive"
+    for take in ("1", "2"):
+        drop(root, manifest(take, NOW - 5 * DAY + int(take) * 3600))
+    Keeper(root, validate=lambda m: vc.validate("archive", m)).run(now=NOW)
+    svc = server.ArchiveService(cfg(root), clock=lambda: NOW)
+    svc.keeping = keeping(root, Fake())
+    code, _ = svc.pinTake("1")
+    assert code == 200 and svc.keeping._take_why() == "take 1 changed by hand"
+
+
+def test_real_keep_and_gate_on_an_archive(tmp_path):
+    """keeper.keep is what the CLI runs: a real run through the component's path, the gate then quiet."""
+    root = tmp_path / "archive"
+    drop(root, manifest("1", NOW - DAY))
+    k = Keeping(cfg(root), clock=lambda: NOW, log=lambda s: None)
+    k.catalog = None                                      # no catalog: no lengths, still files nothing unattributed
+    k.keep = lambda root, index, catalog, grace_days, log=None: keeper.keep(root, index, None, grace_days, log=log)
+    assert k.once() is True and k.last["keep"]["ok"], k.last
+    assert (root / ".keeper-gate.json").exists()
+    assert k.once() is False                              # nothing new since: its own filing isn't news
+    drop(root, manifest("2", NOW - DAY))
+    assert k.once() is True                               # a new take is
+
+
+def test_settle_leaves_an_index_change_for_the_next_run(tmp_path):
+    root = tmp_path / "archive"
+    drop(root, manifest("1", NOW - DAY))
+    idx = tmp_path / "index.json"
+    idx.write_text('{"takes": {}}')
+    state = root / ".keeper-gate.json"
+    assert keeper.gate(root, str(idx), state, now=NOW)[0]
+    idx.write_text('{"takes": {"1": {}}}  ')              # the identifier learned something during the run
+    assert keeper.settle(root, str(idx), state) is False
+    assert keeper.gate(root, str(idx), state, now=NOW)[0]

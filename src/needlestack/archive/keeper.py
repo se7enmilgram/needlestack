@@ -477,6 +477,25 @@ def gate(root, index, state, every=3600, now=None):
     return True, why
 
 
+def settle(root, index, state):
+    """After a run (decision 104): record what the run itself moved (incoming/, pins) as already seen, so the next
+    gate doesn't run again for it. Not when the index changed meanwhile: that is news the run may not have used."""
+    state = Path(state)
+    try:
+        last = json.loads(state.read_text())
+    except (OSError, ValueError):
+        return False
+    old = last.get("sig") or {}
+    known = old.get("index")
+    sig = signature(root, index, known if isinstance(known, str) and known != "unreachable" else None)
+    if sig["index"] != known:
+        return False
+    tmp = state.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"sig": sig, "at": last.get("at")}))
+    os.replace(tmp, state)
+    return True
+
+
 def _load(src):
     if src.startswith(("http://", "https://")):
         import urllib.request
@@ -500,7 +519,6 @@ def side_limits(catalog, lengths=None):
 
 def main(argv=None):
     import argparse
-    import needlestack.contracts as vc
     ap = argparse.ArgumentParser(prog="python -m needlestack.archive.keeper", description=__doc__.splitlines()[0])
     ap.add_argument("--root", required=True, help="archive root (holds incoming/ and masters/)")
     ap.add_argument("--index", help="take index JSON (archive_index contract), path or URL")
@@ -515,20 +533,27 @@ def main(argv=None):
         if go:
             print(f"archive keeper: running ({why})")
         raise SystemExit(0 if go else 1)
-    index = None
-    if a.index:
+    keep(a.root, a.index, a.catalog, a.grace_days)
+
+
+def keep(root, index=None, catalog=None, grace_days=30, log=print):
+    """One keeper run under the lock (the CLI's and the archive component's, decision 104) -> Keeper.run's report.
+    index / catalog: path or URL, or None."""
+    import needlestack.contracts as vc
+    idx = None
+    if index:
         try:
-            doc = _load(a.index)
+            doc = _load(index)
             vc.validate("archive_index", doc)
-            index = doc["takes"]
+            idx = doc["takes"]
         except FileNotFoundError:
-            print(f"archive keeper: no index at {a.index} yet")
-    catalog = _load(a.catalog) if a.catalog else {}
-    lengths = side_lengths(catalog)
-    with lock(a.root):
-        Keeper(a.root, validate=lambda m: vc.validate("archive", m)).run(
-            index=index, expected=lambda r, s: lengths.get((r, s)), grace_days=a.grace_days, first=first_song(catalog),
-            limit=side_limits(catalog, lengths) if catalog else None)
+            log(f"archive keeper: no index at {index} yet")
+    cat = _load(catalog) if catalog else {}
+    lengths = side_lengths(cat)
+    with lock(root):
+        return Keeper(root, validate=lambda m: vc.validate("archive", m), log=log).run(
+            index=idx, expected=lambda r, s: lengths.get((r, s)), grace_days=grace_days, first=first_song(cat),
+            limit=side_limits(cat, lengths) if cat else None)
 
 
 def first_song(catalog):

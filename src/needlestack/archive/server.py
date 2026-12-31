@@ -70,6 +70,7 @@ class ArchiveService:
         self.index_url = (a.get("index") or "").strip()
         self._index = (0.0, {})
         self.trash_days, self.trash_max_gb, self.trash_every_min = a["trash_days"], a["trash_max_gb"], a["trash_every_min"]
+        self.keeping = None                               # archive.keeping.Keeping, when this component keeps
 
     # ---------- reading ----------
     def _manifests(self, d):
@@ -138,6 +139,8 @@ class ArchiveService:
         return None
 
     def _changed(self, p, m, **extra):
+        if self.keeping is not None:          # decision 104: the change lands now, not at the next tick
+            self.keeping.soon(f"take {m['take']} changed by hand")
         return {"take": m["take"], "record_id": m.get("record_id"), "side": m.get("side"), **extra}
 
     # ---------- unfiled takes (decision 81) ----------
@@ -547,8 +550,16 @@ def component(svc, every_s=60.0, clock=time.monotonic):
                ("trash", f"{tn} file(s), {tb / 1e9:.1f} GB"),
                ("trash kept", f"{svc.trash_days:g} days, at most {svc.trash_max_gb:g} GB (checked every {svc.trash_every_min:g} min)")]
         why = f"{recs} records, {takes} takes" + (f", {waiting - overlong} waiting" if waiting - overlong else "")
+        problems = []
+        if svc.keeping is not None:
+            rows, colour, problem = svc.keeping.details(svc.tz)
+            det += rows
+            if problem:
+                problems.append(problem)
         if overlong:
-            return "yellow", why + f"; {overlong} take(s) too long for their side, not filed (a set? a skip?)", det
+            problems.insert(0, f"{overlong} take(s) too long for their side, not filed (a set? a skip?)")
+        if problems:
+            return "yellow", why + "; " + "; ".join(problems), det
         return "green", why, det
     def empty():
         n, b = svc.purge_trash(everything=True)
@@ -556,6 +567,13 @@ def component(svc, every_s=60.0, clock=time.monotonic):
         return f"Emptied the trash now: {n} file(s), {b / 1e6:.0f} MB deleted for good." if n else "The trash was already empty."
     acts = [Action("empty-trash", "Empty the trash", run=empty,
                    confirm="Delete everything in the archive's trash for good, now? It can't be undone.")]
+    if svc.keeping is not None and svc.keeping.on:
+        def keep_now():
+            svc.keeping.soon("asked for")
+            seen["at"] = None
+            return ("Started now: the keeper files and ranks takes" + (", then the library export runs" if svc.keeping.library
+                    else "") + ". Done within a few minutes; this status shows the result.")
+        acts.insert(0, Action("keep-now", "Keep now" + (" and export" if svc.keeping.library else ""), run=keep_now))
     return Component("archive", active, actions=acts)
 
 
@@ -714,9 +732,16 @@ def main(argv=None):
             return 200 <= code < 300 or gone, f"{code} {(out or {}).get('error', '')}".strip()
     svc = ArchiveService(cfg, reject=reject)
     import threading
+
+    from .keeping import Keeping
+    svc.keeping = Keeping(cfg, log=lambda s: print(s, flush=True))
     threading.Thread(target=trash_timer, args=(svc,), daemon=True, name="trash").start()
+    threading.Thread(target=svc.keeping.loop, daemon=True, name="keeper").start()
     srv = serve(svc, a.listen, token)
-    print(f"archive on {a.listen}, root {svc.root}, admin {'on' if token else 'OFF (no NEEDLESTACK_ADMIN_TOKEN): reads only'}", flush=True)
+    k = svc.keeping
+    print(f"archive on {a.listen}, root {svc.root}, admin {'on' if token else 'OFF (no NEEDLESTACK_ADMIN_TOKEN): reads only'}, "
+          f"keeper {f'every {k.every_min:g} min' + (f', export to {k.library}' if k.library else '') if k.on else 'off'}",
+          flush=True)
     srv.serve_forever()
 
 

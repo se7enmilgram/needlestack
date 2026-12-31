@@ -116,7 +116,7 @@ services:
     ports:
       - "${NEEDLESTACK_CONSOLE_BIND:-}${NEEDLESTACK_CONSOLE_PORT:-8090}:8090"
 
-  archive:                      # optional (docs/archive.md): a record's takes, choosing a side's master, the trash
+  archive:                      # optional (docs/archive.md): a record's takes, the keeper, the library export, the trash
     <<: *component
     profiles: [archive]
     build:
@@ -128,6 +128,8 @@ services:
       - ${NEEDLESTACK_TOML:-./needlestack.toml}:/config/needlestack.toml:ro
       - ${NEEDLESTACK_DATA:-./data}:/data
       - ${NEEDLESTACK_ARCHIVE_ROOT:-./archive}:/data/archive          # the archive root ([archive] root): incoming/ + masters/
+      # it also keeps the archive and exports the music library (decision 104): [archive] library = a folder under
+      # /data/archive, or mount another one here and point library at it
     ports:
       - "${NEEDLESTACK_ARCHIVE_BIND:-}${NEEDLESTACK_ARCHIVE_PORT:-8089}:8089"   # LAN only
 

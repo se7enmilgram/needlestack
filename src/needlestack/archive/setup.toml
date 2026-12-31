@@ -30,7 +30,7 @@ run = "needlestack.archive.setup_checks:level_test"
 
 [[component]]
 name = "archive"
-summary = "The lossless archive: each record's takes, the keeper's choice of master, the trash"
+summary = "The lossless archive: files each record's takes, keeps the best per side, exports a music library"
 section = "archive"
 roles = ["single", "server"]
 optional = true
@@ -48,6 +48,18 @@ prompt = "Archive folder (holds incoming/ and masters/)"
 key = "archive.index"
 kind = "url"
 prompt = "The fingerprint store's take index (e.g. http://<turntable machine>:8087/archive-index; empty = none)"
+
+[[component.ask]]
+key = "archive.library"
+kind = "text"
+prompt = "Music library folder to export to, one FLAC per song (empty = no export)"
+check = "needlestack.setup.checks:directory"
+
+[[component.ask]]
+key = "archive.on_change"
+kind = "text"
+prompt = "Command to run after the library changes, e.g. a music server rescan (empty = none)"
+when = "archive.library"
 
 [[component]]
 name = "sessions"

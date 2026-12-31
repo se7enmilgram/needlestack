@@ -1263,23 +1263,45 @@
       "type": "object",
       "additionalProperties": false,
       "default": {},
-      "description": "The archive component (decision 74): what the archive holds for each record, and choosing a side's master by hand.",
+      "description": "The archive component (decision 74): what the archive holds for each record, choosing a side's master by hand, and (decision 104) running the keeper and the library export.",
       "properties": {
         "root": {
           "type": "string",
           "default": "/data/archive",
-          "description": "The archive root: the keeper's --root (holds incoming/ and masters/)."
+          "description": "The archive root (holds incoming/ and masters/)."
         },
         "grace_days": {
           "type": "number",
           "minimum": 0,
           "default": 30,
-          "description": "The keeper's --grace-days: when a spare take will be pruned (shown on each spare)."
+          "description": "When the keeper prunes a spare take (days after it was recorded; shown on each spare)."
+        },
+        "keep_every_min": {
+          "type": "number",
+          "minimum": 0,
+          "default": 5,
+          "description": "Decision 104: how often the archive component asks the keeper's gate whether a run is due (something new in incoming/, the take index or the pins). 0 = this component doesn't keep (a keeper run elsewhere does)."
+        },
+        "keep_at_least_min": {
+          "type": "number",
+          "minimum": 1,
+          "default": 60,
+          "description": "Decision 104: the keeper runs at least this often even when nothing new arrived (pruning spares past grace_days, catalog changes)."
+        },
+        "library": {
+          "type": "string",
+          "default": "",
+          "description": "Decision 104: the music library folder the export writes after each keeper run (one tagged FLAC per song, docs/archive.md). Empty = no export."
+        },
+        "on_change": {
+          "type": "string",
+          "default": "",
+          "description": "Decision 104: a shell command run after an export that wrote, removed or re-covered files (e.g. ask the music server to rescan: file watchers often miss NFS writes). Empty = none."
         },
         "index": {
           "type": "string",
           "default": "",
-          "description": "The fingerprint store's take index URL (the keeper's --index, e.g. http://prints:8087/archive-index). Set: Unfiled shows what's already decided for a take (filed, joined, thrown out) before the keeper's next run makes it so. Empty: it doesn't."
+          "description": "The fingerprint store's take index URL (e.g. http://prints:8087/archive-index). Set: Unfiled shows what's already decided for a take (filed, joined, thrown out) before the keeper's next run makes it so. Empty: it doesn't."
         },
         "trash_days": {
           "type": "number",

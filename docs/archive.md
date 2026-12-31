@@ -10,7 +10,8 @@ console, as an alternative to filling a request at the turntable.
 |---|---|---|
 | `needlestack.archive.recorder` | the capture host | Reads the same input as the stream encoder (through an ALSA `dsnoop` device, so both can read it), follows the identifier's side state, and writes one FLAC (16-bit, 44.1 kHz, stereo) and one manifest per take into a spool directory. |
 | upload | the capture host | Any one-way copy of the spool into `<archive>/incoming`. With the archive on a share the capture host can mount, `needlestack.archive.mover` does it (below); otherwise rsync with a write-only key. Manifests are written last, so a take whose manifest has arrived is complete. |
-| `needlestack.archive.keeper` | the archive host | Files attributed takes under `masters/<record>/<side>/`, picks the best take of each side, marks the rest spare (or fill, when one holds songs the best take lacks) and deletes spares after a grace period. |
+| `needlestack.archive.keeper` | the archive host, inside the archive component | Files attributed takes under `masters/<record>/<side>/`, picks the best take of each side, marks the rest spare (or fill, when one holds songs the best take lacks) and deletes spares after a grace period. |
+| `needlestack.archive.export` | the archive host, inside the archive component | After each keeper run, writes the music library: one tagged FLAC per song from each side's best take ([below](#music-library-export-decisions-51-52)). |
 
 ## Takes
 
@@ -119,9 +120,9 @@ only take ids, so nothing in it goes stale:
 - Names, track titles and track splits are derived from the catalog when a library is built from the
   masters (step 2), so they're rebuilt rather than edited in place.
 
-Run the keeper with
+The archive component runs the keeper ([below](#keeping-decision-104)); by hand it is
 `python -m needlestack.archive.keeper --root <archive> --index <take index> --catalog <catalog.json>`,
-and the recorder with
+and the recorder is
 `python -m needlestack.archive.recorder --device turntable --state side.json --spool <dir>`.
 
 ## Music library export (decisions 51, 52)
@@ -167,7 +168,8 @@ Navidrome) expect:
   Sides that left the catalog are removed. Only files the exporter wrote are touched, so the folder can be shared
   with a player that writes its own files there.
 - Best takes whose record isn't in the catalog yet are skipped until it is. So are unlettered sides (`?1`).
-- Run it after the keeper. Point the player at `<library>` read-only.
+- The archive component runs it after every keeper run when `[archive] library` is set (by hand: the command above,
+  after the keeper). Point the player at `<library>` read-only.
 
 ## Listening sessions (decision 55)
 
@@ -216,13 +218,26 @@ share, and run
   loses only audio not yet shipped: at most the chunk being written and anything queued behind it.
 - Chunks with no manifest, from a discarded take or a crash mid-take, are swept from `incoming` after 6 hours.
 
-### Running often, cheaply
+### <a id="keeping-decision-104"></a>Keeping (decision 104)
 
-`python -m needlestack.archive.keeper --root R --index I --gate STATE` exits 0 when a run is due (something new in
-`incoming/`, the index changed, or `--every` seconds passed, default 3600) and 1 otherwise. Use it as a systemd
-`ExecCondition=` on a frequent timer (every 5 min), so takes are filed minutes after the side ends but an idle archive
-costs a directory listing. `export --on-change CMD` runs CMD after a run that wrote or removed files: for a music
-server whose file watcher misses network-share writes, a rescan request.
+The **archive component** runs the keeper and then the library export in a thread of its own; there is no timer to
+install. Every `[archive] keep_every_min` (5) it asks the keeper's gate whether a run is due: something new in
+`incoming/`, the take index changed (a 304 when not), a pin changed, or `keep_at_least_min` (60) passed (pruning,
+catalog changes). An idle archive costs a directory listing. A change made through the component (Make master, Let the
+keeper choose, Move to the trash, File under, Not this record) wakes it at once, a few seconds later so a burst of
+clicks is one run, and the export follows: the music library has the change within a minute or two. What a run moves
+itself isn't news for the next tick.
+
+- `[archive] library`: the folder the export writes (empty = no export). `on_change`: a shell command run after an
+  export that wrote, removed or re-covered files (for a music server whose file watcher misses network-share writes,
+  a rescan request). It runs as the component's user.
+- The catalog comes from `[urls] catalog` + `/catalog.json`; the take index from `[archive] index`.
+- Status shows the schedule and the last keep and export (when, why, what changed); a failed one (the share or the
+  catalog down) turns it yellow, and the next tick tries again. **Keep now** (and export) runs both at once.
+- The work runs at a lower CPU priority (nice 10) than the requests the component answers.
+- `keep_every_min = 0`: this component doesn't keep. Then run the CLIs yourself:
+  `python -m needlestack.archive.keeper --root R --index I --gate STATE` exits 0 when a run is due and 1 otherwise
+  (a systemd `ExecCondition=` on a frequent timer), and `export --on-change CMD` takes the same command.
 
 ## Recordings on the Library page (decision 74)
 
@@ -240,12 +255,13 @@ Choosing by hand:
 
 - **Make master** (`pinTake`) writes `masters/<record>/<side>/pin.json`. The keeper ranks a pinned take first for as long
   as the pin stays, so it is the side's best take: never pruned, and the one the library export uses. The keeper's gate
-  includes the pins, so the change lands on its next tick (5 minutes on this site), the export right after it.
+  includes the pins, and the component wakes its keeper at once (decision 104), so the change lands within a minute or
+  two, the export right after it.
 - **Let the keeper choose** (`unpinTake`) removes the pin.
 - **Move to the trash** (`deleteTake`) removes a spare now (to the trash). The master, a fill and a pinned take are refused (409).
 
-The keeper holds `.keeper.lock` (flock) in the archive root for a whole run; the component's changes take it without
-waiting and answer 409 while a run is under way, so a delete never races a re-rank. A pin naming a take that is gone
+The keeper holds `.keeper.lock` (flock) in the archive root for a whole run (the component's own runs and any started
+by hand); the component's changes take it without waiting and answer 409 while a run is under way, so a delete never races a re-rank. A pin naming a take that is gone
 (rejected later, or moved back to `incoming/`) is ignored.
 
 ## Not this record (decision 88)
