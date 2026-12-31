@@ -94,9 +94,9 @@ Everything about who is listening and who visits the page happens here, the one 
 - **Visits** (`visits`): the page sends one beacon per load (`postVisit` `{v, p, r}`: a random visitor id it keeps,
   the path, the referrer). Each is one private JSON line (`"event": "visit"`, with the address, user agent, `tailnet`
   and `home`) in the service log, at most 20 a minute per address. Never an event, never served.
-- **Live files** (`live_dir`): documents another component rewrites often - the catalog publisher's `plays.json` -
-  served at `/api/live/<name>` (json, txt, xml, rss only) with `Cache-Control: public, max-age=60` and
-  `Last-Modified` (304 to `If-Modified-Since`), so they change without a site publish.
+- **Play statistics** (`/api/plays.json`): the catalog's `getPlays`, kept here the way recently played is (re-read
+  with `If-None-Match` a few seconds after a play is named, labelled or rejected, and every `recent_s`), served with
+  its ETag and `Cache-Control: public, max-age=60`, so plays change on the page without a site publish.
 
 ## HLS (decision 85)
 

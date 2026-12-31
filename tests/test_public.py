@@ -47,6 +47,7 @@ class StubCatalog:
     def __init__(self):
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
         self.doc, self.answers = {"v": 1, "version": "v0", "tracks": []}, []
+        self.plays, self.plays_v = json.loads((vc.EXAMPLES / "api" / "getPlays" / "response.json").read_text()), 1
         stub = self
 
         class H(BaseHTTPRequestHandler):
@@ -54,6 +55,15 @@ class StubCatalog:
                 pass
 
             def do_GET(self):
+                if self.path == "/plays.json":
+                    raw = json.dumps(stub.plays).encode()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(raw)))
+                    self.send_header("ETag", f'"p{stub.plays_v}"')
+                    self.end_headers()
+                    self.wfile.write(raw)
+                    return
                 tag = f'"{stub.doc["version"]}"'
                 if self.headers.get("If-None-Match") == tag:
                     stub.answers.append(304)
@@ -201,6 +211,15 @@ def test_recently_played_is_read_from_the_catalog_not_the_log(pair):
     assert pub.fetch_recent() is True and pub.recent[0]["title"] == "Day of the Lords"
     code, _, raw = call(base, "GET", "/recent.rss")
     assert code == 200 and raw.index(b"Day of the Lords") < raw.index(b"Disorder")
+
+
+def test_play_statistics_come_from_the_catalog_with_an_etag(pair):
+    web, pub, base, _ = pair
+    assert wait(lambda: pub.plays is not None)
+    st, h, body = call(base, "GET", "/api/plays.json")
+    assert st == 200 and h["ETag"] == '"p1"' and h["Cache-Control"] == "public, max-age=60"
+    vc.validate("plays", json.loads(body))
+    assert call(base, "GET", "/api/plays.json", headers={"If-None-Match": '"p1"'})[0] == 304
 
 
 def test_public_starts_at_nows_seq_without_reading_old_events(pair):
@@ -594,17 +613,13 @@ def test_a_visit_is_one_private_line_and_never_an_event(tmp_path):
 
 
 def test_visits_and_live_files_over_http(tmp_path):
-    live = tmp_path / "live"
-    live.mkdir()
-    (live / "plays.json").write_text('{"version": 1, "records": {}}')
-    (live / "secret.db").write_text("nope")
     wcfg = vc.load_config({"web_api": {"db": str(tmp_path / "e.sqlite3")}})
     web = WebApi(wcfg, token=ADMIN, public_token=PUBLIC, catalog=lambda: CAT, log=lambda *a: None)
     ws = serve_web(web, "127.0.0.1:0")
     threading.Thread(target=ws.serve_forever, daemon=True).start()
     lines = []
     pcfg = vc.load_config({"urls": {"web_api": f"http://127.0.0.1:{ws.server_address[1]}"},
-                           "public": {"data": str(tmp_path / "pub"), "visits": True, "live_dir": str(live)}})
+                           "public": {"data": str(tmp_path / "pub"), "visits": True}})
     pub = Public(pcfg, public_token=PUBLIC, log=lines.append)
     ps = serve_public(pub, "127.0.0.1:0")
     threading.Thread(target=ps.serve_forever, daemon=True).start()
@@ -613,12 +628,7 @@ def test_visits_and_live_files_over_http(tmp_path):
         assert call(base, "POST", "/api/visit", {"v": "0f3c2a9e", "p": "/", "r": ""})[0] == 204
         assert any('"event": "visit"' in x for x in lines)
         assert call(base, "POST", "/api/visit", {"ip": "1.2.3.4"})[0] == 422
-        st, h, body = call(base, "GET", "/api/live/plays.json")
-        assert st == 200 and json.loads(body)["version"] == 1 and h["Cache-Control"] == "public, max-age=60"
-        st, _, _ = call(base, "GET", "/api/live/plays.json", headers={"If-Modified-Since": h["Last-Modified"]})
-        assert st == 304
-        for bad in ("/api/live/secret.db", "/api/live/..%2Fe.sqlite3", "/api/live/nope.json"):
-            assert call(base, "GET", bad)[0] == 404, bad
+        assert call(base, "GET", "/api/plays.json")[0] == 503          # not read from a catalog yet
     finally:
         for s in (ws, ps):
             s.shutdown()

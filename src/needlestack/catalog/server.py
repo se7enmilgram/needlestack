@@ -7,6 +7,7 @@ validated against the contract before an operation runs. Events are delivered to
 from __future__ import annotations
 
 import argparse
+import hashlib
 import hmac
 import json
 import os
@@ -26,6 +27,7 @@ from .service import NOT_BUILT, CatalogService, Retry, err
 MAX_BODY = 64 * 1024
 QUERY = {"searchSources": ("artist", "title")}          # operations that take query parameters
 TAGGED = {"getCatalog": "etag", "getRecentTracks": "version"}   # versioned documents: ETag, If-None-Match -> 304
+HASHED = {"getPlays": "records"}                        # versioned by a hash of this field (the doc has no version)
 
 
 def routes():
@@ -118,8 +120,10 @@ def make_handler(svc: CatalogService, token=None, comp=None):
             except Exception as e:                       # never leak a traceback; log it
                 print(f"{op['id']}: {type(e).__name__}: {e}", flush=True)
                 code, out = err(500, "internal error")
-            if op["id"] in TAGGED and code == 200:
-                tag = f'"{out[TAGGED[op["id"]]]}"'
+            if (op["id"] in TAGGED or op["id"] in HASHED) and code == 200:
+                v = out[TAGGED[op["id"]]] if op["id"] in TAGGED else \
+                    hashlib.sha1(json.dumps(out.get(HASHED[op["id"]]), sort_keys=True).encode()).hexdigest()[:16]
+                tag = f'"{v}"'
                 if self.headers.get("If-None-Match") == tag:
                     return self._send(304, extra=[("ETag", tag)])
                 return self._send(200, out, extra=[("ETag", tag), ("Cache-Control", "no-cache")])

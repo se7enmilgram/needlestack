@@ -85,7 +85,7 @@ The only internet-facing component ([public.md](public.md)). It follows web-api'
 | `postPresence` | `POST /api/presence` | public | Listener heartbeat `{sid, ev, t}` (only when `[public] presence` is on) |
 | `postVisit` | `POST /api/visit` | public | A page visit `{v, p, r}`: one private log line (only when `[public] visits` is on; decision 84) |
 | `getHls` | `GET /hls/{name}` | public | The hls component's playlist (`*.m3u8`) and segments (`*.ts`) from `[public] hls_dir`: any origin, CDN cache headers, Range ([hls.md](hls.md), decision 85) |
-| `getLiveFile` | `GET /api/live/{name}` | public | A live document from `[public] live_dir` (the catalog publisher's plays.json), cached a minute, Last-Modified |
+| `getPublicPlays` | `GET /api/plays.json` | public | Per-record play statistics for the page: the catalog's `getPlays`, kept here and re-read with `If-None-Match` after a play changes and every `recent_s`; ETag (304), cached a minute; 503 before the first read |
 | `getStream` | `GET /live.mp3` | public | Stream relay (`urls.stream`), at most `max_streams` |
 | `getRecent` | `GET /recent.rss` | public | Recently identified tracks as RSS 2.0 (contract: `needlestack.contracts.rss`); links to `base_url` |
 
@@ -138,7 +138,7 @@ The fingerprint store (decision 65): plays and their prints, labelling, retentio
 | `listQuestions` | `GET /questions` | lan | Open questions |
 | `answerQuestion` | `POST /questions/{id}/answer` | admin | Answer a question |
 | `undoRecord` | `POST /records/{id}/undo` | admin | Reverse an automatic commit |
-| `getPlays` | `GET /plays.json` | lan | Per-record play statistics (kept out of catalog.json) |
+| `getPlays` | `GET /plays.json` | lan | Per-record play statistics (kept out of catalog.json). ETag (a hash of its records): `If-None-Match` answers 304 |
 | `getRecord` | `GET /records/{id}` | lan | One record with its track list |
 | `updateRecord` | `PATCH /records/{id}` | admin | Change shelf, format, speed, guest flag, names, or the pressing you own |
 | `deleteRecord` | `DELETE /records/{id}` | admin | Remove a record (its plays are detached, kept, re-attributable) |

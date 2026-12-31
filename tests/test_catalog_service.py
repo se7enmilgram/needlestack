@@ -156,6 +156,12 @@ def test_recent_tracks_come_from_the_kept_events_and_are_versioned(rig):
     assert rig.call("GET", "/recent-tracks", token=None, headers={"If-None-Match": hdrs["ETag"]})[0] == 200
 
 
+def test_play_statistics_have_an_etag(rig):
+    code, hdrs, doc = rig.call("GET", "/plays.json", token=None, op="getPlays")
+    assert code == 200 and hdrs["ETag"].startswith('"')
+    assert rig.call("GET", "/plays.json", token=None, headers={"If-None-Match": hdrs["ETag"]})[0] == 304
+
+
 def test_etag_and_304(rig):
     rig.call("POST", "/records", {"musicbrainz": GYBR})
     _, hdrs, _ = rig.call("GET", "/catalog.json")

@@ -4959,37 +4959,28 @@
         }
       }
     },
-    "/api/live/{name}": {
+    "/api/plays.json": {
       "get": {
-        "operationId": "getLiveFile",
-        "summary": "A live document from [public] live_dir (e.g. plays.json), cached a minute",
+        "operationId": "getPublicPlays",
+        "summary": "Per-record play statistics for the page (the catalog's getPlays, kept here and re-read with If-None-Match); ETag, cached a minute",
         "x-component": "public",
         "x-access": "public",
-        "parameters": [
-          {
-            "name": "name",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
-            }
-          }
-        ],
         "responses": {
           "200": {
-            "description": "The file (json, txt, xml or rss)",
+            "description": "OK",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "../schemas/plays.schema.json"
+                }
               }
             }
           },
           "304": {
-            "description": "Not modified since If-Modified-Since"
+            "description": "Not modified (If-None-Match)"
           },
-          "404": {
-            "description": "Error",
+          "503": {
+            "description": "Not read from the catalog yet",
             "content": {
               "application/json": {
                 "schema": {

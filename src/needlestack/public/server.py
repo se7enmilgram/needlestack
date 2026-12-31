@@ -14,8 +14,8 @@ listeners: it follows web-api's private event feed and gives the internet a trim
 - ``POST /api/presence`` (postPresence), ``GET /live.mp3`` (getStream): listeners.py; the count and coarse places
   go to web-api as ``listeners.changed``.
 - ``POST /api/visit`` (postVisit): a page visit, one private log line (visits.py, decision 84).
-- ``GET /api/live/{name}`` (getLiveFile): a file from ``[public] live_dir`` (a document another component rewrites
-  often, like the catalog's plays.json: live, so it needs no publish), cached a minute, with Last-Modified.
+- ``GET /api/plays.json`` (getPublicPlays): the catalog's play statistics, kept here like recently played (re-read
+  with If-None-Match after a play changes and every ``recent_s``), with an ETag; cached a minute.
 - ``GET /hls/{name}`` (getHls): the hls component's playlist and segments from ``[public] hls_dir`` (read-only;
   decision 85), any origin, CDN cache headers, Range.
 - ``GET /recent.rss`` (getRecent): recently identified tracks.
@@ -50,11 +50,9 @@ from .visits import Visits
 MAX_BODY = 16 * 1024
 PING_S = 15
 PRIVATE = ("play_id", "prep", "play_at", "track", "silent_since")
+PLAY_STATS = {"track.identified", "play.labelled", "play.rejected", "play.restored", "record.detached"}
 RECENT_DELAY_S = 5.0   # after an identification, ask the catalog this much later (it follows the feed every few s)
 VOTE = re.compile(r"^/api/requests/([^/]{1,300})/vote$")
-LIVE = re.compile(r"^/api/live/([A-Za-z0-9][A-Za-z0-9._-]{0,63})$")
-LIVE_TYPES = {".json": "application/json", ".txt": "text/plain; charset=utf-8", ".xml": "application/xml",
-              ".rss": "application/rss+xml; charset=utf-8"}
 # /hls/* (getHls, decision 85): the hls component's playlist and segments. Any origin may play it; a CDN keeps
 # segments (epoch-numbered, never reused) for an hour and the playlist for 2 s.
 HLS = re.compile(r"^/hls/([A-Za-z0-9][A-Za-z0-9_-]{0,63}\.(m3u8|ts))$")
@@ -88,21 +86,23 @@ def project(now):
     return {k: v for k, v in now.items() if k not in PRIVATE}
 
 
-def http_call(base, method, path, body=None, headers=None, timeout=10):
-    """-> (status, parsed JSON or None)."""
+def http_call(base, method, path, body=None, headers=None, timeout=10, with_headers=False):
+    """-> (status, parsed JSON or None); with_headers: (status, (parsed JSON or None, headers))."""
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(base + path, data=data, method=method,
                                  headers={**({"Content-Type": "application/json"} if data else {}), **(headers or {})})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             raw = r.read()
-            return r.status, (json.loads(raw) if raw else None)
+            doc = json.loads(raw) if raw else None
+            return (r.status, (doc, dict(r.headers))) if with_headers else (r.status, doc)
     except urllib.error.HTTPError as e:
         raw = e.read()
         try:
-            return e.code, json.loads(raw) if raw else None
+            doc = json.loads(raw) if raw else None
         except ValueError:
-            return e.code, None
+            doc = None
+        return (e.code, (doc, dict(e.headers))) if with_headers else (e.code, doc)
 
 
 class Public:
@@ -114,6 +114,7 @@ class Public:
         self.feed_error, self.feed_at = None, None
         self.cat = cfg["urls"]["catalog"].rstrip("/")
         self.recent, self.recent_tag, self.recent_error = [], None, None
+        self.plays, self.plays_tag, self.plays_error = None, None, None
         self.recent_delay, self._recent_due = RECENT_DELAY_S, threading.Event()
         self._lock = threading.Lock()
         self._clients = set()
@@ -175,7 +176,7 @@ class Public:
         """Remember the position; an identification -> ask the catalog for recently played soon."""
         for ev in events:
             self.seq = max(self.seq or 0, ev["seq"])
-            if ev["type"] == "track.identified":
+            if ev["type"] in PLAY_STATS:
                 self._recent_due.set()
 
     def fetch_recent(self):
@@ -191,6 +192,20 @@ class Public:
             self.recent, self.recent_tag, self.recent_error = out["tracks"], f'"{out["version"]}"', None
         return True
 
+    def fetch_plays(self):
+        """Play statistics from the catalog (getPlays, ETag): a 304 when nothing changed. -> True if they changed."""
+        st, out = self.call(self.cat, "GET", "/plays.json", None,
+                            {"If-None-Match": self.plays_tag} if self.plays_tag else None, with_headers=True)
+        code, body, hdrs = st, out[0], out[1]
+        if code == 304:
+            self.plays_error = None
+            return False
+        if code != 200 or not isinstance(body, dict) or vc.errors("plays", body):
+            raise RuntimeError(f"the catalog's /plays.json answered {code}")
+        with self._lock:
+            self.plays, self.plays_tag, self.plays_error = body, hdrs.get("ETag"), None
+        return True
+
     def _recent_loop(self):
         due = True                                 # once at start
         while True:
@@ -200,6 +215,10 @@ class Public:
                 self.fetch_recent()
             except Exception as e:
                 self.recent_error = f"{type(e).__name__}: {e}"
+            try:
+                self.fetch_plays()
+            except Exception as e:
+                self.plays_error = f"{type(e).__name__}: {e}"
             due = self._recent_due.wait(self.cfg["public"]["recent_s"])
             self._recent_due.clear()
 
@@ -291,6 +310,8 @@ def component(pub):
             det.append(("places data", geo[1], geo[0]))
         if pub.recent_error:
             return "yellow", f"recently played can't be read from the catalog ({pub.recent_error})", det
+        if pub.plays_error:
+            return "yellow", f"play statistics can't be read from the catalog ({pub.plays_error})", det
         if pub.site and pub.site.purge_error:
             return "yellow", f"cache purge failing: {pub.site.purge_error}", det
         if geo and geo[0] != "green":
@@ -398,9 +419,8 @@ def make_handler(pub: Public):
                 return self._send(200, pub.recent_rss(), "application/rss+xml; charset=utf-8", (
                     ("Cache-Control", "public, max-age=60"), ("Surrogate-Key", "site feed"),
                     ("Surrogate-Control", surrogate_control(60, p["stale_while_revalidate_s"], p["stale_if_error_s"]))))
-            m = LIVE.match(path)
-            if m:
-                return self._live(m.group(1))
+            if path == "/api/plays.json":
+                return self._plays()
             if path == "/hls" or path.startswith("/hls/"):
                 return self._hls(path)
             if path.startswith("/api/") or path.startswith("/component/"):
@@ -432,31 +452,15 @@ def make_handler(pub: Public):
                 return
             self._err(404, "no such operation")
 
-        def _live(self, name):
-            import email.utils
-            d = pub.cfg["public"]["live_dir"]
-            ctype = LIVE_TYPES.get(os.path.splitext(name)[1].lower())
-            f = os.path.join(d, name) if d and ctype else None
-            try:
-                mtime = os.path.getmtime(f) if f else None
-                body = open(f, "rb").read() if f else None
-            except OSError:
-                body = None
-            if body is None:
-                return self._err(404, f"no live file {name}")
-            try:
-                ims = email.utils.parsedate_to_datetime(self.headers.get("If-Modified-Since")).timestamp()
-            except (TypeError, ValueError):
-                ims = None
-            extra = (("Cache-Control", "public, max-age=60"), ("Last-Modified", email.utils.formatdate(mtime, usegmt=True)))
-            if ims is not None and ims >= int(mtime):
-                self.send_response(304)
-                for k, v in extra:
-                    self.send_header(k, v)
-                self._cors()
-                self.send_header("Content-Length", "0")
-                return self.end_headers()
-            self._send(200, body, ctype, extra)
+        def _plays(self):
+            with pub._lock:
+                doc, tag = pub.plays, pub.plays_tag
+            if doc is None:
+                return self._err(503, "play statistics haven't been read from the catalog yet")
+            extra = [("Cache-Control", "public, max-age=60")] + ([("ETag", tag)] if tag else [])
+            if tag and self.headers.get("If-None-Match") == tag:
+                return self._send(304, b"", extra=extra)
+            self._send(200, doc, extra=extra)
 
         # ---------- /hls/* ----------
         def _hls_send(self, code, body, ctype, extra=()):

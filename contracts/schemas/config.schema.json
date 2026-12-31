@@ -669,7 +669,7 @@
           "type": "number",
           "default": 60,
           "exclusiveMinimum": 0,
-          "description": "Ask the catalog for recently played this often (a 304 when unchanged), besides a few seconds after each identification."
+          "description": "Ask the catalog for recently played and play statistics this often (a 304 when unchanged), besides a few seconds after each identification or label."
         },
         "browser_ttl_s": {
           "type": "integer",
@@ -800,11 +800,6 @@
           "type": "boolean",
           "default": false,
           "description": "Accept page-visit beacons (`postVisit`): one PRIVATE JSON line each in the service log."
-        },
-        "live_dir": {
-          "type": "string",
-          "default": "",
-          "description": "A directory of documents other components rewrite often (the catalog publisher's plays.json), served at /api/live/<name> (json, txt, xml, rss only). Empty = none."
         },
         "internal_agents": {
           "type": "array",
@@ -993,7 +988,7 @@
             "postPresence",
             "postVisit",
             "getStream",
-            "getLiveFile",
+            "getPublicPlays",
             "getHls",
             "getRecent"
           ],
