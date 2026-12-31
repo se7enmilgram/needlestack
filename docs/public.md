@@ -18,8 +18,8 @@ shows yellow.
 
 | model | `site_dir` | the page | the live API |
 |---|---|---|---|
-| **pages** | empty | published to a static host (GitHub Pages) by `site_publish` | this component, cross-origin: `exposure.cors_origins` lists the page's origin |
-| **served** | the bundle | this component, at `/` | the same origin: no CORS |
+| **pages** | empty | published to a static host (GitHub Pages) by the [publisher](publisher.md) (a `git` target) | this component, cross-origin: `exposure.cors_origins` lists the page's origin |
+| **served** | the bundle (the [publisher](publisher.md) writes it: a `dir` target) | this component, at `/` | the same origin: no CORS |
 
 The served model is the same whether a browser reaches it directly or through a caching reverse proxy (a CDN):
 every site file carries `Surrogate-Key`, `Surrogate-Control` and `ETag`, which cost nothing served directly. The live

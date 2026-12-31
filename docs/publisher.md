@@ -1,0 +1,46 @@
+# publisher
+
+Publishes the catalog as a site: `catalog.json`, the covers it names, and (if `page` is set) the page itself, to one
+or more targets. Replaces a per-site publish script (the plan: decision 100).
+
+    python -m needlestack.publisher --config needlestack.toml --listen 0.0.0.0:8099
+    python -m needlestack.publisher --config needlestack.toml --dry-run      # what a publish would do; writes nothing
+
+Settings: `[publisher]` in [config.md](config.md).
+
+## What it does
+
+Every `every_s` (60) it asks the catalog component (`[urls] catalog`) for `catalog.json` with the version it has
+(`If-None-Match`): an unchanged catalog is a 304. When the catalog changed:
+
+- `generated` / `etag` only: nothing.
+- Only play data (`plays`, `last_played`, a track's `heard`): it waits, at most `play_refresh_h` (24). The page reads
+  play statistics live from public (`/api/plays.json`), so a publish per play would only churn the target.
+- Anything else: it publishes. An empty catalog is refused.
+
+A publish writes, to each target: the covers it doesn't have yet (only files directly under `covers/`), the page
+files (every file under `page`, hidden ones skipped), then `catalog.json`. One target failing never stops another;
+the failing one is retried on the next run, and status shows it yellow. After a publish that changed something it
+runs the `purge` action of the component named by `purge` (public, decision 79), so a CDN in front drops what changed.
+A purge failure never fails a publish.
+
+## Targets
+
+| kind | does | for |
+|---|---|---|
+| `dir` | writes each file atomically into `path`/`subdir` | the *served* model: public's `site_dir` ([public.md](public.md)) |
+| `git` | the same into a work tree, then commits and pushes `branch` to `remote` (never forced), then each of `mirrors` (best effort) | the *pages* model: GitHub Pages, Forgejo Pages, any git host |
+
+A git target uses the work tree's own remotes, identity and ssh keys: nothing secret is in config. The `publisher`
+image target has git and ssh and runs as `PUBLISHER_UID` (1000), the owner of the work tree. A push that failed is
+pushed again on the next run even when nothing new changed.
+
+## Status and actions
+
+Green with the record count; yellow while the catalog hasn't been read or a target is failing; red when the catalog
+can't be read for 10 minutes. Details: the catalog, when it last published, each target's last result.
+
+- **Publish now (only if something changed; done in a few seconds)**: one run, now.
+- **Republish everything now**: every file (covers too) to every target, and a push, even if nothing changed (after a
+  target was reset). Asks first.
+- **Show what would change (writes nothing)**: the dry run, as the action's message.

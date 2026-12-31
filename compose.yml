@@ -69,6 +69,18 @@ services:
     ports:
       - "${NEEDLESTACK_RELAY_BIND:-}${NEEDLESTACK_RELAY_PORT:-8098}:8098"   # component status + on/off: a LAN address
 
+  publisher:                    # optional (docs/publisher.md): the catalog published as a site. Served model: a dir
+    <<: *component              # target at /data/site and [public] site_dir = "/data/site". git (Pages): mount the work tree
+    profiles: [publisher]
+    build:
+      context: .
+      target: publisher         # git + ssh, runs as PUBLISHER_UID
+    image: ${NEEDLESTACK_PUBLISHER_IMAGE:-needlestack-publisher:local}
+    user: "${PUBLISHER_UID:-1000}"
+    command: ["python", "-m", "needlestack.publisher", "--listen", "0.0.0.0:8099"]
+    ports:
+      - "${NEEDLESTACK_PUBLISHER_BIND:-}${NEEDLESTACK_PUBLISHER_PORT:-8099}:8099"   # component status + actions: a LAN address
+
   catalog:
     <<: *component
     profiles: [server]

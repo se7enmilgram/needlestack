@@ -35,9 +35,10 @@ Audience: someone with a Raspberry Pi, a USB audio interface and a turntable, wh
 │  console   private web UI over the admin APIs · Components page           │
 │  hls       (optional) the stream as HLS segments; public serves them      │
 │  relay     (optional) the stream to another Icecast server while live     │
+│  publisher (optional) catalog.json + covers + page → a dir or git (Pages) │
 │  ha        (optional) Home Assistant webhooks from the feed               │
 │  mqtt      (optional) the stream as one Home Assistant device             │
-│  outputs   (each optional) site-publish · events (MQTT/webhooks) ·        │
+│  outputs   (each optional) events (MQTT/webhooks) ·                       │
 │            notify · discord · logs                                        │
 └───────────────────────────────────────────────────────────────────────────┘
    static site: GitHub Pages template repo (or served by web-api on the LAN), reads config.json + catalog.json
@@ -63,7 +64,8 @@ Who calls whom (all HTTP, all in [docs/api.md](docs/api.md)):
 | **web-api** | anywhere (near the stream for the relay) | live state, event log, requests/presence state | core |
 | **catalog** | anywhere | `catalog.db`, `catalog.json`, the review queue | core |
 | **hls** | anywhere that reads the stream | a rolling playlist + segments (tmpfs) for public's `/hls/*` ([docs/hls.md](docs/hls.md)) | optional |
-| **site** | GitHub Pages or web-api (LAN mode) | static assets only | core |
+| **publisher** | beside the catalog | what it last published (`/data/publisher`); writes the site to a dir (public's `site_dir`) or a git Pages repo ([docs/publisher.md](docs/publisher.md)) | optional |
+| **site** | public (`site_dir`, the served model) or a static host such as GitHub Pages | static assets only | core |
 | **console** | anywhere on the LAN | nothing: a client of the admin APIs | core |
 | **cli** (`needlestack`) | anywhere | nothing: a thin client of the admin APIs | core |
 | **archive** | recorder on the Pi, the rest anywhere | lossless takes, best takes, the library export ([docs/archive.md](docs/archive.md)) | optional |

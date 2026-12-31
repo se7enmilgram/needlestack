@@ -47,10 +47,10 @@ by default.
 | Path | |
 |---|---|
 | [`contracts/`](contracts/) | the contracts: JSON Schemas, [OpenAPI](contracts/api/openapi.json), valid **and** invalid fixtures |
-| [`src/needlestack/`](src/needlestack/) | one package per component: `webapi`, `public`, `catalog`, `intake`, `console`, `identifier`, `prints`, `archive` (recorder, keeper, capture tap, sessions), `panel`, `hls`, `relay`, `outputs`, `ha`, `mqtt`; plus `contracts` (validation), `testkit` (synthetic sides, fingerprint contract) and the CLI |
+| [`src/needlestack/`](src/needlestack/) | one package per component: `webapi`, `public`, `catalog`, `intake`, `console`, `identifier`, `prints`, `archive` (recorder, keeper, capture tap, sessions), `panel`, `hls`, `relay`, `publisher`, `outputs`, `ha`, `mqtt`; plus `contracts` (validation), `testkit` (synthetic sides, fingerprint contract) and the CLI |
 | [`tests/`](tests/) | contract, provider and consumer tests; fakes; per-engine fingerprint goldens |
 | [`tools/`](tools/) | `ci.sh`, `conformance.py` (check a running install), fixture and golden generators |
-| [`docs/`](docs/) | [events](docs/events.md) · [APIs](docs/api.md) · [identifier](docs/identifier.md) · [prints](docs/prints.md) · [archive](docs/archive.md) · [intake](docs/intake.md) · [public](docs/public.md) · [outputs](docs/outputs.md) · [HA](docs/ha.md) · [MQTT](docs/mqtt.md) · [HLS](docs/hls.md) · [relay](docs/relay.md) · [panel](docs/panel.md) · [config](docs/config.md) · [credentials](docs/credentials.md) · [backups](docs/backups.md) · [catalog sources](docs/catalog-sources.md) · [interfaces](docs/interfaces.md) · [testing](docs/testing.md) |
+| [`docs/`](docs/) | [events](docs/events.md) · [APIs](docs/api.md) · [identifier](docs/identifier.md) · [prints](docs/prints.md) · [archive](docs/archive.md) · [intake](docs/intake.md) · [public](docs/public.md) · [outputs](docs/outputs.md) · [HA](docs/ha.md) · [MQTT](docs/mqtt.md) · [HLS](docs/hls.md) · [relay](docs/relay.md) · [publisher](docs/publisher.md) · [panel](docs/panel.md) · [config](docs/config.md) · [credentials](docs/credentials.md) · [backups](docs/backups.md) · [catalog sources](docs/catalog-sources.md) · [interfaces](docs/interfaces.md) · [testing](docs/testing.md) |
 | [`needlestack.example.toml`](needlestack.example.toml) | a two-host install with a few options turned on |
 
 ## Install on a Raspberry Pi
@@ -100,7 +100,7 @@ point `[urls]` in `needlestack.toml` at the others. Ports, the data directory an
 far: `server` and `console` (the private admin UI on :8090: set `[console] allow` to the networks you trust,
 and `NEEDLESTACK_CONSOLE_BIND=<lan-address>:` to publish it on one address only; its Requests page has a private
 set planner: **Plan songs…** picks a side and From..To tracks of a request, and a Planned column totals the time,
-counting an untimed track as 3:00); `prints` (the fingerprint store, also in `pi`), `intake`, `hls` and `relay`.
+counting an untimed track as 3:00); `prints` (the fingerprint store, also in `pi`), `intake`, `hls`, `relay` and `publisher`.
 The identifier, the archive and the panel need the turntable's audio device and run outside Compose.
 
 ## Try the catalog without installing

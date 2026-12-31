@@ -1012,28 +1012,6 @@
       "additionalProperties": false,
       "default": {},
       "properties": {
-        "site_publish": {
-          "type": "object",
-          "additionalProperties": false,
-          "default": {},
-          "properties": {
-            "enabled": {
-              "type": "boolean",
-              "default": false
-            },
-            "forge": {
-              "enum": [
-                "github",
-                "forgejo"
-              ],
-              "default": "github"
-            },
-            "repo": {
-              "type": "string",
-              "default": ""
-            }
-          }
-        },
         "events": {
           "type": "object",
           "additionalProperties": false,
@@ -1151,6 +1129,93 @@
               "description": "Show a guessed next track as 'Title (probably)'."
             }
           }
+        }
+      }
+    },
+    "publisher": {
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "description": "The publisher component (docs/publisher.md): the catalog published as a site, to a directory and/or a git (Pages) repo.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "data": {
+          "type": "string",
+          "default": "/data/publisher",
+          "description": "Its state: what was last published, and when."
+        },
+        "every_s": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 60,
+          "description": "Ask the catalog this often (a 304 when unchanged)."
+        },
+        "play_refresh_h": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 24,
+          "description": "A change that is only play data waits at most this long (the page reads plays live)."
+        },
+        "page": {
+          "type": "string",
+          "default": "",
+          "description": "A directory holding the page (index.html, scripts, assets), copied into every target. Empty = targets keep their own page."
+        },
+        "purge": {
+          "type": "string",
+          "default": "",
+          "description": "A component's status URL whose purge action runs after a publish changed something (public's, decision 79). Empty = none."
+        },
+        "targets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "path"
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "dir",
+                  "git"
+                ],
+                "description": "dir: write the bundle into a directory (the served model: public's site_dir). git: write it into a work tree, commit, push branch to remote (Pages on any host)."
+              },
+              "path": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The directory, or the git work tree."
+              },
+              "subdir": {
+                "type": "string",
+                "default": "",
+                "description": "Where the bundle goes inside path (e.g. docs for a Pages repo)."
+              },
+              "remote": {
+                "type": "string",
+                "default": "origin",
+                "description": "git: the work tree's remote to push to (never forced)."
+              },
+              "branch": {
+                "type": "string",
+                "default": "main"
+              },
+              "mirrors": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "default": [],
+                "description": "git: more remotes, pushed after, best effort."
+              }
+            }
+          },
+          "default": []
         }
       }
     },
