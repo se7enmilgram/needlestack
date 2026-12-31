@@ -135,3 +135,23 @@ def test_settle_leaves_an_index_change_for_the_next_run(tmp_path):
     idx.write_text('{"takes": {"1": {}}}  ')              # the identifier learned something during the run
     assert keeper.settle(root, str(idx), state) is False
     assert keeper.gate(root, str(idx), state, now=NOW)[0]
+
+
+def test_the_loop_ticks_at_start_then_on_a_wake(tmp_path):
+    import threading
+    f = Fake(gate=(True, "first run"))
+    k = keeping(tmp_path, f, keep_every_min=60)
+    t = threading.Thread(target=k.loop, kwargs={"sleep": lambda s: None}, daemon=True)
+    t.start()
+    for _ in range(200):
+        if ("settle",) in f.calls:
+            break
+        threading.Event().wait(0.01)
+    assert [c[0] for c in f.calls][:3] == ["gate", "keep", "settle"]          # at start, not an hour later
+    f.gate_says = (False, "nothing new")
+    k.soon("asked for")
+    for _ in range(200):
+        if f.calls.count(("settle",)) == 2:
+            break
+        threading.Event().wait(0.01)
+    assert f.calls.count(("settle",)) == 2 and k.last["keep"]["why"] == "asked for"

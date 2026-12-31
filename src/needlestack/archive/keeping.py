@@ -94,10 +94,13 @@ class Keeping:
             os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), 10)
         except (AttributeError, OSError):
             pass
+        first = True
         while True:
-            self.wake.wait(self.every_min * 60)
-            if self.wake.is_set():
-                sleep(DEBOUNCE_S)
+            if not first:                      # the first tick is at start: what arrived while it was down
+                self.wake.wait(self.every_min * 60)
+                if self.wake.is_set():
+                    sleep(DEBOUNCE_S)
+            first = False
             try:
                 self.once(self._take_why())
             except Exception as e:             # the gate itself failed (the root unreadable): next tick
