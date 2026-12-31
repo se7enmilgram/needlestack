@@ -10,8 +10,7 @@ serves the page itself.
 Operations: [api.md](api.md#public). Settings: `[public]` in [config.md](config.md).
 
 It takes only the latest state: `GET /now` (with its `seq`) and then web-api's live feed from that seq; it never
-replays the event log. `/recent.rss` is rendered from the catalog's `getRecentTracks` (`[public] catalog`, or
-`[urls] catalog` when that is the catalog component itself), read again a few seconds after each identification and
+replays the event log. `/recent.rss` is rendered from the catalog's `getRecentTracks` (`[urls] catalog`), read again a few seconds after each identification and
 every `recent_s` (a 304 when nothing changed). When the catalog can't be read, the last list stays and the component
 shows yellow.
 

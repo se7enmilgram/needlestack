@@ -93,9 +93,9 @@ def pair(tmp_path):
     (site / "covers" / "jd.jpg").write_bytes(b"\xff\xd8jpeg")
     (site / ".git").mkdir()
     (site / ".git" / "config").write_text("secret")
-    pcfg = vc.load_config({"urls": {"web_api": f"http://127.0.0.1:{ws.server_address[1]}"},
+    pcfg = vc.load_config({"urls": {"web_api": f"http://127.0.0.1:{ws.server_address[1]}", "catalog": stub.base},
                            "public": {"site_dir": str(site), "data": str(tmp_path / "pubdata"), "presence": True,
-                                      "base_url": "https://records.example/", "catalog": stub.base},
+                                      "base_url": "https://records.example/"},
                            "exposure": {"cors_origins": ["https://example.github.io"]}})
     pub = Public(pcfg, public_token=PUBLIC, log=lambda *a: None)
     pub.recent_delay, pub.stub = 0.0, stub

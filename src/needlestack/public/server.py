@@ -112,7 +112,7 @@ class Public:
         self.token = public_token
         self.now, self.seq = None, None
         self.feed_error, self.feed_at = None, None
-        self.cat = (cfg["public"]["catalog"] or cfg["urls"]["catalog"]).rstrip("/")
+        self.cat = cfg["urls"]["catalog"].rstrip("/")
         self.recent, self.recent_tag, self.recent_error = [], None, None
         self.recent_delay, self._recent_due = RECENT_DELAY_S, threading.Event()
         self._lock = threading.Lock()

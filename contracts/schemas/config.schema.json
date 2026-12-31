@@ -37,7 +37,8 @@
         "catalog": {
           "type": "string",
           "format": "uri",
-          "default": "http://catalog:8081"
+          "default": "http://catalog:8081",
+          "description": "The catalog component (catalog/1). Everything that reads the catalog uses it: operations (questions, review, lookups, getRecentTracks, getPlays) only exist there. A published copy (Pages) is the page's business: its address is [public] base_url."
         },
         "identifier": {
           "type": "string",
@@ -663,11 +664,6 @@
           "type": "string",
           "default": "",
           "description": "The page's public URL (the RSS feed's link). Empty = '/'."
-        },
-        "catalog": {
-          "type": "string",
-          "default": "",
-          "description": "The catalog component to read recently played from (getRecentTracks, for /recent.rss). Empty = [urls] catalog. Set it when [urls] catalog is a static copy (Pages), which has no /recent-tracks."
         },
         "recent_s": {
           "type": "number",
