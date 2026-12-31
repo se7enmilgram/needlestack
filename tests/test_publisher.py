@@ -82,6 +82,18 @@ def test_a_cover_replaced_under_the_same_name_is_rewritten(tmp_path):
     assert (site / "covers" / "abc.jpg").read_bytes() == b"new cover" and "1 cover(s) written" in text
 
 
+def test_an_edited_page_is_published_without_a_catalog_change(tmp_path):
+    page = tmp_path / "page"
+    page.mkdir()
+    (page / "app.js").write_text("v1")
+    site = tmp_path / "site"
+    pub, _ = make(tmp_path, [DirTarget(site)], page=str(page))
+    pub.step()
+    assert pub.step()[0] == "unchanged"
+    (page / "app.js").write_text("v2")
+    assert pub.step()[0] == "publish" and (site / "app.js").read_text() == "v2"
+
+
 def test_only_play_data_waits_then_refreshes_daily(tmp_path):
     now = [1000.0]
     pub, c = make(tmp_path, [DirTarget(tmp_path / "site")], clock=lambda: now[0])

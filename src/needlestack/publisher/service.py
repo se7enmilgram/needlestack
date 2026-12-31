@@ -124,6 +124,8 @@ class Publisher:
         old = self.published()
         age = self.clock() - self.published_at if self.published_at else 1e12
         what = "publish" if force else rules.decide(old, cat, age, self.p["play_refresh_h"] * 3600)
+        if what in ("unchanged", "plays-later") and self._page_changed():
+            what = "publish"                            # the page was edited: it goes out now
         covers = sorted({a["cover"] for a in cat["albums"] if _cover_ok(a.get("cover"))})
         if dry:
             before = {x["id"] for x in (old or {}).get("albums", [])}
@@ -135,6 +137,10 @@ class Publisher:
         if what in ("unchanged", "plays-later") and not retry:
             return what, "catalog unchanged" if what == "unchanged" else "only play data changed: served live by public"
         return self.publish(cat, covers, what)
+
+    def _page_changed(self):
+        page = page_files(self.p["page"])
+        return any(t.read(rel) != data for t in self.targets for rel, data in page)
 
     def publish(self, cat, covers, what):
         body = (json.dumps(cat, indent=1, ensure_ascii=False) + "\n").encode()

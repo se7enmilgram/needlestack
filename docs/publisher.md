@@ -18,6 +18,9 @@ Every `every_s` (60) it asks the catalog component (`[urls] catalog`) for `catal
   play statistics live from public (`/api/plays.json`), so a publish per play would only churn the target.
 - Anything else: it publishes. An empty catalog is refused.
 
+An edited page (any file under `page` that differs from a target's copy) is published on the next run too,
+even when the catalog didn't change.
+
 A publish writes, to each target: every cover the catalog names, read again each time and written only when its
 bytes changed (a cover replaced in the catalog keeps its file name; only files directly under `covers/`), the page
 files (every file under `page`, hidden ones skipped), then `catalog.json`. One target failing never stops another;
