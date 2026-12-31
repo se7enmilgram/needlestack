@@ -9,7 +9,7 @@ import needlestack.contracts as vc
 from needlestack.catalog.plays import plays_from_events
 from needlestack.contracts.rss import NS, rss_errors
 from needlestack.testkit import scenario
-from needlestack.webapi import feeds
+from needlestack import feeds
 
 ROOT = Path(__file__).resolve().parents[1]
 RSS = ROOT / "contracts" / "examples" / "rss"

@@ -8,6 +8,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
+import hashlib
 import json
 
 import os
@@ -17,6 +18,7 @@ import time
 from pathlib import Path
 
 import needlestack.contracts as vc
+from needlestack import feeds
 
 from . import commit as rules
 from . import feed as feedmod
@@ -690,6 +692,18 @@ class CatalogService:
     # ---------- operations ----------
     def getCatalog(self, **_):
         return 200, self.catalog()
+
+    RECENT_SCAN = 2000      # the newest identifications looked at: plenty for the 50 shown after collapsing repeats
+
+    def recent_tracks(self, limit=50):
+        rows = self.store.db.execute("SELECT body FROM feed WHERE type = 'track.identified' ORDER BY seq DESC LIMIT ?",
+                                     (self.RECENT_SCAN,)).fetchall()
+        tracks = feeds.recent_tracks([json.loads(r["body"]) for r in reversed(rows)], limit=limit)
+        version = hashlib.sha1(json.dumps(tracks, sort_keys=True).encode()).hexdigest()[:16]
+        return {"v": 1, "version": version, "tracks": tracks}
+
+    def getRecentTracks(self, **_):
+        return 200, self.recent_tracks()
 
     def getPlays(self, **_):
         return 200, self.plays()

@@ -3601,6 +3601,86 @@
           "maxLength": 200
         }
       }
+    },
+    "recent_tracks": {
+      "type": "object",
+      "required": [
+        "v",
+        "version",
+        "tracks"
+      ],
+      "additionalProperties": false,
+      "description": "Recently identified tracks, newest first (one per track of a play; back-to-back repeats collapse). Built from the events the catalog keeps, as they arrive.",
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Changes when the list does; also the ETag (send it as If-None-Match: 304 when unchanged)."
+        },
+        "tracks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "guid",
+              "ts",
+              "seq",
+              "title",
+              "artist",
+              "album",
+              "record_id",
+              "image"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "guid": {
+                "type": "string",
+                "minLength": 1,
+                "description": "play-index: stable for a track of a play"
+              },
+              "ts": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "seq": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1
+              },
+              "artist": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "album": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "record_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "image": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        }
+      }
     }
   }
 }

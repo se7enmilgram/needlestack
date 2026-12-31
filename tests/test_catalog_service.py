@@ -142,6 +142,20 @@ def test_add_by_link_publishes_events_and_serves_the_cover(rig):
     assert code == 200 and hdrs["Content-Type"] == "image/jpeg" and img[:2] == b"\xff\xd8"
 
 
+def test_recent_tracks_come_from_the_kept_events_and_are_versioned(rig):
+    code, hdrs, doc = rig.call("GET", "/recent-tracks", token=None, op="getRecentTracks")
+    assert code == 200 and doc["tracks"] == [] and hdrs["ETag"] == f'"{doc["version"]}"'
+    tr = {"title": "Disorder", "artist": "Joy Division", "album": "Unknown Pleasures"}
+    for seq, (t, d) in enumerate([("play.started", {"play_id": 9}),
+                                  ("track.identified", {"play_id": 9, "index": 0, "track": tr, "method": "local",
+                                                        "evidence": ["local"]})], 1):
+        rig.svc.on_event({"seq": seq, "v": 1, "ts": f"2026-12-30T20:0{seq}:00Z", "source": "identifier", "type": t, "data": d})
+    code, hdrs2, doc2 = rig.call("GET", "/recent-tracks", token=None, op="getRecentTracks")
+    assert [x["title"] for x in doc2["tracks"]] == ["Disorder"] and doc2["version"] != doc["version"]
+    assert rig.call("GET", "/recent-tracks", token=None, headers={"If-None-Match": hdrs2["ETag"]})[0] == 304
+    assert rig.call("GET", "/recent-tracks", token=None, headers={"If-None-Match": hdrs["ETag"]})[0] == 200
+
+
 def test_etag_and_304(rig):
     rig.call("POST", "/records", {"musicbrainz": GYBR})
     _, hdrs, _ = rig.call("GET", "/catalog.json")

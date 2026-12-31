@@ -664,6 +664,17 @@
           "default": "",
           "description": "The page's public URL (the RSS feed's link). Empty = '/'."
         },
+        "catalog": {
+          "type": "string",
+          "default": "",
+          "description": "The catalog component to read recently played from (getRecentTracks, for /recent.rss). Empty = [urls] catalog. Set it when [urls] catalog is a static copy (Pages), which has no /recent-tracks."
+        },
+        "recent_s": {
+          "type": "number",
+          "default": 60,
+          "exclusiveMinimum": 0,
+          "description": "Ask the catalog for recently played this often (a 304 when unchanged), besides a few seconds after each identification."
+        },
         "browser_ttl_s": {
           "type": "integer",
           "minimum": 0,

@@ -1,4 +1,5 @@
-"""Derived feeds of the event log: the recently-played RSS (GET /recent.rss).
+"""Derived feeds of the event log: recently played (the catalog's GET /recent-tracks, built from the events it
+keeps) and its RSS (public's GET /recent.rss).
 
 Pure functions of events, so the same code serves production and the test rig."""
 from __future__ import annotations

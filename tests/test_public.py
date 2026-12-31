@@ -42,10 +42,45 @@ def call(base, method, path, body=None, headers=None):
         return e.code, dict(e.headers), e.read()
 
 
+class StubCatalog:
+    """getRecentTracks with an ETag; counts what it answered."""
+    def __init__(self):
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        self.doc, self.answers = {"v": 1, "version": "v0", "tracks": []}, []
+        stub = self
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                tag = f'"{stub.doc["version"]}"'
+                if self.headers.get("If-None-Match") == tag:
+                    stub.answers.append(304)
+                    self.send_response(304)
+                    self.send_header("ETag", tag)
+                    self.end_headers()
+                    return
+                raw = json.dumps(stub.doc).encode()
+                stub.answers.append(200)
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.send_header("ETag", tag)
+                self.end_headers()
+                self.wfile.write(raw)
+
+        self.srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.base = f"http://127.0.0.1:{self.srv.server_address[1]}"
+
+
 @pytest.fixture
 def pair(tmp_path):
-    """web-api (LAN) + public following it; the site bundle in tmp/site."""
+    """web-api (LAN) + public following it (recently played from a stub catalog); the site bundle in tmp/site."""
     servers = []
+    stub = StubCatalog()
+    servers.append(stub.srv)
     wcfg = vc.load_config({"web_api": {"db": str(tmp_path / "e.sqlite3"), "requests": True}})
     web = WebApi(wcfg, token=ADMIN, public_token=PUBLIC, catalog=lambda: CAT, log=lambda *a: None)
     ws = serve_web(web, "127.0.0.1:0")
@@ -60,9 +95,10 @@ def pair(tmp_path):
     (site / ".git" / "config").write_text("secret")
     pcfg = vc.load_config({"urls": {"web_api": f"http://127.0.0.1:{ws.server_address[1]}"},
                            "public": {"site_dir": str(site), "data": str(tmp_path / "pubdata"), "presence": True,
-                                      "base_url": "https://records.example/"},
+                                      "base_url": "https://records.example/", "catalog": stub.base},
                            "exposure": {"cors_origins": ["https://example.github.io"]}})
     pub = Public(pcfg, public_token=PUBLIC, log=lambda *a: None)
+    pub.recent_delay, pub.stub = 0.0, stub
     threading.Thread(target=pub.follow, daemon=True).start()
     ps = serve_public(pub, "127.0.0.1:0")
     servers.append(ps)
@@ -149,11 +185,31 @@ def test_only_public_operations_answer_here(pair):
 
 def test_recent_rss_links_to_the_public_page(pair):
     web, pub, base, _ = pair
-    play(web)
-    assert wait(lambda: pub.tracks)
+    pub.stub.doc = json.loads((vc.EXAMPLES / "api" / "getRecentTracks" / "response.json").read_text())
+    play(web)                                        # an identification: public asks the catalog again
+    assert wait(lambda: pub.recent)
     code, h, raw = call(base, "GET", "/recent.rss")
     assert code == 200 and rss_errors(raw) == [] and b"https://records.example/" in raw and b"127.0.0.1" not in raw
     assert h["Surrogate-Key"] == "site feed" and "stale-if-error=604800" in h["Surrogate-Control"]
+
+
+def test_recently_played_is_read_from_the_catalog_not_the_log(pair):
+    web, pub, base, _ = pair
+    assert wait(lambda: pub.stub.answers)            # asked once at start
+    assert pub.fetch_recent() is False and pub.stub.answers[-1] == 304     # unchanged: If-None-Match -> 304
+    pub.stub.doc = json.loads((vc.EXAMPLES / "api" / "getRecentTracks" / "response.json").read_text())
+    assert pub.fetch_recent() is True and pub.recent[0]["title"] == "Day of the Lords"
+    code, _, raw = call(base, "GET", "/recent.rss")
+    assert code == 200 and raw.index(b"Day of the Lords") < raw.index(b"Disorder")
+
+
+def test_public_starts_at_nows_seq_without_reading_old_events(pair):
+    web, pub, _, _ = pair
+    for _ in range(3):
+        web.publish({"v": 1, "type": "listeners.changed", "source": "web-api", "data": {"count": 0, "where": []}})
+    pub.seq = None
+    pub.refresh()                                    # the position comes from /now, not from reading the log
+    assert pub.seq == pub.now["seq"] >= 3
 
 
 def test_cors_only_for_configured_origins(pair):

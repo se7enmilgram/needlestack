@@ -41,7 +41,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
 import needlestack.contracts as vc
-from needlestack.webapi import feeds
+from needlestack import feeds
 
 from .listeners import Listeners
 from .site import Site, surrogate_control
@@ -50,7 +50,7 @@ from .visits import Visits
 MAX_BODY = 16 * 1024
 PING_S = 15
 PRIVATE = ("play_id", "prep", "play_at", "track", "silent_since")
-KEEP_TRACKS = 2000
+RECENT_DELAY_S = 5.0   # after an identification, ask the catalog this much later (it follows the feed every few s)
 VOTE = re.compile(r"^/api/requests/([^/]{1,300})/vote$")
 LIVE = re.compile(r"^/api/live/([A-Za-z0-9][A-Za-z0-9._-]{0,63})$")
 LIVE_TYPES = {".json": "application/json", ".txt": "text/plain; charset=utf-8", ".xml": "application/xml",
@@ -110,8 +110,11 @@ class Public:
         self.cfg, self.call, self.clock, self.log = cfg, call, clock, log
         self.web = cfg["urls"]["web_api"].rstrip("/")
         self.token = public_token
-        self.now, self.seq, self.tracks = None, None, []
+        self.now, self.seq = None, None
         self.feed_error, self.feed_at = None, None
+        self.cat = (cfg["public"]["catalog"] or cfg["urls"]["catalog"]).rstrip("/")
+        self.recent, self.recent_tag, self.recent_error = [], None, None
+        self.recent_delay, self._recent_due = RECENT_DELAY_S, threading.Event()
         self._lock = threading.Lock()
         self._clients = set()
         self._dirty = threading.Event()
@@ -159,6 +162,7 @@ class Public:
         with self._lock:
             changed = doc != self.now
             self.now, self.feed_at, self.feed_error = doc, self.clock(), None
+            self.seq = max(self.seq or 0, out.get("seq") or 0)
             clients = list(self._clients) if changed else []
         for q in clients:
             try:
@@ -168,34 +172,46 @@ class Public:
         return changed
 
     def take(self, events):
-        """Keep identified tracks for the RSS feed; remember the position."""
+        """Remember the position; an identification -> ask the catalog for recently played soon."""
         for ev in events:
             self.seq = max(self.seq or 0, ev["seq"])
             if ev["type"] == "track.identified":
-                self.tracks.append(ev)
-        del self.tracks[:-KEEP_TRACKS]
+                self._recent_due.set()
 
-    def backfill(self):
-        since = self.seq or 0
+    def fetch_recent(self):
+        """Recently played from the catalog (getRecentTracks): a 304 when nothing changed. -> True if it changed."""
+        st, out = self.call(self.cat, "GET", "/recent-tracks", None,
+                            {"If-None-Match": self.recent_tag} if self.recent_tag else None)
+        if st == 304:
+            self.recent_error = None
+            return False
+        if st != 200 or not isinstance(out, dict) or vc.errors("api#/$defs/recent_tracks", out):
+            raise RuntimeError(f"the catalog's /recent-tracks answered {st}")
+        with self._lock:
+            self.recent, self.recent_tag, self.recent_error = out["tracks"], f'"{out["version"]}"', None
+        return True
+
+    def _recent_loop(self):
+        due = True                                 # once at start
         while True:
-            st, out = self.call(self.web, "GET", f"/events?since={since}&limit=1000")
-            if st != 200:
-                raise RuntimeError(f"web-api /events answered {st}")
-            evs = out["events"]
-            self.take(evs)
-            if len(evs) < 1000:
-                self.seq = max(self.seq or 0, out.get("last_seq") or 0)
-                return
-            since = evs[-1]["seq"]
+            if due:
+                time.sleep(self.recent_delay)      # the catalog reads the feed every few seconds
+            try:
+                self.fetch_recent()
+            except Exception as e:
+                self.recent_error = f"{type(e).__name__}: {e}"
+            due = self._recent_due.wait(self.cfg["public"]["recent_s"])
+            self._recent_due.clear()
 
     def follow(self, sse_open=None):
-        """Forever: backfill, then web-api's SSE; any event -> refresh /now (coalesced)."""
+        """Forever: /now (state and its seq), then web-api's SSE from that seq; any event -> refresh /now (coalesced).
+        Latest only: nothing is replayed (recently played comes from the catalog)."""
         sse_open = sse_open or (lambda url: urllib.request.urlopen(
             urllib.request.Request(url, headers={"Accept": "text/event-stream"}), timeout=60))
         threading.Thread(target=self._refresher, daemon=True).start()
+        threading.Thread(target=self._recent_loop, daemon=True, name="public-recent").start()
         while True:
             try:
-                self.backfill()
                 self.refresh()
                 with sse_open(f"{self.web}/events?since={self.seq or 0}") as r:
                     data = []
@@ -240,7 +256,9 @@ class Public:
 
     def recent_rss(self):
         base = self.cfg["public"]["base_url"] or "/"
-        return feeds.render_rss(feeds.recent_tracks(list(self.tracks)), self.cfg["site"]["title"], base)
+        with self._lock:
+            items = list(self.recent)
+        return feeds.render_rss(items, self.cfg["site"]["title"], base)
 
     # ---------- forwarded requests ----------
     def forward(self, path, body, ip, listener):
@@ -260,7 +278,8 @@ def component(pub):
     from needlestack.component import Component
 
     def active():
-        det = [("following", pub.web), ("event", pub.seq), ("live clients", len(pub._clients)),
+        det = [("following", pub.web), ("event", pub.seq), ("recently played from", pub.cat),
+               ("live clients", len(pub._clients)),
                ("site", pub.site.root if pub.site else "elsewhere (pages)"),
                ("hls", pub.cfg["public"]["hls_dir"] or "not served here")]
         if pub.feed_error:
@@ -270,6 +289,8 @@ def component(pub):
         geo = pub.geo_dl.check() if pub.geo_dl else None
         if geo:
             det.append(("places data", geo[1], geo[0]))
+        if pub.recent_error:
+            return "yellow", f"recently played can't be read from the catalog ({pub.recent_error})", det
         if pub.site and pub.site.purge_error:
             return "yellow", f"cache purge failing: {pub.site.purge_error}", det
         if geo and geo[0] != "green":

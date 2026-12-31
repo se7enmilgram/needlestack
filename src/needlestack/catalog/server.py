@@ -25,6 +25,7 @@ from .service import NOT_BUILT, CatalogService, Retry, err
 
 MAX_BODY = 64 * 1024
 QUERY = {"searchSources": ("artist", "title")}          # operations that take query parameters
+TAGGED = {"getCatalog": "etag", "getRecentTracks": "version"}   # versioned documents: ETag, If-None-Match -> 304
 
 
 def routes():
@@ -117,8 +118,8 @@ def make_handler(svc: CatalogService, token=None, comp=None):
             except Exception as e:                       # never leak a traceback; log it
                 print(f"{op['id']}: {type(e).__name__}: {e}", flush=True)
                 code, out = err(500, "internal error")
-            if op["id"] == "getCatalog" and code == 200:
-                tag = f'"{out["etag"]}"'
+            if op["id"] in TAGGED and code == 200:
+                tag = f'"{out[TAGGED[op["id"]]]}"'
                 if self.headers.get("If-None-Match") == tag:
                     return self._send(304, extra=[("ETag", tag)])
                 return self._send(200, out, extra=[("ETag", tag), ("Cache-Control", "no-cache")])

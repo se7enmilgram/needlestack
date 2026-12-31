@@ -131,6 +131,7 @@ The fingerprint store (decision 65): plays and their prints, labelling, retentio
 | operationId | call | access | purpose |
 |---|---|---|---|
 | `getCatalog` | `GET /catalog.json` | lan | The catalog |
+| `getRecentTracks` | `GET /recent-tracks` | lan | Recently identified tracks, newest first, built from the events the catalog keeps as they arrive (no replay of the log). `version` is the ETag: send it as `If-None-Match` and an unchanged list is a 304. Public renders its `/recent.rss` from this |
 | `addRecord` | `POST /records` | admin | Add a record: MusicBrainz/Discogs link, MusicBrainz id, Discogs release id, or artist + title |
 | `importMusicbrainz` | `POST /import/musicbrainz` | admin | Import a public MusicBrainz collection |
 | `importDiscogs` | `POST /import/discogs` | admin | Import a public Discogs collection |
