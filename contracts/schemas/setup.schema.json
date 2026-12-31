@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://se7enmilgram.github.io/needlestack/schemas/setup.schema.json",
+  "title": "Component setup manifest",
+  "description": "What `needlestack setup` asks about a component and how it runs it (decision 101, docs/setup.md). A component's package ships it as setup.toml. Types, defaults, choices and help text come from config.schema.json; a manifest only says what to ask, when, which checks prove an answer, and how the component is started.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["component"],
+  "properties": {
+    "component": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/component"}
+    }
+  },
+  "$defs": {
+    "ref": {
+      "type": "string",
+      "pattern": "^needlestack(\\.[a-z_][a-z0-9_]*)+:[a-z_][a-z0-9_]*$",
+      "description": "module:function, inside needlestack."
+    },
+    "key": {
+      "type": "string",
+      "pattern": "^[a-z_][a-z0-9_]*(\\.[a-z_][a-z0-9_]*)+$",
+      "description": "A config key, section.name (must exist in config.schema.json)."
+    },
+    "component": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "summary", "roles"],
+      "properties": {
+        "name": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
+        "summary": {"type": "string", "minLength": 1},
+        "section": {"type": "string", "description": "The config section it owns: its /data paths follow the install's data directory."},
+        "roles": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"enum": ["single", "turntable", "server"]},
+          "description": "single = everything on one machine; turntable = the machine with the audio input; server = the rest."
+        },
+        "optional": {"type": "boolean", "default": false, "description": "Asked \"run it here?\"; otherwise always part of its roles."},
+        "default_on": {"type": "boolean", "default": false, "description": "An optional component's answer on a first run."},
+        "enable": {"$ref": "#/$defs/key", "description": "A boolean key set true when it runs here and false when it's dropped."},
+        "url": {"type": "string", "description": "The [urls] key it provides (127.0.0.1 when it runs on this machine)."},
+        "needs": {"type": "array", "items": {"type": "string"}, "description": "[urls] keys it talks to: asked unless a component on this machine provides them."},
+        "extras": {"type": "array", "items": {"type": "string"}, "description": "pip extras (pyproject optional-dependencies) it needs."},
+        "commands": {
+          "type": "object",
+          "additionalProperties": {"type": "string"},
+          "description": "Programs it runs, each with the Debian package that has it (command = package)."
+        },
+        "notes": {"type": "array", "items": {"type": "string"}, "description": "Printed before its questions: prerequisites and steps done by hand."},
+        "run": {"$ref": "#/$defs/run"},
+        "ask": {"type": "array", "items": {"$ref": "#/$defs/ask"}},
+        "test": {"type": "array", "items": {"$ref": "#/$defs/test"}}
+      }
+    },
+    "run": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["module", "port"],
+      "properties": {
+        "module": {"type": "string", "pattern": "^needlestack(\\.[a-z_][a-z0-9_]*)+$"},
+        "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+        "url_port": {"type": "integer", "minimum": 1, "maximum": 65535, "description": "The port its [urls] entry and status use, when not `port`."},
+        "listen_arg": {"type": "boolean", "default": true, "description": "Pass --listen 0.0.0.0:<port> (false: it reads its own listen key)."},
+        "args": {
+          "type": "array",
+          "items": {"type": "string"},
+          "description": "More arguments. {data} = the data directory, {port}, {cfg:section.key} = a config value."
+        },
+        "after": {"type": "array", "items": {"type": "string"}, "description": "Components it starts after, when they run on the same machine."}
+      }
+    },
+    "ask": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "key": {"$ref": "#/$defs/key"},
+        "env": {"type": "string", "pattern": "^NEEDLESTACK_[A-Z0-9_]+$", "description": "Secrets: the name in secrets.env (a secret-list: the prefix, numbered from 1)."},
+        "kind": {"enum": ["text", "url", "int", "number", "bool", "choice", "ordered", "list", "secret", "secret-list", "device"]},
+        "prompt": {"type": "string", "description": "The question; the key's schema description otherwise."},
+        "help": {"type": "array", "items": {"type": "string"}, "description": "Lines printed before the question."},
+        "when": {"type": "string", "description": "Ask only when this is true: config keys, literals, and / or / not, ==, !=, in, <, >."},
+        "choices": {"type": "array", "items": {"type": "string"}, "description": "Allowed values when the schema has no enum."},
+        "options": {"$ref": "#/$defs/ref", "description": "device: fn(ctx) -> [{value, label}], the menu."},
+        "suggest": {"$ref": "#/$defs/ref", "description": "fn(ctx) -> the answer offered while the key still has its schema default (e.g. this machine's time zone)."},
+        "check": {"$ref": "#/$defs/ref", "description": "fn(value, ctx) -> a note or None; raises SetupCheckFailed to refuse the answer."},
+        "reaches_out": {"type": "boolean", "default": false, "description": "The check contacts another system: skipped offline (NEEDLESTACK_SETUP_OFFLINE=1)."}
+      },
+      "allOf": [
+        {"if": {"properties": {"kind": {"enum": ["secret", "secret-list"]}}}, "then": {"required": ["env"]}, "else": {"required": ["key"]}},
+        {"if": {"properties": {"kind": {"const": "secret-list"}}}, "then": {"required": ["key"]}},
+        {"if": {"properties": {"kind": {"const": "device"}}}, "then": {"required": ["options"]}}
+      ]
+    },
+    "test": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "prompt", "run"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
+        "prompt": {"type": "string"},
+        "run": {"$ref": "#/$defs/ref", "description": "fn(ctx) -> a note."},
+        "default": {"type": "boolean", "default": true}
+      }
+    }
+  }
+}

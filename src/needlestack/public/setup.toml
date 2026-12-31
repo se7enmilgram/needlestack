@@ -1,0 +1,27 @@
+# What `needlestack setup` asks about the public component (docs/setup.md, decision 101).
+
+[[component]]
+name = "public"
+summary = "The page, the stream and the feed for listeners: the only component meant to face the internet"
+section = "public"
+roles = ["single", "server"]
+optional = true
+default_on = true
+url = "public"
+needs = ["web_api", "catalog", "stream"]
+run = { module = "needlestack.public.server", port = 8094, url_port = 8095, args = ["--status-listen", "0.0.0.0:8095"] }
+
+[[component.ask]]
+key = "public.site_dir"
+kind = "text"
+prompt = "The site it serves (the publisher's dir target; empty = the page is published elsewhere)"
+
+[[component.ask]]
+key = "public.base_url"
+kind = "text"
+prompt = "The page's public URL (empty = '/')"
+
+[[component.ask]]
+key = "public.presence"
+kind = "bool"
+prompt = "Listener places (coarse location of who's listening, shown on the page)?"

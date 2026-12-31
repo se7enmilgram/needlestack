@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Turntable -> stream -> identification -> catalog -> web page (contracts, test kit, components)"
 license = "AGPL-3.0-or-later"
 requires-python = ">=3.11"
-dependencies = ["jsonschema>=4.18", "referencing>=0.30"]
+dependencies = ["jsonschema>=4.18", "referencing>=0.30", "tomlkit>=0.12"]   # tomlkit: setup edits needlestack.toml in place
 
 [project.scripts]
 needlestack = "needlestack.cli:main"
@@ -25,6 +25,9 @@ shazam = ["shazamio>=0.6"]  # the opt-in recognizer: an unofficial API, personal
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+needlestack = ["*/setup.toml"]   # each component's setup manifest (decision 101)
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

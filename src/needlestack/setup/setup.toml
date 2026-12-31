@@ -1,0 +1,19 @@
+# What `needlestack setup` asks for the whole install (docs/setup.md). Each component's own questions are in its
+# package's setup.toml.
+
+[[component]]
+name = "site"
+summary = "Your site: its name and time zone"
+roles = ["single", "turntable", "server"]
+
+[[component.ask]]
+key = "site.title"
+kind = "text"
+prompt = "Name shown on the page"
+
+[[component.ask]]
+key = "site.timezone"
+kind = "text"
+prompt = "Time zone (IANA, for 'last played' dates)"
+check = "needlestack.setup.checks:timezone"
+suggest = "needlestack.setup.checks:local_timezone"

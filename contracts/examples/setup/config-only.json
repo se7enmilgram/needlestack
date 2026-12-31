@@ -1,0 +1,6 @@
+{
+  "component": [
+    {"name": "site", "summary": "Your site", "roles": ["single", "turntable", "server"],
+     "ask": [{"key": "site.title", "kind": "text"}]}
+  ]
+}

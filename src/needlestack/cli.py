@@ -130,6 +130,7 @@ def parser():
         p.add_argument(f"--{k}")
     p.add_argument("--side", action="append", default=[], help="ITEM=LETTER:SONG (either part may be left out)")
     sub.add_parser("now", help="what's playing")
+    sub.add_parser("setup", help="set up this machine's components (needlestack setup --help)", add_help=False)
     p = sub.add_parser("session", help="private listening sessions: an MP3 with track chapters, start to stop")
     p.add_argument("action", choices=["start", "stop", "status", "list", "show", "download", "delete", "share", "unshare"])
     p.add_argument("arg", nargs="?", help="start: a title; show / download / delete: a session id")
@@ -207,6 +208,10 @@ def release_ref(s):
 
 def main(argv=None, out=None):
     out = out or sys.stdout
+    args = sys.argv[1:] if argv is None else list(argv)
+    if args[:1] == ["setup"]:                       # the wizard parses its own arguments (decision 101)
+        from needlestack.setup.wizard import main as setup
+        return setup(args[1:], out=out)
     a = parser().parse_args(argv)
     cfg = vc.load_config(a.config)
     cat = a.catalog or cfg["urls"]["catalog"]

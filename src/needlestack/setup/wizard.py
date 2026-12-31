@@ -1,0 +1,782 @@
+"""needlestack setup: walk the components this machine runs, asking what each one's setup.toml asks (decision 101).
+
+    needlestack setup                       everything for this machine; earlier answers are the defaults
+    needlestack setup catalog relay ...     only these components (added to this machine if they weren't)
+    needlestack setup --role turntable      choose the machine's role again (single / turntable / server)
+    needlestack setup --status              what runs here, whether it answers, which secrets are set
+    needlestack setup --list                every component and its roles
+
+    --yes            keep the current answer to every question
+    --answers FILE   answers by id (a TOML or JSON table: key, env name, component:NAME, test:NAME.ID, url:NAME, role)
+    --dry-run        change nothing outside the config directory: print the systemd and pip steps instead
+    --config FILE    the needlestack.toml to update (default: NEEDLESTACK_CONFIG, else <config dir>/needlestack.toml)
+
+needlestack.toml is updated in place: only the keys asked about change, comments and hand edits stay. Secrets go to
+secrets.env (mode 600) and the config names them (env:NAME). The config directory is NEEDLESTACK_CONF_DIR
+(~/.config/needlestack), the data directory NEEDLESTACK_DATA_DIR (~/.local/share/needlestack)."""
+from __future__ import annotations
+
+import argparse
+import datetime
+import getpass
+import json
+import os
+import re
+import secrets as _secrets
+import subprocess
+import sys
+import tempfile
+import tomllib
+import urllib.parse
+from pathlib import Path
+
+import tomlkit
+
+import needlestack.contracts as vc
+from needlestack import setup as S
+
+# Step names from the old setup.sh, so `./setup.sh audio` keeps working.
+ALIASES = {"audio": ["capture"], "discogs": ["catalog"], "features": ["web-api", "identifier", "public"]}
+HEADER = ("needlestack.toml, kept by `needlestack setup` (docs/setup.md). Edit freely: setup changes only the keys it\n"
+          "asks about. Secrets are in secrets.env, named here as env:NAME.")
+
+
+# ---------- where things live ----------
+
+class Paths:
+    def __init__(self, config=None, env=None):
+        env = os.environ if env is None else env
+        home = Path(env.get("HOME") or Path.home())
+        self.conf = Path(env.get("NEEDLESTACK_CONF_DIR") or home / ".config/needlestack")
+        self.data = Path(env.get("NEEDLESTACK_DATA_DIR") or home / ".local/share/needlestack")
+        self.toml = Path(config or env.get("NEEDLESTACK_CONFIG") or self.conf / "needlestack.toml")
+        self.secrets = self.conf / "secrets.env"
+        self.state = self.conf / "setup.state"
+        self.units = self.conf / "units"
+        self.python = Path(env.get("NEEDLESTACK_VENV") or sys.prefix) / "bin" / "python"
+        self.repo = Path(env["NEEDLESTACK_REPO"]) if env.get("NEEDLESTACK_REPO") else None
+        self.offline = env.get("NEEDLESTACK_SETUP_OFFLINE") == "1"
+
+
+def _atomic(path, text, mode=None):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    with os.fdopen(fd, "w") as f:
+        f.write(text)
+    if mode is not None:
+        os.chmod(tmp, mode)
+    os.replace(tmp, path)
+
+
+# ---------- questions ----------
+
+class IO:
+    """Answers come from --answers (by id), then --yes (the default), then a line of input."""
+
+    def __init__(self, yes=False, answers=None, inp=None, out=None):
+        self.yes, self.answers = yes, dict(answers or {})
+        self.inp, self.out = inp or sys.stdin, out or sys.stdout
+        self.bold = hasattr(self.out, "isatty") and self.out.isatty()
+
+    def say(self, s):
+        self.out.write(f"\n\033[1m{s}\033[0m\n" if self.bold else f"\n{s}\n")
+
+    def note(self, s):
+        self.out.write(f"  {s}\n")
+
+    def warn(self, s):
+        self.out.write(f"  \033[33m! {s}\033[0m\n" if self.bold else f"  ! {s}\n")
+
+    def _tty(self):
+        return hasattr(self.inp, "isatty") and self.inp.isatty()
+
+    def _line(self, prompt, secret=False):
+        if secret and self._tty() and self.inp is sys.stdin:
+            return getpass.getpass(prompt)
+        self.out.write(prompt)
+        self.out.flush()
+        v = self.inp.readline()
+        if not self._tty():
+            self.out.write("\n")                       # answers piped in: one prompt per line
+        return v.rstrip("\n")
+
+    def given(self, id):
+        return id in self.answers
+
+    def raw(self, id):
+        return self.answers[id]
+
+    def ask(self, id, prompt, default=""):
+        if id in self.answers:
+            return _text(self.answers[id])
+        if self.yes:
+            return default
+        v = self._line(f"  {prompt} [{default}]: " if default != "" else f"  {prompt}: ")
+        return v if v != "" else default
+
+    def secret(self, id, prompt):
+        if id in self.answers:
+            return _text(self.answers[id])
+        if self.yes:
+            return ""
+        return self._line(f"  {prompt}: ", secret=True)
+
+    def yesno(self, id, prompt, default):
+        if id in self.answers and isinstance(self.answers[id], bool):
+            return self.answers[id]
+        a = self.ask(id, f"{prompt} (y/n)", "y" if default else "n")
+        return a.strip().lower() in ("y", "yes", "true", "1")
+
+
+def _text(v):
+    if isinstance(v, bool):
+        return "y" if v else "n"
+    if isinstance(v, list):
+        return ", ".join(str(x) for x in v)
+    return str(v)
+
+
+def _show(v):
+    if isinstance(v, bool):
+        return "y" if v else "n"
+    if isinstance(v, list):
+        return ", ".join(str(x) for x in v)
+    return "" if v is None else str(v)
+
+
+# ---------- secrets.env ----------
+
+class Secrets:
+    def __init__(self, path):
+        self.path = path
+        self.d = {}
+        if path.is_file():
+            for line in path.read_text().splitlines():
+                if "=" in line and not line.lstrip().startswith("#"):
+                    k, _, v = line.partition("=")
+                    self.d[k.strip()] = v
+        self.original = dict(self.d)
+
+    def get(self, name):
+        return self.d.get(name, "")
+
+    def set(self, name, value):
+        if value:
+            self.d[name] = value
+        else:
+            self.d.pop(name, None)
+
+    def save(self):
+        if self.d != self.original or not self.path.exists():
+            _atomic(self.path, "".join(f"{k}={v}\n" for k, v in self.d.items()), 0o600)
+        os.chmod(self.path, 0o600)
+
+
+# ---------- needlestack.toml, edited in place ----------
+
+class Config:
+    def __init__(self, path):
+        self.path = path
+        self.original = path.read_text() if path.is_file() else ""
+        if self.original.strip():
+            self.doc = tomlkit.parse(self.original)
+        else:
+            self.doc = tomlkit.document()
+            for line in HEADER.splitlines():
+                self.doc.add(tomlkit.comment(line))
+        self.full = vc.load_config(self.plain())       # an invalid file stops setup before anything is asked
+        self.defaults = vc.load_config({})
+
+    def plain(self):
+        return json.loads(json.dumps(self.doc.unwrap()))
+
+    def get(self, key):
+        return S.get(self.full, key)
+
+    def default(self, key):
+        return S.get(self.defaults, key)
+
+    def has(self, key):
+        return S.get(self.plain(), key, missing=_MISSING) is not _MISSING
+
+    def set(self, key, value):
+        """Write key = value unless it's already that (or it's absent and that is the default)."""
+        if self.get(key) == value and (self.has(key) or value == self.default(key)):
+            return False
+        parts = key.split(".")
+        node = self.doc
+        for i, part in enumerate(parts[:-1]):
+            if part not in node:
+                node[part] = tomlkit.table(is_super_table=i < len(parts) - 2)
+            node = node[part]
+        node[parts[-1]] = value
+        tgt = self.full
+        for part in parts[:-1]:
+            tgt = tgt.setdefault(part, {})
+        tgt[parts[-1]] = value
+        return True
+
+    def text(self):
+        return tomlkit.dumps(self.doc)
+
+    def validate(self):
+        vc.load_config(self.plain())
+
+    def save(self):
+        self.validate()
+        if self.text() != self.original:
+            _atomic(self.path, self.text())
+            return True
+        return False
+
+
+_MISSING = object()
+
+
+class Ctx:
+    """What a check, a menu or a test sees."""
+
+    def __init__(self, cfg, secrets, io, paths):
+        self.cfg, self.secrets, self.io, self.paths = cfg, secrets, io, paths
+        self.offline = paths.offline
+        self.component = ""
+
+    def get(self, key):
+        return self.cfg.get(key)
+
+    def secret(self, name):
+        return self.secrets.get(name)
+
+    def note(self, s):
+        self.io.note(s)
+
+
+# ---------- asking one question ----------
+
+def _prompt(ask):
+    if ask.get("prompt"):
+        return ask["prompt"]
+    if ask.get("key"):
+        try:
+            d = S.key_schema(ask["key"]).get("description", "")
+        except KeyError:
+            d = ""
+        return (d.split(". ")[0].rstrip(".") if d else ask["key"])
+    return ask["env"]
+
+
+def _checked(ask, value, ctx):
+    """Run the ask's check: (ok, note)."""
+    if not ask.get("check"):
+        return True, None
+    if ask.get("reaches_out") and ctx.offline:
+        return True, "not checked (offline)"
+    try:
+        return True, S.resolve(ask["check"])(value, ctx)
+    except S.SetupCheckFailed as e:
+        return False, str(e)
+
+
+def ask_one(ask, cfg, secrets, io, ctx):
+    kind = ask["kind"]
+    for line in ask.get("help", []):
+        io.note(line)
+    if kind == "secret":
+        return _ask_secret(ask, cfg, secrets, io, ctx)
+    if kind == "secret-list":
+        return _ask_secret_list(ask, cfg, secrets, io, ctx)
+    key = ask["key"]
+    sch = S.key_schema(key)
+    cur = cfg.get(key)
+    default = cur
+    if ask.get("suggest") and cur == cfg.default(key):
+        try:
+            default = S.resolve(ask["suggest"])(ctx) or cur
+        except Exception:
+            default = cur
+    prompt = _prompt(ask)
+    if kind == "bool":
+        value = io.yesno(key, prompt, bool(default))
+    elif kind == "device":
+        value = _ask_device(ask, key, prompt, default, io, ctx)
+        if value is None:
+            return
+    else:
+        if kind in ("choice", "ordered"):
+            allowed = ask.get("choices") or S.enum_of(sch)
+            prompt = f"{prompt} ({' / '.join(str(x) for x in allowed)})" if kind == "choice" else \
+                f"{prompt} (comma-separated, in order: {', '.join(allowed)})"
+        if io.given(key) and isinstance(io.raw(key), list) and kind in ("ordered", "list"):
+            raw = io.raw(key)
+        else:
+            raw = io.ask(key, prompt, _show(default))
+        value, why = _parse(kind, raw, sch, ask)
+        if why:
+            io.warn(f"{why}: keeping {_show(cur) or 'it empty'}")
+            return
+    bad = key_errors(key, value)
+    if bad:
+        io.warn(f"not saved: {bad[0]}")
+        return
+    if value != cur:
+        ok, note = _checked(ask, value, ctx)
+        if not ok:
+            io.warn(f"not saved: {note}")
+            return
+        if note:
+            io.note(note)
+    cfg.set(key, value)
+
+
+def key_errors(key, value):
+    """What the config schema says about one value."""
+    ptr = "/".join(f"properties/{p}" for p in key.split("."))
+    return vc.errors(f"config#/{ptr}", value)
+
+
+def _parse(kind, raw, sch, ask):
+    """-> (value, None) or (None, why)."""
+    if kind in ("text", "url"):
+        v = raw.strip()
+        if kind == "url" and v:
+            u = urllib.parse.urlsplit(v)
+            if not u.scheme or not (u.hostname or u.path):
+                return None, f"{v} isn't a URL"
+        return v, None
+    if kind in ("int", "number"):
+        try:
+            v = int(raw) if kind == "int" else float(raw)
+        except ValueError:
+            return None, f"{raw} isn't a number"
+        return v, None
+    if kind == "choice":
+        allowed = ask.get("choices") or S.enum_of(sch)
+        for a in allowed:
+            if str(a) == str(raw).strip():
+                return a, None
+        return None, f"{raw} isn't one of {', '.join(str(a) for a in allowed)}"
+    if kind in ("ordered", "list"):
+        items = raw if isinstance(raw, list) else [x.strip() for x in str(raw).split(",")]
+        items = [x for x in dict.fromkeys(i for i in items if i)]
+        if kind == "ordered":
+            allowed = ask.get("choices") or S.enum_of(sch)
+            bad = [x for x in items if x.lower() not in allowed]
+            items = [x.lower() for x in items if x.lower() in allowed]
+            if bad:
+                return None, f"unknown: {', '.join(bad)} (choose from {', '.join(allowed)})"
+        if len(items) < sch.get("minItems", 0):
+            return None, f"needs at least {sch['minItems']}"
+        return items, None
+    raise ValueError(kind)
+
+
+def _ask_device(ask, key, prompt, default, io, ctx):
+    opts = S.resolve(ask["options"])(ctx)
+    if not opts:
+        io.warn(f"nothing to choose from: keeping {default}. Run `needlestack setup {ctx.component}` again once it's plugged in")
+        return None
+    for i, o in enumerate(opts, 1):
+        io.note(f"{i}) {o['label']}  ({o['value']})")
+    cur = next((i for i, o in enumerate(opts, 1) if o["value"] == default), 1)
+    a = io.ask(key, f"{prompt} (number)", str(cur))
+    for o in opts:                                     # an answers file may name the device itself
+        if a == o["value"]:
+            return a
+    try:
+        i = int(a)
+    except ValueError:
+        i = 0
+    if not 1 <= i <= len(opts):
+        io.warn(f"there's no {a}: keeping {default}")
+        return None
+    return opts[i - 1]["value"]
+
+
+def _ask_secret(ask, cfg, secrets, io, ctx):
+    env, key = ask["env"], ask.get("key")
+    have = secrets.get(env)
+    io.note(f"{_prompt(ask)}: {'set (…' + have[-4:] + '); Enter keeps it, none removes it' if have else 'not set'}")
+    v = io.secret(env, "Value (not shown)" if not have else "New value")
+    if v == "none":
+        secrets.set(env, "")
+        if key and not str(cfg.default(key)).startswith("env:"):
+            cfg.set(key, cfg.default(key))
+        io.note("removed")
+        return
+    if not v:
+        if have and key:
+            cfg.set(key, f"env:{env}")
+        return
+    ok, note = _checked(ask, v, ctx)
+    if not ok:
+        io.warn(f"not saved: {note}")
+        return
+    secrets.set(env, v)
+    if key:
+        cfg.set(key, f"env:{env}")
+    io.note(f"saved in secrets.env{': ' + note if note else ''}")
+
+
+def _ask_secret_list(ask, cfg, secrets, io, ctx):
+    prefix, key = ask["env"], ask["key"]
+    names = [r[4:] for r in (cfg.get(key) or []) if isinstance(r, str) and r.startswith("env:")]
+    kept = [n for n in names if secrets.get(n)]
+    io.note(f"{_prompt(ask)}: {len(kept)} set. Enter adds none, clear removes them all.")
+    if io.given(prefix) and isinstance(io.raw(prefix), list):
+        new = list(io.raw(prefix))
+    else:
+        new = []
+        while True:
+            v = io.secret(prefix, "Add one (Enter when done)")
+            if not v or io.given(prefix):
+                if v:
+                    new.append(v)
+                break
+            new.append(v)
+    if "clear" in new:
+        for n in kept:
+            secrets.set(n, "")
+        kept, new = [], new[new.index("clear") + 1:]
+        io.note("removed")
+    n = 1 + max([int(m.group(1)) for k in kept if (m := re.search(r"_(\d+)$", k))] or [0])
+    for v in new:
+        ok, note = _checked(ask, v, ctx)
+        if not ok:
+            io.warn(f"not added: {note}")
+            continue
+        name = f"{prefix}{n}"
+        secrets.set(name, v)
+        kept.append(name)
+        n += 1
+        io.note(f"added ({name}{'; ' + note if note else ''})")
+    cfg.set(key, [f"env:{k}" for k in kept])
+
+
+# ---------- the machine's components ----------
+
+def _here_url(comp):
+    return f"http://127.0.0.1:{comp['run'].get('url_port', comp['run']['port'])}"
+
+
+def _local(url, default_url):
+    """A Compose default (http://catalog:8081) on a one-machine install: the same port on 127.0.0.1."""
+    u = urllib.parse.urlsplit(default_url)
+    return urllib.parse.urlunsplit((u.scheme, f"127.0.0.1:{u.port}" if u.port else "127.0.0.1", u.path, u.query, ""))
+
+
+def choose(mans, state, role, named, io, cfg):
+    """-> (components on this machine, the ones to walk now)."""
+    byname = {c["name"]: c for c in mans}
+    here = set(state.get("components") or [])
+    first = not state.get("components")
+    if named:
+        unknown = [n for n in named if n not in byname]
+        if unknown:
+            raise SystemExit(f"unknown component(s): {', '.join(unknown)} (needlestack setup --list)")
+        here |= set(named)
+        return here, [c for c in mans if c["name"] in named]
+    here = {n for n in here if n in byname and role in byname[n]["roles"]}   # a new role: the rest leave
+    for c in mans:
+        if role not in c["roles"]:
+            continue
+        if not c.get("optional"):
+            here.add(c["name"])
+            continue
+        on_now = c["name"] in here or (bool(cfg.get(c["enable"])) if c.get("enable") else False)
+        default = on_now if not first else (on_now or c.get("default_on", False))
+        if io.yesno(f"component:{c['name']}", f"Run {c['name']} here? {c['summary']}", default):
+            here.add(c["name"])
+        else:
+            here.discard(c["name"])
+            if c.get("enable") and cfg.get(c["enable"]):
+                cfg.set(c["enable"], False)
+    return here, [c for c in mans if c["name"] in here]
+
+
+def wire(mans, here, walk, role, cfg, io):
+    """[urls]: 127.0.0.1 for what runs here; asked for what this machine's components need from elsewhere."""
+    providers = {c["url"]: c for c in mans if c.get("url")}
+    for c in mans:
+        if c["name"] in here and c.get("url") and c.get("run"):
+            cfg.set(f"urls.{c['url']}", _here_url(c))
+    needs = sorted({n for c in walk for n in c.get("needs", [])})
+    for n in needs:
+        p = providers.get(n)
+        if p and p["name"] in here:
+            continue
+        key, cur = f"urls.{n}", cfg.get(f"urls.{n}")
+        default = _local(cur, cur) if role == "single" and cur == cfg.default(key) else cur
+        who = f"the {p['name']} component" if p else n
+        v = io.ask(f"url:{n}", f"Where is {who}? ([urls] {n})", default).strip()
+        u = urllib.parse.urlsplit(v)
+        if u.scheme in ("http", "https") and u.hostname:
+            cfg.set(key, v)
+        else:
+            io.warn(f"{v} isn't an http(s) URL: keeping {cur}")
+
+
+def place_data(comp, cfg, paths):
+    """A component's /data/... defaults (the Compose layout) follow this install's data directory."""
+    sec = comp.get("section")
+    if not sec:
+        return
+    try:
+        props = S.key_schema(sec).get("properties", {})
+    except KeyError:
+        return
+    for k, sch in props.items():
+        d = sch.get("default")
+        key = f"{sec}.{k}"
+        if isinstance(d, str) and d.startswith("/data/") and cfg.get(key) == d:
+            cfg.set(key, str(paths.data / d[len("/data/"):]))
+
+
+# ---------- running them ----------
+
+def _arg(a, comp, cfg, paths):
+    def sub(m):
+        name = m.group(1)
+        if name == "data":
+            return str(paths.data)
+        if name == "port":
+            return str(comp["run"]["port"])
+        if name.startswith("cfg:"):
+            return str(cfg.get(name[4:]))
+        raise ValueError(f"{comp['name']}: unknown placeholder {{{name}}}")
+    v = re.sub(r"\{([a-z_:.]+)\}", sub, a)
+    return f'"{v}"' if any(c.isspace() for c in v) else v
+
+
+def unit_text(comp, cfg, paths, here, user):
+    run = comp["run"]
+    args = [_arg(a, comp, cfg, paths) for a in run.get("args", [])]
+    if run.get("listen_arg", True):
+        args = ["--listen", f"0.0.0.0:{run['port']}"] + args
+    after = ["network-online.target"] + [f"needlestack-{n}.service" for n in run.get("after", []) if n in here]
+    return "\n".join([
+        "[Unit]",
+        f"Description=Needlestack {comp['name']}: {comp['summary']}",
+        f"After={' '.join(after)}",
+        "Wants=network-online.target",
+        "",
+        "[Service]",
+        f"User={user}",
+        f"EnvironmentFile={paths.secrets}",
+        f"Environment=NEEDLESTACK_CONFIG={paths.toml}",
+        f"ExecStart={paths.python} -m {run['module']}{''.join(' ' + a for a in args)}",
+        "Restart=on-failure",
+        "RestartSec=5",
+        "",
+        "[Install]",
+        "WantedBy=multi-user.target",
+        ""])
+
+
+def _root_cmd(cmd, dry, io):
+    if dry:
+        io.note(f"[dry-run] sudo {' '.join(cmd)}")
+        return 0
+    full = cmd if os.geteuid() == 0 else ["sudo", *cmd]
+    return subprocess.run(full).returncode
+
+
+def install_units(mans, here, walk, dropped, cfg, paths, io, dry):
+    import pwd
+    user = pwd.getpwuid(os.getuid()).pw_name
+    paths.units.mkdir(parents=True, exist_ok=True)
+    names = []
+    for c in walk:
+        if not c.get("run"):
+            continue
+        name = f"needlestack-{c['name']}.service"
+        f = paths.units / name
+        f.write_text(unit_text(c, cfg, paths, here, user))
+        if dry:
+            io.note(f"[dry-run] would install {f}")
+        else:
+            _root_cmd(["install", "-m", "644", str(f), f"/etc/systemd/system/{name}"], dry, io)
+        names.append(name)
+    for n in dropped:
+        _root_cmd(["systemctl", "disable", "--now", f"needlestack-{n}.service"], dry, io)
+    if names:
+        _root_cmd(["systemctl", "daemon-reload"], dry, io)
+        _root_cmd(["systemctl", "enable", "--now", *names], dry, io)
+        _root_cmd(["systemctl", "restart", *names], dry, io)
+
+
+def install_extras(mans, here, paths, io, dry):
+    extras = sorted({e for c in mans if c["name"] in here for e in c.get("extras", [])})
+    if not extras:
+        return
+    spec = f"{paths.repo}[{','.join(extras)}]" if paths.repo else None
+    if not spec:
+        io.note(f"needs the extras {', '.join(extras)}: pip install 'needlestack[{','.join(extras)}]'")
+        return
+    if dry:
+        io.note(f"[dry-run] {paths.python} -m pip install -q -e '{spec}'")
+        return
+    io.note(f"installing extras: {', '.join(extras)}")
+    subprocess.run([str(paths.python), "-m", "pip", "install", "-q", "-e", spec], check=False)
+
+
+def missing_commands(walk, which=None):
+    import shutil
+    which = which or shutil.which
+    out = {}
+    for c in walk:
+        for cmd, pkg in (c.get("commands") or {}).items():
+            if not which(cmd):
+                out[cmd] = pkg
+    return out
+
+
+# ---------- status ----------
+
+def status(mans, state, cfg, secrets, paths, io, probe=None):
+    from needlestack.setup.checks import health
+    probe = probe or health
+    here = set(state.get("components") or [])
+    io.say(f"This machine: {state.get('role', 'not set up yet')}")
+    io.note(f"config: {paths.toml}")
+    ok = True
+    for c in mans:
+        if c["name"] not in here:
+            continue
+        line = c["name"]
+        if c.get("run"):
+            port = c["run"].get("url_port", c["run"]["port"])
+            up = probe(f"http://127.0.0.1:{port}/component/status")
+            ok = ok and up
+            line += f": {'up' if up else 'not answering'} (:{port})"
+        sec = [a for a in c.get("ask", []) if a["kind"] == "secret"]
+        if sec:
+            line += "; " + ", ".join(f"{a['env']} {'set' if secrets.get(a['env']) else 'not set'}" for a in sec)
+        io.note(line)
+    io.note(f"admin token: {'set' if secrets.get('NEEDLESTACK_ADMIN_TOKEN') else 'not set'} (secrets.env)")
+    return 0 if ok else 1
+
+
+# ---------- main ----------
+
+def _load_answers(path):
+    if not path:
+        return {}
+    text = Path(path).read_text()
+    return json.loads(text) if path.endswith(".json") else tomllib.loads(text)
+
+
+def parser():
+    ap = argparse.ArgumentParser(prog="needlestack setup", description=__doc__.split("\n\n")[0],
+                                 formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__.split("\n\n", 1)[1])
+    ap.add_argument("components", nargs="*")
+    ap.add_argument("--role", choices=S.ROLES)
+    ap.add_argument("--yes", "-y", action="store_true")
+    ap.add_argument("--answers")
+    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--config")
+    ap.add_argument("--status", action="store_true")
+    ap.add_argument("--list", action="store_true")
+    return ap
+
+
+def main(argv=None, inp=None, out=None, env=None):
+    a = parser().parse_args(argv)
+    io = IO(a.yes, _load_answers(a.answers), inp, out)
+    paths = Paths(a.config, env)
+    mans = S.manifests()
+    if a.list:
+        for c in mans:
+            io.note(f"{c['name']:<11} {'/'.join(c['roles']):<24} {'optional' if c.get('optional') else '':<9} {c['summary']}")
+        return 0
+    named = []
+    for n in a.components:
+        if n == "status":
+            a.status = True
+        elif n == "services":
+            pass
+        else:
+            named += ALIASES.get(n, [n])
+    state = json.loads(paths.state.read_text()) if paths.state.is_file() and paths.state.stat().st_size else {}
+    try:
+        cfg = Config(paths.toml)
+    except vc.ContractError as e:
+        io.warn(f"{paths.toml} isn't valid, so nothing was changed: fix it first")
+        for line in e.errors:
+            io.note(line)
+        return 2
+    secrets = Secrets(paths.secrets)
+    if a.status:
+        return status(mans, state, cfg, secrets, paths, io)
+
+    if state:
+        io.note(f"using your earlier answers ({paths.toml})")
+    role = a.role or state.get("role")
+    if not role:
+        io.say("This machine's role")
+        for r in S.ROLES:
+            io.note(f"{r}: {S.ROLE_HELP[r]}")
+        role = io.ask("role", "Role", "single")
+        if role not in S.ROLES:
+            io.warn(f"{role} isn't a role: using single")
+            role = "single"
+    before = set(state.get("components") or [])
+    if not named:
+        io.say("Components on this machine")
+    here, walk = choose(mans, state, role, named, io, cfg)
+    dropped = sorted(n for n in before - here if any(c["name"] == n and c.get("run") for c in mans))
+
+    ctx = Ctx(cfg, secrets, io, paths)
+    wire(mans, here, walk, role, cfg, io)
+    for c in walk:
+        ctx.component = c["name"]
+        io.say(f"{c['name']}: {c['summary']}")
+        for line in c.get("notes", []):
+            io.note(line)
+        place_data(c, cfg, paths)
+        if c.get("enable"):
+            cfg.set(c["enable"], True)
+        for ask in c.get("ask", []):
+            if ask.get("when") and not S.when(ask["when"], cfg.get):
+                continue
+            ask_one(ask, cfg, secrets, io, ctx)
+        for t in c.get("test", []):
+            if io.yes and not io.given(f"test:{c['name']}.{t['id']}"):
+                continue                               # --yes keeps answers; it doesn't run tests
+            if io.yesno(f"test:{c['name']}.{t['id']}", t["prompt"], t.get("default", True)):
+                try:
+                    io.note(S.resolve(t["run"])(ctx) or "done")
+                except S.SetupCheckFailed as e:
+                    io.warn(str(e))
+
+    if not secrets.get("NEEDLESTACK_ADMIN_TOKEN"):
+        secrets.set("NEEDLESTACK_ADMIN_TOKEN", _secrets.token_hex(24))
+        io.note("made an admin token (secrets.env)")
+    try:
+        cfg.validate()
+    except vc.ContractError as e:
+        io.warn("these answers don't make a valid config, so nothing was written:")
+        for line in e.errors:
+            io.note(line)
+        return 2
+    io.say("Saving")
+    io.note(f"config: {paths.toml}{' (updated)' if cfg.save() else ' (unchanged)'}")
+    secrets.save()
+    state = {**state, "role": role, "components": sorted(here),
+             "updated": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")}
+    _atomic(paths.state, json.dumps(state, indent=1, sort_keys=True) + "\n")
+    miss = missing_commands([c for c in mans if c["name"] in here])
+    if miss:
+        pkgs = sorted(set(miss.values()))
+        io.warn(f"not installed: {', '.join(sorted(miss))}")
+        if io.yesno("apt", f"Install {' '.join(pkgs)} with apt?", True):
+            _root_cmd(["apt-get", "install", "-y", "-q", *pkgs], a.dry_run, io)
+    install_extras(mans, here, paths, io, a.dry_run)
+    install_units(mans, here, [c for c in mans if c["name"] in here] if not named else walk, dropped, cfg, paths, io,
+                  a.dry_run)
+    io.say("Done")
+    io.note("Later: needlestack setup NAME (one component), --status, --list. Docs: docs/setup.md")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

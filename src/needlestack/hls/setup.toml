@@ -1,0 +1,18 @@
+# What `needlestack setup` asks about the hls component (docs/setup.md, decision 101).
+
+[[component]]
+name = "hls"
+summary = "The stream as HLS segments, for players and CDNs that want them (public serves the files)"
+section = "hls"
+roles = ["single", "server"]
+optional = true
+enable = "hls.enabled"
+url = "hls"
+needs = ["stream"]
+commands = { ffmpeg = "ffmpeg" }
+run = { module = "needlestack.hls.server", port = 8097 }
+
+[[component.ask]]
+key = "hls.dir"
+kind = "text"
+prompt = "Where the playlist and segments go (a tmpfs is best; set the same path as [public] hls_dir)"

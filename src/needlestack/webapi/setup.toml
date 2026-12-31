@@ -1,0 +1,14 @@
+# What `needlestack setup` asks about the web API (docs/setup.md, decision 101).
+
+[[component]]
+name = "web-api"
+summary = "The event log, now playing and requests: every other component talks to it"
+section = "web_api"
+roles = ["single", "server"]
+url = "web_api"
+run = { module = "needlestack.webapi.server", port = 8080 }
+
+[[component.ask]]
+key = "web_api.requests"
+kind = "bool"
+prompt = "Party requests (listeners suggest records)?"

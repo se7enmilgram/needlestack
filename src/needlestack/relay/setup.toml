@@ -1,0 +1,39 @@
+# What `needlestack setup` asks about the relay (docs/setup.md, decision 101).
+
+[[component]]
+name = "relay"
+summary = "Sends the stream on to someone else's Icecast server while a record plays (switched off until you turn it on)"
+section = "relay"
+roles = ["single", "server"]
+optional = true
+needs = ["stream"]
+commands = { ffmpeg = "ffmpeg" }
+notes = ["Ask the server's operator for a source user, password and mount made for you.",
+         "Nothing is test-connected: a source connection would go on air on that mount."]
+run = { module = "needlestack.relay.server", port = 8098, args = ["--data", "{data}/relay"] }
+
+[[component.ask]]
+key = "relay.target"
+kind = "text"
+prompt = "Target: icecast://user@host:port/mount (no password)"
+
+[[component.ask]]
+env = "NEEDLESTACK_RELAY_PASSWORD"
+key = "relay.password"
+kind = "secret"
+prompt = "Source password"
+
+[[component.ask]]
+key = "relay.precedence"
+kind = "text"
+prompt = "A mount that takes precedence over yours (Enter for none)"
+
+[[component.ask]]
+key = "relay.format"
+kind = "choice"
+prompt = "Format"
+
+[[component.ask]]
+key = "relay.enabled"
+kind = "bool"
+prompt = "Switch the relay on now?"

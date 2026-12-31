@@ -6,8 +6,8 @@
 fingerprints of your own earlier plays, on your own network, without a recognition service.
 
 > **Status: release candidate.** Running on one real turntable install since 2026-12-28. Setup still assumes you can
-> follow the docs: `setup.sh` and Compose install the server side, and the turntable-side components are set up by
-> hand from their docs. What exists: the contracts between components (schemas, OpenAPI, fixtures); **capture** (the
+> follow the docs: `setup.sh` installs any machine's components (one machine, or a turntable machine and a server),
+> and Compose runs the server side. What exists: the contracts between components (schemas, OpenAPI, fixtures); **capture** (the
 > archive recorder and the session tap on the shared input); the **identifier** and the fingerprint store
 > (**prints**); the **web-api** (event log, live state, event feed, requests); the **public** component (the only
 > internet-facing piece); the **catalog** and the **`needlestack` CLI**; **intake** (records from photos); the private
@@ -50,7 +50,7 @@ by default.
 | [`src/needlestack/`](src/needlestack/) | one package per component: `webapi`, `public`, `catalog`, `intake`, `console`, `identifier`, `prints`, `archive` (recorder, keeper, capture tap, sessions), `panel`, `hls`, `relay`, `publisher`, `outputs`, `ha`, `mqtt`; plus `contracts` (validation), `testkit` (synthetic sides, fingerprint contract) and the CLI |
 | [`tests/`](tests/) | contract, provider and consumer tests; fakes; per-engine fingerprint goldens |
 | [`tools/`](tools/) | `ci.sh`, `conformance.py` (check a running install), fixture and golden generators |
-| [`docs/`](docs/) | [events](docs/events.md) · [APIs](docs/api.md) · [identifier](docs/identifier.md) · [prints](docs/prints.md) · [archive](docs/archive.md) · [intake](docs/intake.md) · [public](docs/public.md) · [outputs](docs/outputs.md) · [HA](docs/ha.md) · [MQTT](docs/mqtt.md) · [HLS](docs/hls.md) · [relay](docs/relay.md) · [publisher](docs/publisher.md) · [panel](docs/panel.md) · [config](docs/config.md) · [credentials](docs/credentials.md) · [backups](docs/backups.md) · [catalog sources](docs/catalog-sources.md) · [interfaces](docs/interfaces.md) · [testing](docs/testing.md) |
+| [`docs/`](docs/) | [events](docs/events.md) · [APIs](docs/api.md) · [identifier](docs/identifier.md) · [prints](docs/prints.md) · [archive](docs/archive.md) · [intake](docs/intake.md) · [public](docs/public.md) · [outputs](docs/outputs.md) · [HA](docs/ha.md) · [MQTT](docs/mqtt.md) · [HLS](docs/hls.md) · [relay](docs/relay.md) · [publisher](docs/publisher.md) · [panel](docs/panel.md) · [setup](docs/setup.md) · [config](docs/config.md) · [credentials](docs/credentials.md) · [backups](docs/backups.md) · [catalog sources](docs/catalog-sources.md) · [interfaces](docs/interfaces.md) · [testing](docs/testing.md) |
 | [`needlestack.example.toml`](needlestack.example.toml) | a two-host install with a few options turned on |
 
 ## Install on a Raspberry Pi
@@ -60,31 +60,30 @@ git clone https://github.com/se7enmilgram/needlestack && cd needlestack
 ./setup.sh
 ```
 
-`setup.sh` walks through one machine, top to bottom:
+`setup.sh` installs Needlestack into `.venv`, then asks what each component on this machine needs
+([docs/setup.md](docs/setup.md)):
 
-- missing packages, via apt (`python3-venv`, `alsa-utils`, `git`);
-- the install itself, into `.venv`;
-- your site's name and time zone;
-- the **audio input**: it lists the ALSA capture devices, USB first, and can test the level while a record plays;
-- where record details and covers come from;
-- a **Discogs token**, if you list Discogs;
-- the optional features, event outputs (MQTT, webhooks such as Home Assistant), and a relay to an external Icecast server;
-- systemd services, which start at boot.
+- the machine's **role**: `single` (everything here), `turntable` (the audio input, fingerprints, identifier), or
+  `server` (the rest);
+- which optional components run here (archive, public page, publisher, HLS, relay, outputs, Home Assistant, MQTT,
+  intake, panel, console);
+- each component's own questions: the **audio input** (ALSA capture devices, USB first, with a level test while a
+  record plays), where record details and covers come from, a **Discogs token** if you list Discogs, broker and
+  webhook credentials;
+- systemd services for the components on this machine, which start at boot.
 
-It keeps your answers in `~/.config/needlestack/` (`setup.state`, plus the generated `needlestack.toml`). Secrets go
-in `secrets.env`, mode 600. Data goes in `~/.local/share/needlestack/`. Make credentials for this install rather
-than reusing ones another program has. Setup says where to get each one: see [docs/credentials.md](docs/credentials.md).
+Each component describes its own setup in its package's `setup.toml`, so the wizard knows about every component.
+Your config is `~/.config/needlestack/needlestack.toml`, edited in place: setup changes only the keys it asks about,
+and your own edits stay. Secrets go in `secrets.env`, mode 600. Data goes in `~/.local/share/needlestack/`. Make
+credentials for this install rather than reusing ones another program has. Setup says where to get each one: see
+[docs/credentials.md](docs/credentials.md).
 
-Run it again at any time: your answers are the defaults. To change one thing, name it:
-`./setup.sh audio`, `./setup.sh discogs`, `./setup.sh outputs`, `./setup.sh relay`, `./setup.sh catalog`, `./setup.sh features` or `./setup.sh site`.
+Run it again at any time: your answers are the defaults. To change one component, name it:
+`./setup.sh capture`, `./setup.sh catalog`, `./setup.sh relay`... (`./setup.sh --list` shows them all).
 
 - `--yes` accepts every current answer.
 - `--dry-run` shows the sudo and systemd steps instead of running them.
-
-This version of `setup.sh` installs the web-api and the catalog. The turntable-side components (the archive recorder
-and session tap, the identifier, the fingerprint store, the panel) are set up by hand for now, from
-[docs/config.md](docs/config.md) and each component's doc; your audio input is saved in the config for them. Running
-components on several hosts is an advanced setup: see [docs/config.md](docs/config.md).
+- `--status` shows what runs here and which secrets are set.
 
 ## Run it with Docker Compose
 

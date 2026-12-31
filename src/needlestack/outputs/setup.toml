@@ -1,0 +1,35 @@
+# What `needlestack setup` asks about the event outputs (docs/setup.md, decision 101).
+
+[[component]]
+name = "outputs"
+summary = "Copies events (now playing, plays, questions) to webhooks and an MQTT broker"
+section = "outputs"
+roles = ["single", "server"]
+optional = true
+enable = "outputs.events.enabled"
+needs = ["web_api"]
+notes = ["Give Needlestack its own credentials: a broker user and webhooks made for it, not ones in use elsewhere."]
+run = { module = "needlestack.outputs", port = 8088, args = ["--data", "{data}/outputs"] }
+
+[[component.ask]]
+key = "outputs.events.mqtt"
+kind = "text"
+prompt = "MQTT broker: mqtt://user@host:1883/prefix (Enter for none)"
+check = "needlestack.mqtt.setup_checks:broker_url"
+help = ["On the broker, add a user just for Needlestack that may publish under one prefix (e.g. needlestack/#)."]
+
+[[component.ask]]
+env = "NEEDLESTACK_MQTT_PASSWORD"
+kind = "secret"
+prompt = "The broker user's password"
+when = "outputs.events.mqtt != ''"
+check = "needlestack.mqtt.setup_checks:login_events"
+reaches_out = true
+
+[[component.ask]]
+env = "NEEDLESTACK_WEBHOOK_"
+key = "outputs.events.webhooks"
+kind = "secret-list"
+prompt = "Webhooks (each event as a JSON POST; their URLs hold the secret)"
+check = "needlestack.setup.checks:webhook_url"
+help = ["Home Assistant: Settings -> Automations -> Create -> trigger 'Webhook' -> copy the URL it shows."]

@@ -1,0 +1,13 @@
+# What `needlestack setup` asks about intake (docs/setup.md, decision 101).
+
+[[component]]
+name = "intake"
+summary = "Photos of records you own, read and filed with the catalog"
+section = "intake"
+roles = ["single", "server"]
+optional = true
+url = "intake"
+needs = ["catalog"]
+extras = ["intake"]
+notes = ["What reads the photos is [intake.reader] in needlestack.toml: manual (you type it) by default, or a vision model (docs/intake.md)."]
+run = { module = "needlestack.intake.server", port = 8085 }

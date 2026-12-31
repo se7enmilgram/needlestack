@@ -1,0 +1,37 @@
+# What `needlestack setup` asks about the catalog (docs/setup.md, decision 101).
+
+[[component]]
+name = "catalog"
+summary = "Your records: details, covers, plays, and what Review asks you"
+section = "catalog"
+roles = ["single", "server"]
+url = "catalog"
+needs = ["web_api"]
+run = { module = "needlestack.catalog.server", port = 8081, after = ["web-api"] }
+
+[[component.ask]]
+key = "catalog.lookups"
+kind = "ordered"
+prompt = "Record details from (earlier ones win)"
+help = ["Sources: musicbrainz (the default), discogs (needs a token), apple, wikipedia."]
+
+[[component.ask]]
+key = "catalog.artwork"
+kind = "ordered"
+prompt = "Covers from"
+
+[[component.ask]]
+key = "catalog.contact"
+kind = "text"
+prompt = "Contact"
+help = ["MusicBrainz and Discogs ask for a contact in requests (their rules): an email or a URL of yours, or keep the project URL."]
+
+[[component.ask]]
+env = "NEEDLESTACK_DISCOGS_TOKEN"
+kind = "secret"
+prompt = "Discogs token"
+when = "'discogs' in catalog.lookups or 'discogs' in catalog.artwork"
+check = "needlestack.catalog.setup_checks:discogs_identity"
+reaches_out = true
+help = ["Discogs refuses requests without one. It's free: sign in at discogs.com, Settings -> Developers",
+        "(https://www.discogs.com/settings/developers), 'Generate new token'. Make one for Needlestack; you can revoke it there."]

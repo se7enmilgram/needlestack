@@ -1,0 +1,88 @@
+"""Setup for the capture side (archive/setup.toml): the audio input menu and a level test."""
+from __future__ import annotations
+
+import array
+import math
+import re
+import subprocess
+import sys
+import tempfile
+import wave
+from pathlib import Path
+
+from needlestack.setup import SetupCheckFailed
+
+CARD = re.compile(r"^card (\d+): (\S+) \[(.*?)\], device (\d+): (.*?) \[(.*?)\]")
+
+
+def audio_devices(arecord_l):
+    """`arecord -l` -> [{"device": "plughw:CARD=Device,DEV=0", "card": "Device", "name": ..., "usb": bool}], USB first.
+    plughw (not hw) so ALSA converts the rate/format for us; CARD=<id> survives cards being renumbered at boot."""
+    out = []
+    for line in arecord_l.splitlines():
+        m = CARD.match(line.strip())
+        if m:
+            num, cid, cname, dev, dname, dlong = m.groups()
+            out.append({"device": f"plughw:CARD={cid},DEV={dev}", "card": cid, "number": int(num),
+                        "name": f"{cname} - {dlong}" if dlong and dlong != cname else cname,
+                        "usb": "usb" in f"{cname} {dname} {dlong}".lower()})
+    return sorted(out, key=lambda d: (not d["usb"], d["number"]))
+
+
+def _arecord_l():
+    try:
+        return subprocess.run(["arecord", "-l"], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def inputs(ctx, listing=None):
+    """The device menu: capture inputs, USB first. An input configured by hand (an ALSA alias) stays offered."""
+    devs = audio_devices(_arecord_l() if listing is None else listing)
+    opts = [{"value": d["device"], "label": d["name"] + ("  USB" if d["usb"] else "")} for d in devs]
+    cur = ctx.get("capture.device")
+    if devs and cur and cur not in {o["value"] for o in opts}:
+        opts.append({"value": cur, "label": "the input set now (an ALSA name of yours)"})
+    return opts
+
+
+def level(path):
+    """Peak and RMS (dBFS) of a 16-bit WAV, and what they mean for a turntable input."""
+    with wave.open(str(path)) as w:
+        if w.getsampwidth() != 2:
+            raise ValueError("expected 16-bit audio")
+        a = array.array("h", w.readframes(w.getnframes()))
+    if sys.byteorder == "big":
+        a.byteswap()
+    if not a:
+        return {"peak_db": -120.0, "rms_db": -120.0, "verdict": "silent", "advice": "nothing was recorded"}
+    peak = max(abs(x) for x in a) / 32768
+    rms = math.sqrt(sum(x * x for x in a) / len(a)) / 32768
+    db = lambda v: round(20 * math.log10(v), 1) if v > 0 else -120.0
+    p, r = db(peak), db(rms)
+    if p > -0.5:
+        v, adv = "clipping", "too loud: turn the input gain down (alsamixer, or the interface's knob) and test again"
+    elif r < -55:
+        v, adv = "silent", "no signal: is a record playing, the right input chosen, the gain up (alsamixer, F4 for capture)?"
+    elif r < -35:
+        v, adv = "quiet", "very quiet: raise the input gain if you can; quiet passages may be taken for gaps between tracks"
+    else:
+        v, adv = "ok", "good level"
+    return {"peak_db": p, "rms_db": r, "verdict": v, "advice": adv}
+
+
+def level_test(ctx, seconds=5):
+    """Record a few seconds from the chosen input and say what the level means."""
+    dev, rate = ctx.get("capture.device"), ctx.get("capture.sample_rate")
+    with tempfile.TemporaryDirectory() as d:
+        wav = Path(d) / "level.wav"
+        ctx.note(f"recording {seconds} seconds from {dev} ...")
+        try:
+            r = subprocess.run(["arecord", "-q", "-D", dev, "-f", "S16_LE", "-r", str(rate), "-c", "2", "-d",
+                                str(seconds), str(wav)], capture_output=True, text=True, timeout=seconds + 15)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise SetupCheckFailed(f"couldn't run arecord ({e})")
+        if r.returncode or not wav.exists():
+            raise SetupCheckFailed(f"couldn't record from {dev} (busy? try: arecord -D {dev} -d 3 /tmp/t.wav)")
+        x = level(wav)
+    return f"peak {x['peak_db']} dBFS, average {x['rms_db']} dBFS: {x['advice']}"

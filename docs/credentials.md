@@ -2,24 +2,25 @@
 
 Each install gets **its own** credentials. Don't reuse a token, broker login or webhook that another program
 (or an earlier install) already has: then any one of them can be revoked without breaking the others, and a leak
-shows where it came from. `setup.sh` walks through each one:
+shows where it came from. `setup.sh` ([setup.md](setup.md)) walks through each one:
 
 - it says where to get it;
 - it checks it where checking is harmless;
 - it reads it without echo;
 - it keeps it only in `~/.config/needlestack/secrets.env` (mode 600).
 
-`needlestack.toml` refers to credentials by name, never by value. Run `./setup.sh status` to list which ones are set.
+`needlestack.toml` refers to credentials by name, never by value. Run `./setup.sh --status` to list which ones are set.
 It doesn't print them.
 
-| Credential | Needed for | Where to get it | setup.sh | Checked by |
+| Credential | Needed for | Where to get it | `./setup.sh ...` | Checked by |
 |---|---|---|---|---|
-| `NEEDLESTACK_ADMIN_TOKEN` | the CLI and admin API | generated on the machine | `services` (automatic) | |
-| `NEEDLESTACK_CONSOLE_PASSPHRASE` | logging in to the console | your choice (long); without it the console takes the admin token | (set by hand for now) | |
-| `NEEDLESTACK_DISCOGS_TOKEN` | Discogs links, imports, lookups | discogs.com → Settings → Developers → *Generate new token* | `discogs` | asking Discogs whose token it is |
-| `NEEDLESTACK_MQTT_PASSWORD` (+ user in `outputs.events.mqtt`) | events → MQTT | a new broker user that may publish under one prefix (see below) | `outputs` | an MQTT login (CONNECT/DISCONNECT): nothing is published |
-| `NEEDLESTACK_RELAY_PASSWORD` (+ user in `outputs.relay.url`) | relay to an external Icecast mount | the server's operator: a source user, password and mount for you | `relay` | not checked: a source connection goes on air |
+| `NEEDLESTACK_ADMIN_TOKEN` | the CLI and admin API | generated on the machine | any run (automatic) | |
+| `NEEDLESTACK_CONSOLE_PASSPHRASE` | logging in to the console | your choice (long); without it the console takes the admin token | `console` | |
+| `NEEDLESTACK_DISCOGS_TOKEN` | Discogs links, imports, lookups | discogs.com → Settings → Developers → *Generate new token* | `catalog` | asking Discogs whose token it is |
+| `NEEDLESTACK_MQTT_PASSWORD` (+ user in `outputs.events.mqtt` or `[mqtt] broker`) | events → MQTT, the MQTT device | a new broker user that may publish under one prefix (see below) | `outputs`, `mqtt` | an MQTT login (CONNECT/DISCONNECT): nothing is published |
+| `NEEDLESTACK_RELAY_PASSWORD` (+ user in `[relay] target`) | relay to an external Icecast mount | the server's operator: a source user, password and mount for you | `relay` | not checked: a source connection goes on air |
 | `NEEDLESTACK_WEBHOOK_<n>` | events → webhooks | e.g. a Home Assistant automation with a *Webhook* trigger | `outputs` | shape only: a test POST would fire the webhook |
+| `NEEDLESTACK_HA_<OUTPUT>` | Home Assistant webhooks (now playing, shelf light, pushes, heartbeat) | one automation with a *Webhook* trigger each | `ha` | shape only |
 
 ## An MQTT user
 
@@ -39,7 +40,7 @@ network* on. Each event arrives as the JSON body (`trigger.json` in the automati
 
 ## Rotating a credential
 
-1. Make a new credential, then run its step again (`./setup.sh discogs`, `./setup.sh outputs`).
+1. Make a new credential, then run its component again (`./setup.sh catalog`, `./setup.sh outputs`).
 2. Revoke the old one where it was issued.
 
-To replace the admin token, delete its line from `secrets.env` and run `./setup.sh services`.
+To replace the admin token, delete its line from `secrets.env` and run `./setup.sh --yes`.

@@ -1,15 +1,15 @@
-"""setup.sh: the helper (pure parts) and the script end to end in --dry-run, with shims for arecord / sudo."""
+"""needlestack setup (decision 101): the manifests' contract, the checks, and the wizard end to end (dry runs)."""
+import importlib.util
+import io
 import json
 import math
 import os
-import shutil
-import stat
+import re
+import socket
 import struct
 import subprocess
 import sys
-import socket
 import threading
-import tomllib
 import wave
 from pathlib import Path
 
@@ -17,16 +17,22 @@ import pytest
 
 import needlestack.contracts as vc
 from needlestack import setup as S
+from needlestack.archive import setup_checks as audio
+from needlestack.catalog import setup_checks as catalog_checks
+from needlestack.identifier import setup_checks as olaf
+from needlestack.mqtt import setup_checks as mq
+from needlestack.setup import checks as common
+from needlestack.setup import wizard as W
 
 ROOT = Path(__file__).resolve().parents[1]
+MANIFESTS = S.manifests()
+ASKS = [(c["name"], a) for c in MANIFESTS for a in c.get("ask", [])]
 ARECORD_L = """**** List of CAPTURE Hardware Devices ****
 card 0: Headphones [bcm2835 Headphones], device 0: bcm2835 Headphones [bcm2835 Headphones]
   Subdevices: 8/8
 card 2: Device [USB Audio Device], device 0: USB Audio [USB Audio]
   Subdevices: 1/1
-  Subdevice #0: subdevice #0
 card 3: CODEC [USB AUDIO  CODEC], device 0: USB Audio [USB Audio]
-  Subdevices: 1/1
 """
 
 
@@ -35,65 +41,124 @@ def tone(path, amp, seconds=1.0, rate=44100):
         w.setnchannels(2)
         w.setsampwidth(2)
         w.setframerate(rate)
-        frames = b"".join(struct.pack("<hh", v, v) for v in
-                          (int(amp * 32767 * math.sin(2 * math.pi * 440 * i / rate)) for i in range(int(rate * seconds))))
-        w.writeframes(frames)
+        w.writeframes(b"".join(struct.pack("<hh", v, v) for v in
+                               (int(amp * 32767 * math.sin(2 * math.pi * 440 * i / rate)) for i in range(int(rate * seconds)))))
     return path
 
 
-# ---------- helper ----------
+# ---------- the manifests' contract ----------
+
+def test_every_component_is_described_once_and_in_order():
+    names = [c["name"] for c in MANIFESTS]
+    assert len(names) == len(set(names))
+    assert set(names) <= set(S.ORDER), "add new components to setup.ORDER"
+
+
+def test_every_server_has_a_manifest():
+    """A module that serves --listen (or the panel's listen key) is something setup must be able to run."""
+    run = {c["run"]["module"] for c in MANIFESTS if c.get("run")}
+    servers = set()
+    for p in (ROOT / "src/needlestack").rglob("*.py"):
+        text = p.read_text()
+        if 'add_argument("--listen"' in text and "def main" in text:
+            mod = ".".join(p.relative_to(ROOT / "src").with_suffix("").parts)
+            servers.add(mod.removesuffix(".__main__"))
+    servers.add("needlestack.panel")
+    assert servers - run == set()
+    assert {m for m in run if importlib.util.find_spec(m) is None} == set()
+
+
+@pytest.mark.parametrize("comp,ask", ASKS, ids=[f"{c}:{a.get('key') or a['env']}" for c, a in ASKS])
+def test_every_question_is_about_a_real_key_and_its_hooks_exist(comp, ask):
+    if ask.get("key"):
+        sch = S.key_schema(ask["key"])
+        if ask["kind"] in ("choice", "ordered"):
+            assert ask.get("choices") or S.enum_of(sch), "a choice needs the schema's enum or choices"
+        if ask["kind"] in ("ordered", "list", "secret-list"):
+            assert sch.get("type") == "array"
+        if ask["kind"] == "bool":
+            assert sch.get("type") == "boolean"
+    for hook in ("check", "options", "suggest"):
+        if ask.get(hook):
+            assert callable(S.resolve(ask[hook]))
+    if ask.get("when"):
+        for k in S.when_keys(ask["when"]):
+            S.key_schema(k)
+
+
+def test_component_fields_name_real_things():
+    urls = set(S.key_schema("urls")["properties"])
+    names = {c["name"] for c in MANIFESTS}
+    for c in MANIFESTS:
+        if c.get("section"):
+            S.key_schema(c["section"])
+        if c.get("enable"):
+            assert S.key_schema(c["enable"])["type"] == "boolean"
+        assert c.get("url", "web_api") in urls and set(c.get("needs", [])) <= urls, c["name"]
+        assert set((c.get("run") or {}).get("after", [])) <= names
+        for t in c.get("test", []):
+            assert callable(S.resolve(t["run"]))
+        for a in (c.get("run") or {}).get("args", []):
+            for m in re.findall(r"\{cfg:([a-z_.]+)\}", a):
+                S.key_schema(m)
+
+
+def test_ports_are_unique_and_match_compose():
+    ports = [c["run"]["port"] for c in MANIFESTS if c.get("run")]
+    assert len(ports) == len(set(ports))
+    from test_compose import DEFAULT_PORTS
+    by = {c["name"]: c["run"]["port"] for c in MANIFESTS if c.get("run")}
+    assert {k: v for k, v in DEFAULT_PORTS.items() if k in by} == {k: by[k] for k in DEFAULT_PORTS if k in by}
+
+
+def test_manifests_ship_with_the_package():
+    text = (ROOT / "pyproject.toml").read_text()
+    assert '"*/setup.toml"' in text
+
+
+# ---------- when ----------
+
+@pytest.mark.parametrize("expr,want", [
+    ("'discogs' in catalog.lookups", True), ("'apple' in catalog.lookups", False),
+    ("identifier.recognizers", False), ("not identifier.recognizers", True),
+    ("relay.format == 'mp3' and relay.target != ''", False), ("relay.format == 'ogg' or relay.retry_s > 10", True)])
+def test_when(expr, want):
+    cfg = vc.load_config({"catalog": {"lookups": ["musicbrainz", "discogs"]}})
+    assert S.when(expr, lambda k: S.get(cfg, k)) is want
+
+
+@pytest.mark.parametrize("expr", ["__import__('os')", "catalog.lookups.pop()", "[x for x in catalog.lookups]", "a if b else c"])
+def test_when_refuses_anything_but_comparisons(expr):
+    with pytest.raises(ValueError):
+        S.parse_when(expr)
+
+
+def test_when_keys():
+    assert S.when_keys("'d' in catalog.lookups or outputs.events.mqtt != ''") == ["catalog.lookups", "outputs.events.mqtt"]
+
+
+# ---------- checks ----------
 
 def test_audio_devices_usb_first_with_stable_names():
-    d = S.audio_devices(ARECORD_L)
+    d = audio.audio_devices(ARECORD_L)
     assert [x["device"] for x in d] == ["plughw:CARD=Device,DEV=0", "plughw:CARD=CODEC,DEV=0", "plughw:CARD=Headphones,DEV=0"]
     assert d[0]["usb"] and not d[-1]["usb"] and d[0]["name"] == "USB Audio Device - USB Audio"
-    assert S.audio_devices("") == []
+    assert audio.audio_devices("") == []
+
+
+def test_an_alsa_alias_set_by_hand_stays_on_the_menu():
+    ctx = type("C", (), {"get": lambda self, k: "turntable"})()
+    opts = audio.inputs(ctx, ARECORD_L)
+    assert opts[-1]["value"] == "turntable" and len(opts) == 4
 
 
 @pytest.mark.parametrize("amp,verdict", [(0.0, "silent"), (0.0005, "silent"), (0.02, "quiet"), (0.3, "ok"), (1.0, "clipping")])
 def test_level(tmp_path, amp, verdict):
-    assert S.level(tone(tmp_path / "t.wav", amp))["verdict"] == verdict
-
-
-def test_small_commands(capsys):
-    S.main(["sources", "Apple, musicbrainz, bogus, apple"])
-    S.main(["sources", ""])
-    S.main(["append", '["musicbrainz"]', "discogs"])
-    S.main(["append", '["discogs"]', "discogs"])
-    assert capsys.readouterr().out.splitlines() == ['["apple", "musicbrainz"]', '["musicbrainz"]', '["musicbrainz", "discogs"]', '["discogs"]']
-
-
-def test_state_round_trip(tmp_path):
-    p = tmp_path / "s.json"
-    assert S.main(["state", str(p), "set", "lookups", '["musicbrainz", "apple"]']) == 0
-    S.main(["state", str(p), "set", "requests", "true"])
-    S.main(["state", str(p), "set", "site_title", "Our [Records]"])
-    st = S.state_load(p)
-    assert st == {"lookups": ["musicbrainz", "apple"], "requests": True, "site_title": "Our [Records]"}
-
-
-def test_rendered_config_is_valid_and_round_trips(tmp_path):
-    st = {"site_title": 'The "Shelf"', "timezone": "America/Denver", "audio_device": "plughw:CARD=Device,DEV=0",
-          "sample_rate": "48000", "lookups": ["musicbrainz", "discogs"], "artwork": ["apple", "musicbrainz"],
-          "contact": "me@example.org", "requests": True, "recognizers": ["shazam"], "commit_rule": "handful"}
-    p = tmp_path / "s.json"
-    S.state_save(p, st)
-    text = S.render(p, tmp_path / "data")
-    cfg = vc.load_config(tomllib.loads(text))
-    assert cfg["capture"] == {**cfg["capture"], "device": "plughw:CARD=Device,DEV=0", "sample_rate": 48000}
-    assert cfg["catalog"]["lookups"] == ["musicbrainz", "discogs"] and cfg["catalog"]["db"].endswith("data/catalog.sqlite3")
-    assert cfg["site"]["title"] == 'The "Shelf"' and cfg["identifier"]["recognizers"] == ["shazam"]
-    assert "token" not in text.lower()                                  # secrets never go in the config
-
-
-def test_defaults_render_the_local_only_posture(tmp_path):
-    cfg = vc.load_config(tomllib.loads(S.render(tmp_path / "none.json", tmp_path)))
-    assert cfg["catalog"]["commit_rule"] == "never" and cfg["catalog"]["lookups"] == ["musicbrainz"]
-    assert cfg["web_api"]["requests"] is False and cfg["exposure"]["kind"] == "none" and cfg["identifier"]["recognizers"] == []
+    assert audio.level(tone(tmp_path / "t.wav", amp))["verdict"] == verdict
 
 
 def fake_broker(code):
-    """One-connection MQTT broker: reads a CONNECT, answers CONNACK with `code` (None = not MQTT). Returns (port, seen)."""
+    """One-connection MQTT broker: reads a CONNECT, answers CONNACK with `code` (None = not MQTT)."""
     srv = socket.socket()
     srv.bind(("127.0.0.1", 0))
     srv.listen(1)
@@ -118,203 +183,252 @@ def fake_broker(code):
 
 def test_mqtt_check_logs_in_and_publishes_nothing():
     port, seen = fake_broker(0)
-    assert S.mqtt_check("127.0.0.1", port, "needlestack", "pw-1") is None
+    assert mq.mqtt_check("127.0.0.1", port, "needlestack", "pw-1") is None
     seen["wait"]()
-    pkt = seen["connect"]
-    assert pkt[0] == 0x10 and b"MQTT\x04" in pkt and b"needlestack" in pkt and b"pw-1" in pkt
-    assert seen["after"] == b"\xe0\x00"                  # DISCONNECT, never a PUBLISH (0x3_)
+    assert seen["connect"][0] == 0x10 and b"MQTT\x04" in seen["connect"] and b"pw-1" in seen["connect"]
+    assert seen["after"] == b"\xe0\x00"                  # DISCONNECT, never a PUBLISH
 
 
 @pytest.mark.parametrize("code,why", [(4, "wrong user name or password"), (5, "not authorised"), (None, "not an MQTT broker")])
-def test_mqtt_check_says_why_it_was_refused(code, why):
+def test_mqtt_login_check_says_why(code, why):
     port, _ = fake_broker(code)
-    assert S.mqtt_check("127.0.0.1", port, "u", "p") == why
+    ctx = type("C", (), {"get": lambda self, k: f"mqtt://u@127.0.0.1:{port}", "secret": lambda self, n: ""})()
+    with pytest.raises(S.SetupCheckFailed, match=why):
+        mq.login("p", ctx)
 
 
-def test_mqtt_check_cli_reads_the_password_from_stdin(monkeypatch, capsys):
-    port, seen = fake_broker(4)
-    monkeypatch.setattr(sys, "stdin", __import__("io").StringIO("from-stdin\n"))
-    assert S.main(["mqtt-check", "127.0.0.1", str(port), "u"]) == 1
-    seen["wait"]()
-    assert b"from-stdin" in seen["connect"] and "wrong user name" in capsys.readouterr().err
+@pytest.mark.parametrize("url,ok", [("mqtt://u@broker.lan:1883/x", True), ("", True), ("env:NEEDLESTACK_MQTT", True),
+                                    ("http://broker", False), ("mqtt://u:pw@broker", False)])
+def test_broker_url(url, ok):
+    if ok:
+        mq.broker_url(url, None)
+    else:
+        with pytest.raises(S.SetupCheckFailed):
+            mq.broker_url(url, None)
 
 
 @pytest.mark.parametrize("url,ok", [("http://ha.lan:8123/api/webhook/abc", True), ("https://x.example/h", True),
                                     ("ha.lan/api/webhook", False), ("ftp://x/y", False), ("http://", False)])
-def test_webhook_ok(url, ok):
-    assert S.webhook_ok(url) is ok
+def test_webhook_url(url, ok):
+    if ok:
+        assert common.webhook_url(url) == "nothing was sent to it"
+    else:
+        with pytest.raises(S.SetupCheckFailed):
+            common.webhook_url(url)
 
 
-def test_events_render_credentials_by_reference_only(tmp_path):
-    st = tmp_path / "s.json"
-    S.state_save(st, {"events": True, "mqtt": "mqtt://needlestack@broker.lan:1883/needlestack", "webhooks": 2})
-    text = S.render(st, tmp_path)
-    cfg = vc.load_config(tomllib.loads(text))
-    ev = cfg["outputs"]["events"]
-    assert ev["enabled"] is True and ev["webhooks"] == ["env:NEEDLESTACK_WEBHOOK_1", "env:NEEDLESTACK_WEBHOOK_2"]
-    assert ev["mqtt"] == "mqtt://needlestack@broker.lan:1883/needlestack" and "[outputs.events]" in text
+def test_discogs_identity_names_the_user_and_sends_the_contact():
+    seen = {}
+
+    class R(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def opener(req, timeout):
+        seen["ua"], seen["auth"] = req.get_header("User-agent"), req.get_header("Authorization")
+        return R(b'{"username": "spinner"}')
+    ctx = type("C", (), {"get": lambda self, k: "me@example.org"})()
+    assert "discogs spinner" in catalog_checks.discogs_identity("tok", ctx, opener)
+    assert "me@example.org" in seen["ua"] and seen["auth"] == "Discogs token=tok"
+
+    def refuse(req, timeout):
+        raise OSError("401")
+    with pytest.raises(S.SetupCheckFailed, match="refused"):
+        catalog_checks.discogs_identity("tok", ctx, refuse)
 
 
-# ---------- the script, end to end (dry run) ----------
+def test_olaf_dir(tmp_path):
+    assert "no Olaf yet" in olaf.olaf_dir("", None)
+    with pytest.raises(S.SetupCheckFailed, match="no directory"):
+        olaf.olaf_dir(str(tmp_path / "nope"), None)
+    with pytest.raises(S.SetupCheckFailed, match="neither"):
+        olaf.olaf_dir(str(tmp_path), None)
+    (tmp_path / "libolaf.so").write_text("")
+    (tmp_path / "COMMIT").write_text("0123456789abcdef\n")
+    assert olaf.olaf_dir(str(tmp_path), None) == "Olaf 0123456789ab"
+
+
+def test_timezone():
+    common.timezone("America/Denver", None)
+    with pytest.raises(S.SetupCheckFailed):
+        common.timezone("Mars/Olympus", None)
+
+
+# ---------- the wizard (dry runs) ----------
 
 @pytest.fixture
-def box(tmp_path):
-    """A fake home with shims: arecord lists two inputs and 'records' a tone; sudo / systemctl must not be called."""
-    bin_ = tmp_path / "bin"
-    bin_.mkdir()
-    wav = tone(tmp_path / "tone.wav", 0.3)
-    (bin_ / "arecord").write_text(f"""#!/bin/sh
-[ "$1" = "-l" ] && {{ cat <<'L'
-{ARECORD_L}L
-exit 0; }}
-for last; do :; done
-cp "{wav}" "$last"
-""")
-    for name in ("sudo", "systemctl"):
-        (bin_ / name).write_text(f"#!/bin/sh\necho '{name} called in a dry run' >&2\nexit 99\n")
-    for f in bin_.iterdir():
-        f.chmod(f.stat().st_mode | stat.S_IEXEC)
-    env = {"HOME": str(tmp_path / "home"), "PATH": f"{bin_}:{os.environ['PATH']}",
-           "NEEDLESTACK_VENV": str(Path(sys.executable).parent.parent), "NEEDLESTACK_SETUP_OFFLINE": "1", "LANG": "C.UTF-8"}
-    conf = tmp_path / "home/.config/needlestack"
+def box(tmp_path, monkeypatch):
+    monkeypatch.setattr(audio, "_arecord_l", lambda: ARECORD_L)
+    monkeypatch.setattr(W, "missing_commands", lambda walk, which=None: {})
+    home = tmp_path / "home"
+    env = {"HOME": str(home), "NEEDLESTACK_SETUP_OFFLINE": "1", "NEEDLESTACK_VENV": str(tmp_path / "venv")}
 
-    def run(args, answers=""):
-        r = subprocess.run(["bash", str(ROOT / "setup.sh"), "--dry-run", *args], input=answers, env=env,
-                           capture_output=True, text=True, timeout=120)
-        assert "called in a dry run" not in r.stderr, r.stderr
-        return r
-    run.conf = conf
+    def run(*args, answers=None, lines=""):
+        f = tmp_path / "answers.json"
+        f.write_text(json.dumps(answers or {}))
+        out = io.StringIO()
+        code = W.main(["--dry-run", "--answers", str(f), *args], inp=io.StringIO(lines), out=out, env=env)
+        run.out = out.getvalue()
+        return code
+    run.conf = home / ".config/needlestack"
+    run.toml = run.conf / "needlestack.toml"
+    run.cfg = lambda: vc.load_config(str(run.toml))
+    run.secrets = lambda: (run.conf / "secrets.env").read_text()
     return run
 
 
-def answers(*lines):
-    return "\n".join(lines) + "\n"
+SINGLE = {"role": "single", "site.title": "Our Records", "site.timezone": "America/Denver", "capture.device": "1",
+          "catalog.lookups": "musicbrainz, discogs", "NEEDLESTACK_DISCOGS_TOKEN": "tok-s3cret",
+          "component:relay": True, "relay.target": "icecast://dj@radio.example.org:8000/autoplay",
+          "NEEDLESTACK_RELAY_PASSWORD": "pw-s3cret", "test:capture.level": False}
 
 
-def test_walk_through_then_add_discogs_without_losing_anything(box):
-    r = box(["site", "audio", "catalog", "features", "services", "status"], answers(
-        "Our Records", "America/Denver",                       # site
-        "1", "", "y",                                           # audio: USB input, 44100, test level
-        "musicbrainz, apple", "musicbrainz", "me@example.org",  # catalog
-        "y", "n", "n"))                                         # features: requests on, presence off, no shazam
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert "peak" in r.stdout and "good level" in r.stdout
-    conf = box.conf
-    cfg = vc.load_config(str(conf / "needlestack.toml"))
-    assert cfg["capture"]["device"] == "plughw:CARD=Device,DEV=0" and cfg["site"]["title"] == "Our Records"
-    assert cfg["catalog"]["lookups"] == ["musicbrainz", "apple"] and cfg["web_api"]["requests"] is True
-    secrets = (conf / "secrets.env").read_text()
-    assert oct((conf / "secrets.env").stat().st_mode)[-3:] == "600" and "NEEDLESTACK_ADMIN_TOKEN=" in secrets
-    unit = (conf / "needlestack-catalog.service").read_text()
-    assert f"EnvironmentFile={conf}/secrets.env" in unit and "needlestack.catalog.server --listen 0.0.0.0:8081" in unit
-    assert json.loads((conf / "setup.result").read_text())["dry_run"] is True
-    before = json.loads((conf / "setup.state").read_text())
-
-    r = box(["discogs"], answers("abcd1234token", "y"))            # later: add a Discogs token
-    assert r.returncode == 0, r.stdout + r.stderr
-    after = json.loads((conf / "setup.state").read_text())
-    assert after["lookups"] == ["musicbrainz", "apple", "discogs"]
-    assert {k: v for k, v in after.items() if not k.startswith(("done_", "discogs", "lookups"))} == \
-           {k: v for k, v in before.items() if not k.startswith(("done_", "discogs", "lookups"))}
-    secrets2 = (conf / "secrets.env").read_text()
-    assert "NEEDLESTACK_DISCOGS_TOKEN=abcd1234token" in secrets2
-    assert [l for l in secrets2.splitlines() if l.startswith("NEEDLESTACK_ADMIN")] == \
-           [l for l in secrets.splitlines() if l.startswith("NEEDLESTACK_ADMIN")]         # same admin token
-    assert "abcd1234token" not in (conf / "needlestack.toml").read_text()
+def test_walk_through_a_one_machine_install(box):
+    assert box(answers=SINGLE) == 0, box.out
+    cfg = box.cfg()
+    assert cfg["site"]["title"] == "Our Records" and cfg["capture"]["device"] == "plughw:CARD=Device,DEV=0"
+    assert cfg["catalog"]["lookups"] == ["musicbrainz", "discogs"] and cfg["urls"]["catalog"] == "http://127.0.0.1:8081"
+    assert cfg["urls"]["public"] == "http://127.0.0.1:8095" and cfg["urls"]["stream"] == "http://127.0.0.1:8000/live.mp3"
+    assert cfg["catalog"]["db"].startswith(str(box.conf.parent.parent / ".local/share/needlestack"))
+    assert cfg["relay"]["target"].endswith("/autoplay") and cfg["relay"]["password"] == "env:NEEDLESTACK_RELAY_PASSWORD"
+    secrets = box.secrets()
+    assert oct((box.conf / "secrets.env").stat().st_mode)[-3:] == "600"
+    assert "NEEDLESTACK_DISCOGS_TOKEN=tok-s3cret" in secrets and "NEEDLESTACK_ADMIN_TOKEN=" in secrets
+    for leak in ("tok-s3cret", "pw-s3cret"):
+        assert leak not in box.toml.read_text() and leak not in (box.conf / "setup.state").read_text() and leak not in box.out
+    state = json.loads((box.conf / "setup.state").read_text())
+    assert state["role"] == "single" and "relay" in state["components"] and "panel" not in state["components"]
+    unit = (box.conf / "units/needlestack-relay.service").read_text()
+    assert f"EnvironmentFile={box.conf}/secrets.env" in unit and "-m needlestack.relay.server --listen 0.0.0.0:8098 --data" in unit
+    ident = (box.conf / "units/needlestack-identifier.service").read_text()
+    assert "After=network-online.target needlestack-prints.service needlestack-capture.service" in ident
+    cap = (box.conf / "units/needlestack-capture.service").read_text()
+    assert "--device plughw:CARD=Device,DEV=0 --rate 44100" in cap
+    assert "[dry-run] sudo systemctl enable --now" in box.out
 
 
-def test_rerun_with_yes_keeps_every_answer(box):
-    box(["site", "audio", "catalog", "features"], answers("Shelf", "UTC", "2", "48000", "n", "wikipedia", "apple", "", "n", "y", "n"))
-    first = (box.conf / "needlestack.toml").read_text()
-    r = box(["--yes", "site", "audio", "catalog", "features"])
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert (box.conf / "needlestack.toml").read_text() == first
-    assert "plughw:CARD=CODEC,DEV=0" in first and 'lookups = ["wikipedia"]' in first
+def test_rerun_with_yes_changes_nothing_and_keeps_hand_edits(box):
+    box(answers=SINGLE)
+    edited = box.toml.read_text() + '\n# my own note\n[hls]\nsegment_s = 6   # longer segments\n'
+    box.toml.write_text(edited)
+    secrets = box.secrets()
+    assert box("--yes") == 0, box.out
+    assert box.toml.read_text() == edited and box.secrets() == secrets
+    box("site", answers={"site.title": "Shelf"})
+    text = box.toml.read_text()
+    assert 'title = "Shelf"' in text and "# my own note" in text and "segment_s = 6   # longer segments" in text
 
 
-def test_a_bad_choice_keeps_the_old_input(box):
-    box(["audio"], answers("1", "", "n"))
-    r = box(["audio"], answers("9", "", "n"))
-    assert r.returncode == 0 and "there's no input 9" in r.stdout
-    assert json.loads((box.conf / "setup.state").read_text())["audio_device"] == "plughw:CARD=Device,DEV=0"
+def test_one_component_later_adds_it_and_the_old_step_names_work(box):
+    box(answers=SINGLE)
+    assert box("mqtt", answers={"mqtt.broker": "mqtt://needlestack@broker.lan:1883", "NEEDLESTACK_MQTT_PASSWORD": "mq"}) == 0
+    cfg = box.cfg()
+    assert cfg["mqtt"]["enabled"] is True and cfg["mqtt"]["broker"] == "mqtt://needlestack@broker.lan:1883"
+    assert "mqtt" in json.loads((box.conf / "setup.state").read_text())["components"]
+    assert "not checked (offline)" in box.out and (box.conf / "units/needlestack-mqtt.service").exists()
+    assert box("audio", answers={"capture.device": "plughw:CARD=CODEC,DEV=0", "test:capture.level": False}) == 0
+    assert box.cfg()["capture"]["device"] == "plughw:CARD=CODEC,DEV=0"
+    assert "catalog:" not in box.out                    # only the component asked for
 
 
-def test_no_inputs_is_a_hint_not_a_failure(box, tmp_path):
-    (tmp_path / "bin" / "arecord").write_text("#!/bin/sh\nexit 0\n")
-    r = box(["audio"])
-    assert r.returncode == 0 and "no capture devices found" in r.stdout
+def test_a_wrong_answer_keeps_the_old_value(box):
+    box(answers=SINGLE)
+    box("capture", answers={"capture.device": "9", "capture.sample_rate": "96000", "test:capture.level": False})
+    assert "there's no 9" in box.out and "isn't one of 44100, 48000" in box.out
+    assert box.cfg()["capture"] == {**box.cfg()["capture"], "device": "plughw:CARD=Device,DEV=0", "sample_rate": 44100}
+    box("console", answers={"console.allow": "loopback, not-a-net"})
+    assert "not saved" in box.out and box.cfg()["console"]["allow"] == ["loopback", "private"]
+    box("catalog", answers={"catalog.lookups": "musicbrainz, myspace"})
+    assert "unknown: myspace" in box.out and box.cfg()["catalog"]["lookups"] == ["musicbrainz", "discogs"]
 
 
-def test_removing_the_discogs_token(box):
-    box(["discogs"], answers("tok-1", "n"))
-    box(["discogs"], answers("none"))
-    assert "DISCOGS" not in (box.conf / "secrets.env").read_text()
+def test_secrets_are_kept_replaced_and_removed(box):
+    box(answers=SINGLE)
+    box("catalog", answers={"NEEDLESTACK_DISCOGS_TOKEN": ""})              # Enter keeps it
+    assert "tok-s3cret" in box.secrets() and "set (…cret)" in box.out
+    box("catalog", answers={"NEEDLESTACK_DISCOGS_TOKEN": "none"})
+    assert "DISCOGS" not in box.secrets()
+    box("relay", answers={"NEEDLESTACK_RELAY_PASSWORD": "none"})
+    assert "RELAY_PASSWORD" not in box.secrets() and box.cfg()["relay"]["password"] == "env:NEEDLESTACK_RELAY_PASSWORD"
 
 
-def test_outputs_keep_credentials_in_secrets_only(box):
-    r = box(["outputs"], answers("y", "y", "broker.lan", "", "", "", "mq-s3cret",
-                                 "http://ha.lan:8123/api/webhook/hook-s3cret", "not a url", ""))
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert "mosquitto_passwd" in r.stdout and "api/webhook" in r.stdout and "isn't an http(s) URL" in r.stdout
-    conf = box.conf
-    toml, state, secrets = ((conf / f).read_text() for f in ("needlestack.toml", "setup.state", "secrets.env"))
-    cfg = vc.load_config(str(conf / "needlestack.toml"))
-    assert cfg["outputs"]["events"]["mqtt"] == "mqtt://needlestack@broker.lan:1883/needlestack"
-    assert cfg["outputs"]["events"]["webhooks"] == ["env:NEEDLESTACK_WEBHOOK_1"]
-    assert "NEEDLESTACK_MQTT_PASSWORD=mq-s3cret" in secrets and "NEEDLESTACK_WEBHOOK_1=http://ha.lan" in secrets
-    for leak in ("mq-s3cret", "hook-s3cret"):
-        assert leak not in toml and leak not in state and leak not in r.stdout
-
-    r = box(["outputs"], answers("y", "y", "", "", "", "", "", "clear", ""))   # Enter keeps; clear drops webhooks
-    assert "NEEDLESTACK_MQTT_PASSWORD=mq-s3cret" in (conf / "secrets.env").read_text()
-    assert "WEBHOOK" not in (conf / "secrets.env").read_text()
-    assert vc.load_config(str(conf / "needlestack.toml"))["outputs"]["events"]["webhooks"] == []
-
-    r = box(["outputs"], answers("y", "n", ""))                                # MQTT off removes its password
-    assert "MQTT_PASSWORD" not in (conf / "secrets.env").read_text()
-    box(["outputs"], answers("n"))
-    assert vc.load_config(str(conf / "needlestack.toml"))["outputs"]["events"]["enabled"] is False
+def test_webhooks_are_numbered_secrets_and_clear_removes_them(box):
+    box(answers=SINGLE)
+    box("outputs", answers={"NEEDLESTACK_WEBHOOK_": ["http://ha.lan:8123/api/webhook/hook-s3cret", "not a url"]})
+    ev = box.cfg()["outputs"]["events"]
+    assert ev["enabled"] is True and ev["webhooks"] == ["env:NEEDLESTACK_WEBHOOK_1"]
+    assert "not added: that isn't an http(s) URL" in box.out and "hook-s3cret" not in box.toml.read_text()
+    box("outputs", answers={"NEEDLESTACK_WEBHOOK_": ["https://x.example/h2"]})
+    assert box.cfg()["outputs"]["events"]["webhooks"] == ["env:NEEDLESTACK_WEBHOOK_1", "env:NEEDLESTACK_WEBHOOK_2"]
+    box("outputs", answers={"NEEDLESTACK_WEBHOOK_": ["clear"]})
+    assert "WEBHOOK" not in box.secrets() and box.cfg()["outputs"]["events"]["webhooks"] == []
 
 
-def test_relay_toggles_and_keeps_the_password_in_secrets(box):
-    r = box(["relay"], answers("y", "radio.example.org", "", "autoplay", "dj", "/live", "", "pw-s3cret"))
-    assert r.returncode == 0, r.stdout + r.stderr
-    conf = box.conf
-    rel = vc.load_config(str(conf / "needlestack.toml"))["outputs"]["relay"]
-    assert rel == {"enabled": True, "url": "icecast://dj@radio.example.org:8000/autoplay", "format": "mp3",
-                   "precedence": "/live", "name": "Needlestack", "idle_s": 300}
-    assert "NEEDLESTACK_RELAY_PASSWORD=pw-s3cret" in (conf / "secrets.env").read_text()
-    for f in ("needlestack.toml", "setup.state"):
-        assert "pw-s3cret" not in (conf / f).read_text()
-    assert "pw-s3cret" not in r.stdout and "not test-connected" in r.stdout
-
-    box(["relay"], answers("n"))                                   # off: settings and password kept
-    rel = vc.load_config(str(conf / "needlestack.toml"))["outputs"]["relay"]
-    assert rel["enabled"] is False and rel["url"].endswith("/autoplay")
-    assert "NEEDLESTACK_RELAY_PASSWORD" in (conf / "secrets.env").read_text()
-    box(["relay"], answers("y", "", "", "", "", "", "", ""))      # back on with every answer kept
-    assert vc.load_config(str(conf / "needlestack.toml"))["outputs"]["relay"]["enabled"] is True
+def test_typed_answers_work_too(box):
+    """No answers file: one line per question, Enter keeps the default."""
+    box(answers=SINGLE)
+    assert box("site", lines="Typed Shelf\n\n") == 0
+    assert box.cfg()["site"]["title"] == "Typed Shelf" and box.cfg()["site"]["timezone"] == "America/Denver"
 
 
-def test_relay_needs_a_password(box):
-    r = box(["relay"], answers("y", "radio.example.org", "", "", "", "", "", ""))
-    assert "needs a host and a password" in r.stdout
-    assert "relay" not in vc.load_config(str(box.conf / "needlestack.toml"))["outputs"] or \
-        vc.load_config(str(box.conf / "needlestack.toml"))["outputs"]["relay"]["enabled"] is False
+def test_a_turntable_machine_asks_where_the_server_is(box):
+    code = box(answers={"role": "turntable", "component:panel": False, "url:web_api": "http://server.lan:8080",
+                        "url:catalog": "http://server.lan:8081", "url:stream": "http://127.0.0.1:8000/live.mp3",
+                        "capture.device": "1", "test:capture.level": False})
+    assert code == 0, box.out
+    cfg = box.cfg()
+    assert cfg["urls"]["web_api"] == "http://server.lan:8080" and cfg["urls"]["prints"] == "http://127.0.0.1:8087"
+    state = json.loads((box.conf / "setup.state").read_text())
+    assert set(state["components"]) == {"site", "prints", "capture", "identifier"}
+    assert not (box.conf / "units/needlestack-catalog.service").exists()
 
 
-def test_status_lists_credentials_without_values(box):
-    box(["discogs"], answers("tok-s3cret", "n"))
-    r = box(["status"])
-    assert "admin token:" in r.stdout and "Discogs:" in r.stdout and "./setup.sh outputs" in r.stdout
-    assert "tok-s3cret" not in r.stdout
+def test_a_new_role_drops_what_isnt_part_of_it(box):
+    box(answers=SINGLE)
+    assert box("--role", "server", "--yes") == 0
+    state = json.loads((box.conf / "setup.state").read_text())
+    assert "capture" not in state["components"] and "catalog" in state["components"]
+    assert "systemctl disable --now needlestack-capture.service" in box.out
 
 
-def test_help():
-    r = subprocess.run(["bash", str(ROOT / "setup.sh"), "--help"], capture_output=True, text=True)
-    assert r.returncode == 0 and "./setup.sh discogs" in r.stdout and "./setup.sh outputs" in r.stdout
+def test_an_invalid_config_stops_setup_untouched(box):
+    box.conf.mkdir(parents=True)
+    box.toml.write_text('[catalog]\nlookups = "musicbrainz"\n')
+    assert box("--yes") == 2 and "isn't valid" in box.out
+    assert box.toml.read_text() == '[catalog]\nlookups = "musicbrainz"\n'
 
 
-def test_relay_enabled_without_a_url_is_refused():
-    with pytest.raises(vc.ContractError, match="enabled without a url"):
+def test_status_names_secrets_without_values(box, monkeypatch):
+    box(answers=SINGLE)
+    out = io.StringIO()
+    env = {"HOME": str(box.conf.parent.parent)}
+    monkeypatch.setattr(common, "health", lambda url, timeout=5: "8081" in url)
+    assert W.main(["--status"], out=out, env=env) == 1
+    text = out.getvalue()
+    assert "catalog: up (:8081)" in text and "web-api: not answering" in text
+    assert "NEEDLESTACK_DISCOGS_TOKEN set" in text and "tok-s3cret" not in text
+
+
+def test_the_old_outputs_relay_key_is_gone():
+    with pytest.raises(vc.ContractError):
         vc.load_config({"outputs": {"relay": {"enabled": True}}})
+
+
+def test_cli_hands_setup_to_the_wizard():
+    from needlestack import cli
+    out = io.StringIO()
+    assert cli.main(["setup", "--list"], out=out) == 0
+    assert "capture" in out.getvalue() and "optional" in out.getvalue()
+
+
+def test_setup_sh_bootstraps_then_runs_the_wizard(tmp_path):
+    env = {**os.environ, "HOME": str(tmp_path), "NEEDLESTACK_VENV": str(Path(sys.executable).parent.parent),
+           "NEEDLESTACK_SETUP_NO_INSTALL": "1", "PYTHONPATH": str(ROOT / "src")}
+    r = subprocess.run(["bash", str(ROOT / "setup.sh"), "--list"], env=env, capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "identifier" in r.stdout and (tmp_path / ".local/bin/needlestack").exists()
+    r = subprocess.run(["bash", str(ROOT / "setup.sh"), "--help"], capture_output=True, text=True)
+    assert r.returncode == 0 and "./setup.sh catalog relay" in r.stdout

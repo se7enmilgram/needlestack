@@ -1,0 +1,22 @@
+# What `needlestack setup` asks about the console (docs/setup.md, decision 101).
+
+[[component]]
+name = "console"
+summary = "The private admin page: Review, Library, Intake, Components (LAN only)"
+section = "console"
+roles = ["single", "server"]
+optional = true
+default_on = true
+needs = ["web_api", "catalog"]
+run = { module = "needlestack.console.server", port = 8090 }
+
+[[component.ask]]
+key = "console.allow"
+kind = "list"
+prompt = "Who it answers (loopback, private, or CIDR ranges)"
+help = ["A guest Wi-Fi network is 'private' too: if you run one, list only the networks you trust."]
+
+[[component.ask]]
+env = "NEEDLESTACK_CONSOLE_PASSPHRASE"
+kind = "secret"
+prompt = "Login passphrase (the admin token works too)"

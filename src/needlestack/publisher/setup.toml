@@ -1,0 +1,24 @@
+# What `needlestack setup` asks about the publisher (docs/setup.md, decision 101).
+
+[[component]]
+name = "publisher"
+summary = "Publishes the catalog as a site: to a directory public serves, and/or a git (Pages) repo"
+section = "publisher"
+roles = ["single", "server"]
+optional = true
+enable = "publisher.enabled"
+needs = ["catalog"]
+commands = { git = "git" }
+notes = ["Where it publishes is [[publisher.targets]] in needlestack.toml (docs/publisher.md): a dir, a git work tree, or both."]
+run = { module = "needlestack.publisher", port = 8099 }
+
+[[component.ask]]
+key = "publisher.page"
+kind = "text"
+prompt = "The page's folder (index.html and scripts; empty = targets keep their own)"
+check = "needlestack.setup.checks:directory"
+
+[[component.ask]]
+key = "publisher.purge"
+kind = "text"
+prompt = "Purge after publishing: public's status URL (e.g. http://127.0.0.1:8095; empty = none)"

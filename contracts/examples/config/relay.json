@@ -1,1 +1,1 @@
-{"outputs": {"relay": {"enabled": true, "url": "icecast://dj@radio.example.org:8000/autoplay", "precedence": "/live", "format": "mp3", "name": "Our turntable"}}}
+{"relay": {"enabled": true, "target": "icecast://dj@radio.example.org:8000/autoplay", "precedence": "/live", "format": "mp3", "name": "Our turntable"}}

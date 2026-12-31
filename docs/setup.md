@@ -1,0 +1,121 @@
+# Setup
+
+`./setup.sh` checks the machine and installs Needlestack into a venv. It then runs the wizard,
+`needlestack setup`. The wizard asks what each component on this machine needs: a component describes its own
+setup (decision 101), so a new component needs no setup code.
+
+```sh
+./setup.sh                      # everything for this machine; earlier answers are the defaults
+./setup.sh catalog relay        # only these (each is added to this machine if it wasn't)
+./setup.sh --role turntable     # this machine's role again
+./setup.sh --status             # what runs here, whether it answers, which secrets are set (never their values)
+./setup.sh --list               # every component, its roles, and whether it's optional
+```
+
+The old step names still work: `audio` (capture), `discogs` (catalog), and `features` (web-api, identifier,
+public). After the first run, `needlestack setup ...` does the same as `./setup.sh ...`.
+
+- `--yes` keeps every current answer and skips the tests (the audio level test).
+- `--answers FILE` answers by id, from a TOML or JSON table (see below).
+- `--dry-run` changes nothing outside the config directory. It writes the units to `~/.config/needlestack/units/`
+  and prints the sudo, systemd and pip steps.
+
+## Roles
+
+The first question is the machine's role:
+
+| Role | Runs | Optional |
+|---|---|---|
+| `single` | everything on one machine: web-api, catalog, prints, capture, identifier | archive, sessions, public, publisher, hls, relay, outputs, ha, mqtt, intake, panel, console |
+| `turntable` | the machine with the audio input: prints, capture, identifier | panel |
+| `server` | web-api, catalog | archive, sessions, public, publisher, hls, relay, outputs, ha, mqtt, intake, console |
+
+Each component that runs here gets `[urls] <name> = http://127.0.0.1:<port>`. When a component needs one that
+runs elsewhere (a turntable machine needs the server's web-api and catalog), the wizard asks where it is. A
+changed role drops the components that aren't part of it: their units are disabled.
+
+## What it writes
+
+| File | What |
+|---|---|
+| `~/.config/needlestack/needlestack.toml` | **edited in place**: only the keys asked about change, and a value equal to its default isn't written. Your comments and edits stay. An invalid file stops setup before any question. |
+| `~/.config/needlestack/secrets.env` | credentials (mode 600). The config names them as `env:NAME`. An admin token is made on the first run. |
+| `~/.config/needlestack/setup.state` | the role and the components on this machine |
+| `/etc/systemd/system/needlestack-<name>.service` | one unit per component, made from its manifest's `run` |
+
+A component's `/data/...` defaults (the Compose layout) become paths in `~/.local/share/needlestack/`. Missing
+programs (`arecord`, `ffmpeg`, `git`) are offered through apt, and a component's pip extras are installed.
+
+## A component's manifest
+
+Each package has a `setup.toml` with one or more `[[component]]` entries
+([`contracts/schemas/setup.schema.json`](../contracts/schemas/setup.schema.json)). Types, defaults, choices and
+help text come from the config schema. The manifest says what to ask, when, which checks prove an answer, and how
+the component runs:
+
+```toml
+[[component]]
+name = "catalog"
+summary = "Your records: details, covers, plays, and what Review asks you"
+section = "catalog"                    # its /data paths follow the install's data directory
+roles = ["single", "server"]
+url = "catalog"                        # it provides [urls] catalog
+needs = ["web_api"]                    # [urls] it talks to: asked unless it runs here
+run = { module = "needlestack.catalog.server", port = 8081, after = ["web-api"] }
+
+[[component.ask]]
+key = "catalog.lookups"
+kind = "ordered"                       # text url int number bool choice ordered list secret secret-list device
+
+[[component.ask]]
+env = "NEEDLESTACK_DISCOGS_TOKEN"      # a secret: kept in secrets.env (with a key, the key is set to env:NAME)
+kind = "secret"
+when = "'discogs' in catalog.lookups or 'discogs' in catalog.artwork"
+check = "needlestack.catalog.setup_checks:discogs_identity"
+reaches_out = true                     # skipped offline (NEEDLESTACK_SETUP_OFFLINE=1)
+```
+
+Other component fields:
+
+- `optional`: the wizard asks "run it here?"; `default_on` gives the first answer.
+- `enable`: a boolean key set to true while the component runs here.
+- `extras`: pip extras the component needs.
+- `commands`: programs it needs, each with its apt package.
+- `notes`: printed before the questions.
+- `run.args`: may use `{data}`, `{port}` and `{cfg:section.key}`.
+- `run.url_port`: when its status port isn't its main port.
+- `[[component.test]]`: an action offered after the questions, such as the level test.
+
+Checks live in the component's own package (`<package>/setup_checks.py`), next to the code that knows the API.
+A check is `fn(value, ctx)`. It returns a note, or raises `SetupCheckFailed` to refuse the answer, and then the
+old value stays. A check that reaches out logs in or asks but never acts: the MQTT check connects and
+disconnects without publishing, a webhook gets no POST, and the relay is never test-connected.
+
+`when` is a small expression over config keys: literals, `and` / `or` / `not`, `==`, `!=`, `in`, `<`, `>`.
+Nothing else is allowed.
+
+The contract tests ([`tests/test_setup.py`](../tests/test_setup.py)) check that:
+- every manifest validates and every `key` exists in the config schema;
+- every check, menu and test imports;
+- every server module has a manifest;
+- ports are unique and agree with Compose.
+
+## Answers files
+
+Ids: a config key (`site.title`), a secret's env name (`NEEDLESTACK_DISCOGS_TOKEN`; a list for a secret-list
+prefix such as `NEEDLESTACK_WEBHOOK_`), `role`, `component:NAME` (true/false), `url:NAME`, `test:NAME.ID`, and
+`apt`.
+
+```toml
+role = "turntable"
+"component:panel" = false
+"url:web_api" = "http://server.lan:8080"
+"url:catalog" = "http://server.lan:8081"
+"capture.device" = "plughw:CARD=Device,DEV=0"
+"test:capture.level" = false
+```
+
+## Later
+
+Components will serve their manifest and current values (secrets masked) at `/component/setup`, so the console
+can show a Settings form for each one.

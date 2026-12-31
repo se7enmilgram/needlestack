@@ -1,0 +1,35 @@
+# What `needlestack setup` asks about the identifier (docs/setup.md, decision 101).
+
+[[component]]
+name = "identifier"
+summary = "Hears the turntable: plays, tracks, and which record is on"
+section = "identifier"
+roles = ["single", "turntable"]
+url = "identifier"
+needs = ["web_api", "catalog", "prints", "stream"]
+extras = ["identifier"]
+notes = ["Olaf (the print engine, AGPL-3.0) is built outside Needlestack: docs/identifier.md says how."]
+run = { module = "needlestack.identifier.server", port = 8082, after = ["prints", "capture"] }
+
+[[component.ask]]
+key = "identifier.audio"
+kind = "choice"
+prompt = "Listen to the stream ([urls] stream) or the input itself ([capture] device)"
+
+[[component.ask]]
+key = "identifier.olaf_dir"
+kind = "text"
+prompt = "Olaf's directory (libolaf + olaf_cffi)"
+check = "needlestack.identifier.setup_checks:olaf_dir"
+
+[[component.ask]]
+key = "identifier.recognizers"
+kind = "ordered"
+prompt = "Recognizers besides your own prints (opt-in; Enter for none)"
+help = ["shazam uses an unofficial API (personal use only) and needs needlestack[shazam]."]
+
+[[component.ask]]
+key = "catalog.commit_rule"
+kind = "choice"
+prompt = "Add records automatically when a recognizer names songs of one in order?"
+when = "identifier.recognizers"

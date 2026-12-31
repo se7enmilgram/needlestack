@@ -1,0 +1,17 @@
+# What `needlestack setup` asks about the fingerprint store (docs/setup.md, decision 101).
+
+[[component]]
+name = "prints"
+summary = "The fingerprint store: every labelled play's prints, which the identifier looks songs up in"
+section = "prints"
+roles = ["single", "turntable"]
+url = "prints"
+needs = ["web_api"]
+extras = ["identifier"]
+run = { module = "needlestack.prints.server", port = 8087 }
+
+[[component.ask]]
+key = "prints.backup_dir"
+kind = "text"
+prompt = "Daily backups to (another disk or a NAS; empty = <data>/prints/backup)"
+check = "needlestack.setup.checks:directory"

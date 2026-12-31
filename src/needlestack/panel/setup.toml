@@ -1,0 +1,23 @@
+# What `needlestack setup` asks about the panel (docs/setup.md, decision 101).
+
+[[component]]
+name = "panel"
+summary = "The touch screen by the turntable: what's playing, questions to answer"
+section = "panel"
+roles = ["single", "turntable"]
+optional = true
+url = "panel"
+needs = ["web_api", "catalog", "identifier"]
+extras = ["panel"]
+notes = ["The screen's firmware is in firmware/ (docs/panel.md)."]
+run = { module = "needlestack.panel", port = 8086, listen_arg = false, after = ["identifier"] }
+
+[[component.ask]]
+key = "panel.port"
+kind = "text"
+prompt = "Serial device (auto = the first USB serial board)"
+
+[[component.ask]]
+key = "panel.answers"
+kind = "bool"
+prompt = "Let the panel's buttons answer questions (anyone who can touch it can)?"

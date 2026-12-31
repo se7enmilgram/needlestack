@@ -1,0 +1,37 @@
+# What `needlestack setup` asks about the MQTT device (docs/setup.md, decision 101).
+
+[[component]]
+name = "mqtt"
+summary = "The stream as one Home Assistant device over MQTT (discovered by itself)"
+section = "mqtt"
+roles = ["single", "server"]
+optional = true
+enable = "mqtt.enabled"
+needs = ["web_api", "catalog"]
+extras = ["mqtt"]
+run = { module = "needlestack.mqtt", port = 8189, args = ["--data", "{data}/mqtt"] }
+
+[[component.ask]]
+key = "mqtt.broker"
+kind = "text"
+prompt = "Broker: mqtt://user@host:1883 (no password)"
+check = "needlestack.mqtt.setup_checks:broker_url"
+help = ["EMQX: dashboard -> Access Control -> Authentication -> Users -> Add. Mosquitto: mosquitto_passwd."]
+
+[[component.ask]]
+env = "NEEDLESTACK_MQTT_PASSWORD"
+kind = "secret"
+prompt = "The broker user's password"
+when = "mqtt.broker != ''"
+check = "needlestack.mqtt.setup_checks:login"
+reaches_out = true
+
+[[component.ask]]
+key = "mqtt.topic"
+kind = "text"
+prompt = "Base topic"
+
+[[component.ask]]
+key = "mqtt.page_url"
+kind = "text"
+prompt = "The public catalog page (the device's link; empty = none)"
