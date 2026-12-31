@@ -4,24 +4,70 @@
   "title": "archive_index",
   "description": "What the identifier knows now about each take, for the archive keeper: takes recorded before their record was known are attributed from this later.",
   "type": "object",
-  "required": ["v", "generated", "takes"],
+  "required": [
+    "v",
+    "generated",
+    "takes"
+  ],
   "additionalProperties": false,
   "properties": {
-    "v": {"const": 1},
-    "generated": {"type": "number", "description": "Unix time."},
+    "v": {
+      "const": 1
+    },
+    "generated": {
+      "type": "number",
+      "description": "Unix time."
+    },
+    "version": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Changes when `takes` does (not when only `generated` does). A provider that serves this over HTTP sends it as the ETag and answers If-None-Match with 304. Absent = unversioned (a file): the keeper compares the takes itself."
+    },
     "takes": {
       "type": "object",
-      "propertyNames": {"pattern": "^[A-Za-z0-9_-]{1,64}$"},
+      "propertyNames": {
+        "pattern": "^[A-Za-z0-9_-]{1,64}$"
+      },
       "additionalProperties": {
         "type": "object",
-        "required": ["status"],
+        "required": [
+          "status"
+        ],
         "additionalProperties": false,
         "properties": {
-          "status": {"$ref": "archive.schema.json#/properties/status"},
-          "record_id": {"type": ["string", "null"], "minLength": 1},
-          "side": {"anyOf": [{"$ref": "event.schema.json#/$defs/side"}, {"type": "null"}]},
-          "quality": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
-          "into": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$", "description": "status joined: the take this one is part of now (decision 82)."}
+          "status": {
+            "$ref": "archive.schema.json#/properties/status"
+          },
+          "record_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "side": {
+            "anyOf": [
+              {
+                "$ref": "event.schema.json#/$defs/side"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quality": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 1
+          },
+          "into": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "description": "status joined: the take this one is part of now (decision 82)."
+          }
         }
       }
     }

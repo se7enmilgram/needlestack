@@ -7,6 +7,7 @@ Added: ns_plays (openPlay keys, batch numbers, closing answers), ns_outbox (even
 from __future__ import annotations
 
 import collections
+import hashlib
 import json
 import re
 import sqlite3
@@ -645,7 +646,8 @@ class PrintStore:
                                    "quality": None if q is None else max(0.0, min(1.0, float(q)))}
             if r["joined_into"] is not None:
                 takes[str(r["id"])]["into"] = str(r["joined_into"])
-        return {"v": 1, "generated": self.clock(), "takes": takes}
+        version = hashlib.sha1(json.dumps(takes, sort_keys=True).encode()).hexdigest()[:16]
+        return {"v": 1, "generated": self.clock(), "version": version, "takes": takes}
 
     def join(self, play_id, later):
         """One side the identifier took for several plays (a long quiet passage, a gap between tracks): each later

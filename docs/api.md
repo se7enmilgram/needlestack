@@ -123,7 +123,7 @@ The fingerprint store (decision 65): plays and their prints, labelling, retentio
 | `splitPlay` | `POST /plays/{id}/split` | admin | Split a building play where another record started: the part before is a play of its own |
 | `joinPlays` | `POST /plays/{id}/join` | admin | Make later plays part of this one (one side taken for several plays), then file it (decision 82) |
 | `listSides` | `GET /sides` | lan | Which sides of a record the library can recognise |
-| `getArchiveIndex` | `GET /archive-index` | lan | The archive keeper's take index (`archive_index` contract), straight from the store (decision 81): per play its archive status (`labelled` / `provisional` when its side is known, `set_aside` when a person set it aside, `pending` / `suspect`, `unknown` for a long play nothing named, `rejected` for noise, `recording`), record, side and quality |
+| `getArchiveIndex` | `GET /archive-index` | lan | The archive keeper's take index (`archive_index` contract), straight from the store (decision 81): per play its archive status (`labelled` / `provisional` when its side is known, `set_aside` when a person set it aside, `pending` / `suspect`, `unknown` for a long play nothing named, `rejected` for noise, `recording`), record, side and quality. Versioned: `version` is the ETag, and `If-None-Match` with it answers 304 |
 | `logIdentifications` | `POST /log` | admin | Record identification attempts (local and recognizer) for tuning |
 
 ## catalog

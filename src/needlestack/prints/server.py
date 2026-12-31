@@ -46,12 +46,15 @@ def make_handler(svc: PrintsService, token=None, comp=None):
         def log_message(self, fmt, *args):
             pass
 
-        def _send(self, code, body):
-            data = json.dumps(body, ensure_ascii=False).encode()
+        def _send(self, code, body, extra=()):
+            data = json.dumps(body, ensure_ascii=False).encode() if body is not None else b""
             self.send_response(code)
-            self.send_header("Content-Type", "application/json")
+            if body is not None:
+                self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
+            for k, v in extra:
+                self.send_header(k, v)
             self.end_headers()
             if self.command != "HEAD":
                 self.wfile.write(data)
@@ -110,6 +113,11 @@ def make_handler(svc: PrintsService, token=None, comp=None):
             except Exception as e:
                 print(f"{op['id']}: {type(e).__name__}: {e}", flush=True)
                 code, out = err(500, "internal error")
+            if op["id"] == "getArchiveIndex" and code == 200 and out.get("version"):
+                tag = f'"{out["version"]}"'           # versioned: an unchanged index is a 304
+                if self.headers.get("If-None-Match") == tag:
+                    return self._send(304, None, extra=[("ETag", tag)])
+                return self._send(code, out, extra=[("ETag", tag)])
             self._send(code, out)
 
         do_GET = do_HEAD = do_POST = _dispatch

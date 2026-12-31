@@ -64,8 +64,8 @@ and they are checked against each other.
 | Offer | Meaning | Today |
 |---|---|---|
 | `none` | nothing to catch up on: rejoin live, or ask again | audio streams (Icecast, the capture tap, the relay); component status |
-| `snapshot` | the whole current value, every time | the take index (prints); `recent.rss` |
-| `versioned` | a snapshot with a version, so "has it changed?" is cheap | the catalog (`etag`, `version`, `generated`; `If-None-Match` answers 304) |
+| `snapshot` | the whole current value, every time | `recent.rss` (rendered from the catalog's versioned list) |
+| `versioned` | a snapshot with a version, so "has it changed?" is cheap | the catalog (`etag`, `version`, `generated`; `If-None-Match` answers 304); recently played (`getRecentTracks`, `version`); the take index (`version`, prints) |
 | `stamped` | a snapshot that says which log position it reflects, so a consumer can take it and follow the log from there with no gap | `now` (`seq`); public's SSE sends `id: <seq>` and the current `now` on every connect |
 | `log` | replay from a position, within a stated retention, with gaps detectable | web-api events: `?since=` / `Last-Event-ID`, `oldest_seq` on every page, `retention_days` (14) |
 
@@ -95,15 +95,16 @@ stamped snapshot followed by the log from its position (no stored position).
 - a consumer polling for changes on a state provider that isn't versioned;
 - gaps reported differently by different consumers: one gap report for every consumer, with the same wording.
 
-**What this finds in today's code** (to fix separately):
+**What this found in the code** (2026-12-30; the first three are fixed):
 
-- **The panel** guesses how far back to replay: it folds the last 300 events on start (`panel/feed.py`). `now` is
-  stamped, so it could take `now` and follow from its `seq`.
-- **Public** replays from position 0 on start (`backfill` in `public/server.py`), up to 14 days of events, to rebuild
-  its recent-tracks list. A stamped snapshot plus a short tail would do.
-- **The take index** isn't versioned, so the archive keeper hashes the whole answer to see whether it changed. An
-  `etag` like the catalog's would move that onto the provider.
-- **Gap reports differ**: the catalog counts the purged events and logs the count; the outputs follower logs the
+- ~~**The panel** guessed how far back to replay (the last 300 events).~~ It now takes `now`, which carries where the
+  play is (`play_at`, `track`, `silent_since`; web-api only, public drops them), and follows the feed from its `seq`.
+- ~~**Public** replayed from position 0 on start to rebuild its recent-tracks list.~~ Recently played now lives in the
+  catalog (`getRecentTracks`, built from the events it keeps as they arrive, versioned); public takes `now` and the
+  live feed from its `seq`, and renders `/recent.rss` from the catalog's list (accuracy across history isn't a goal).
+- ~~**The take index** wasn't versioned.~~ It carries `version` (a hash of its takes); prints sends it as the ETag and
+  answers `If-None-Match` with 304, and the keeper's gate asks with the version it has.
+- **Gap reports differ** (open): the catalog counts the purged events and logs the count; the outputs follower logs the
   purged range and skips ahead. One shared follower would report gaps one way.
 
 ## Inventory: three kinds of boundary
@@ -125,12 +126,12 @@ stamped snapshot followed by the log from its position (no stored position).
 | Interface | Kind | Operations / documents | Providers today | Consumers today |
 |---|---|---|---|---|
 | `component/1` | state + call | `getComponentStatus` (state), `runComponentAction` (call) | every component (`x-component: any`) | console Components page, CLI |
-| `events/1` | log | `getEvents` (JSON + SSE, `?since=`), `postEvent`; `event` schema | web-api; `tests/fakes/feed.py` | with a position: catalog, outputs, ha, mqtt. Replaying recent events for their state: panel, public. Writing: identifier, prints. Reading during a session: sessions |
+| `events/1` | log | `getEvents` (JSON + SSE, `?since=`), `postEvent`; `event` schema | web-api; `tests/fakes/feed.py` | with a position: catalog, outputs, ha, mqtt. From `now`'s `seq` (no replay): panel, public. Writing: identifier, prints. Reading during a session: sessions |
 | `now/1` | state | `getNow` / `getPublicNow`; `now` schema | web-api (LAN), public (trimmed) | console, panel, the page, mqtt |
 | `catalog/1` (read) | state | `getCatalog`, `getRecord`, `getCover`; `catalog` schema | catalog component; a static `catalog.json` (Pages) | identifier, prints, panel, web-api, intake, archive keeper/export |
-| `take-index/1` | state | `getArchiveIndex`; `archive_index` schema | prints store; a file of the same shape | archive keeper |
+| `take-index/1` | state (versioned) | `getArchiveIndex`; `archive_index` schema | prints store (versioned); a file of the same shape | archive keeper |
 | `audio/1` | stream | a PCM/MP3 stream: Icecast mount, `getCaptureAudio`, `getStream` (relay) | Icecast, capture tap, public relay | identifier, sessions, outputs |
-| `recent/1` | state | `getRecent` (RSS with the extension namespace) | public | feed readers, conformance |
+| `recent/1` | state | `getRecentTracks` (JSON, versioned; catalog), `getRecent` (RSS with the extension namespace; public) | catalog; public renders it | public, feed readers, conformance |
 
 `audio/1` is the loosest: it describes a byte stream and its format, not JSON.
 

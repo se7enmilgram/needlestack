@@ -420,17 +420,33 @@ def side_lengths(catalog):
     return {k: v for k, v in out.items() if k not in bad}
 
 
-def signature(root, index=None):
+def index_version(url, known=None):
+    """The take index's version from its provider: If-None-Match with the one we have, so an unchanged index is a 304
+    and nothing is sent. A provider without versions: a hash of its takes (not its `generated` time)."""
+    import hashlib
+    import urllib.error
+    import urllib.request
+    req = urllib.request.Request(url, headers={"If-None-Match": f'"{known}"'} if known else {})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            doc = json.load(r)
+    except urllib.error.HTTPError as e:
+        if e.code == 304 and known:
+            return known
+        raise
+    return doc.get("version") or hashlib.sha1(json.dumps(doc.get("takes"), sort_keys=True).encode()).hexdigest()
+
+
+def signature(root, index=None, known=None):
     """What a keeper run depends on that changes when a take arrives or the identifier learns something: incoming/
-    (names + sizes), the index file (size + mtime) and the masters chosen by hand (pin files + mtime). Cheap:
-    directory listings, no audio read."""
+    (names + sizes), the index (its version from the store, or the file's size + mtime) and the masters chosen by hand
+    (pin files + mtime). Cheap: directory listings and a 304, no audio read. `known`: the index version last seen."""
     inc = Path(root) / "incoming"
     entries = sorted([e.name, e.stat().st_size] for e in inc.iterdir() if not e.name.startswith(".")) if inc.is_dir() else []
     idx = None
     if index and str(index).startswith(("http://", "https://")):
-        import hashlib
-        try:                                 # the store's answer (decision 81): its takes, not its `generated` time
-            idx = hashlib.sha1(json.dumps(_load(str(index)).get("takes"), sort_keys=True).encode()).hexdigest()
+        try:                                 # the store's answer (decision 81)
+            idx = index_version(str(index), known)
         except (OSError, ValueError):
             idx = "unreachable"              # the store is down: a run would change nothing it doesn't know
     elif index and Path(index).exists():
@@ -445,11 +461,12 @@ def gate(root, index, state, every=3600, now=None):
     (pruning, catalog changes). Records the yes. -> (bool, why). The unit runs this as ExecCondition, often."""
     now = time.time() if now is None else now
     state = Path(state)
-    sig = signature(root, index)
     try:
         last = json.loads(state.read_text())
     except (OSError, ValueError):
         last = {}
+    known = (last.get("sig") or {}).get("index")
+    sig = signature(root, index, known if isinstance(known, str) and known != "unreachable" else None)
     if last.get("sig") == sig and now - last.get("at", 0) < every:
         return False, "nothing new"
     why = "first run" if not last else "changed" if last.get("sig") != sig else f"{every / 60:.0f} min since the last run"

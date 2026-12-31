@@ -1,18 +1,19 @@
 {
- "v": 1,
- "generated": 1765910000.0,
- "takes": {
-  "1765900000": {
-   "status": "set_aside",
-   "record_id": "rg:0d78f9b4-0000-4000-8000-000000000001",
-   "side": "A",
-   "quality": 0.97
-  },
-  "1765910000": {
-   "status": "unknown",
-   "record_id": null,
-   "side": null,
-   "quality": null
+  "v": 1,
+  "generated": 1765910000.0,
+  "version": "9b2e61f0c4d8a713",
+  "takes": {
+    "1765900000": {
+      "status": "set_aside",
+      "record_id": "rg:0d78f9b4-0000-4000-8000-000000000001",
+      "side": "A",
+      "quality": 0.97
+    },
+    "1765910000": {
+      "status": "unknown",
+      "record_id": null,
+      "side": null,
+      "quality": null
+    }
   }
- }
 }

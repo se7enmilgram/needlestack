@@ -108,6 +108,8 @@ only take ids, so nothing in it goes stale:
 
 - The identifier publishes a **take index** (`contracts/schemas/archive_index.schema.json`): what it
   knows *now* about every take (status, record id, side, quality). Every keeper run applies it.
+  The prints store versions it (`version` changes only when the takes do; ETag, 304 on `If-None-Match`), so the
+  keeper's 5-minute gate costs a 304 when nothing changed.
   - A take attributed later moves from `incoming/` into `masters/<record>/<side>/`.
   - A take relabelled to another record or side moves there, and both sides are ranked again.
   - A take whose attribution is withdrawn (record removed, answer undone) goes back to
