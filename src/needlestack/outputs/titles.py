@@ -10,15 +10,10 @@ from __future__ import annotations
 import base64
 import urllib.parse
 import urllib.request
-from datetime import datetime
 
 from .follow import Sink
 
 STALE_S = 600
-
-
-def _age(ev, now):
-    return now - datetime.fromisoformat(ev["ts"].replace("Z", "+00:00")).timestamp()
 
 
 def title_for(ev, idle_text="Between records", guesses=True):
@@ -44,7 +39,7 @@ class StreamTitles(Sink):
         self.admin = f"{u.scheme or 'http'}://{u.netloc.rsplit('@', 1)[-1]}/admin/metadata"
         self.mount = u.path or "/live.mp3"
         self.auth = "Basic " + base64.b64encode(f"{user}:{password}".encode()).decode()
-        self.idle_text, self.guesses, self.stale_s = idle_text, guesses, stale_s
+        self.idle_text, self.guesses, self.fresh_s = idle_text, guesses, stale_s
         self.opener = opener or urllib.request.urlopen
         import time
         self.clock = clock or time.time
@@ -53,7 +48,7 @@ class StreamTitles(Sink):
 
     def handle(self, ev):
         text = title_for(ev, self.idle_text, self.guesses)
-        if text is None or _age(ev, self.clock()) > self.stale_s or text == self.shown:
+        if text is None or text == self.shown:
             return
         q = urllib.parse.urlencode({"mount": self.mount, "mode": "updinfo", "song": text})
         req = urllib.request.Request(f"{self.admin}?{q}", headers={"Authorization": self.auth})

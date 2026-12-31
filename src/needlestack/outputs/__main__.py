@@ -43,10 +43,13 @@ def component(follower, clock=time.time, name="outputs"):
 
     def active():
         det = [("feed position", follower.since if follower.since is not None else "not started")]
+        gap_row, gap_color, gap_reason = follower.gap_state(every=follower.needs_every())
+        det.append(gap_row)
         bad = []
         for s in follower.sinks:
             st = s.status()
-            det.append((s.name, f"{st['sent']} sent, {st['failed']} given up" + (f"; {st['error']}" if st["error"] else ""),
+            det.append((s.name, f"{st['need']}: {st['sent']} sent, {st['failed']} given up"
+                        + (f", {st['stale']} too old" if st["stale"] else "") + (f"; {st['error']}" if st["error"] else ""),
                         "yellow" if st["error"] else "green"))
             if st["error"]:
                 bad.append(s.name)
@@ -54,6 +57,8 @@ def component(follower, clock=time.time, name="outputs"):
             return "red", f"the feed can't be read ({follower.error})", det
         if bad:
             return "yellow", f"failing: {', '.join(bad)}", det
+        if gap_reason:
+            return "yellow", gap_reason, det
         return "green", f"following the feed: {len(follower.sinks)} output(s)", det
     return Component(name, active)
 

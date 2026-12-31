@@ -11,11 +11,18 @@ All are off by default ([config.md](config.md), `[outputs]`). With none enabled 
 
 ## Following the feed
 
-`needlestack.outputs.follow.Follower` reads `GET /events?since=N` every 2 s and offers each event to each sink.
+`needlestack.outputs.follow.Follower` is the shared follower (`needlestack.follow`, also the catalog's): it reads
+`GET /events?since=N` every 2 s and offers each event to each sink.
 
 - **No replay.** A follower without a position starts at the end of the feed: switching an output on must not send
   last week's tracks to a phone. Its position is kept in `<data>/cursor.json`; a restart carries on from there.
-- **Purged events** (the follower was off longer than web-api keeps events) are skipped, and it says so.
+- **What each sink needs** is declared, not coded: `fresh_s = N` (`fresh(N)`: an event more than N s old is counted
+  as "too old" and never handed to the sink: now playing, request and listener pushes, stream titles, the Discord
+  card), `latest_only` or `need = "latest"` (state mirrors: the shelf light, the presence heartbeat, mqtt), or
+  neither (`every`: the events webhook and MQTT event outputs). Status shows each sink's need and its too-old count.
+- **Purged events** (the follower was off longer than web-api keeps events) are skipped, logged the shared way
+  (`<name>: events A..B (N) were purged by web-api before they were read`) and counted in `cursor.json`
+  (`missed`, `last_gap`). Status shows the count; it turns yellow for a day only if a sink needs every event.
 - **Unknown event types** are skipped; an event that breaks the contract is logged and skipped (tolerant reading,
   [events.md](events.md)).
 - **One thread per sink.** `offer()` never blocks. A failed delivery is retried twice with a backoff, then dropped and

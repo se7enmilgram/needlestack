@@ -3,18 +3,18 @@
 - Play events are kept in the catalog's own database, so play counts outlive web-api's retention (14 days by default).
 - A side that ends unlabelled (play.ended, status pending) becomes a question: "What was playing at 19:06?
   (4 tracks, 3 min)". A later play.labelled for that play answers it.
-- The cursor (last seq handled) is kept with the data, so a restart resumes where it stopped. If web-api has already
-  purged events the catalog never saw, the gap is counted and logged: those plays are missing from the counts.
+- It follows with the shared follower (needlestack.follow): the position (feed_seq) is kept in the catalog's own
+  database beside the plays, and it starts from the beginning of the log (it needs every event). If web-api has
+  already purged events the catalog never saw, the gap is counted (feed_missed), logged the shared way, and the
+  catalog shows yellow for a day: those plays are missing from the counts.
 
 Events are read tolerantly (needlestack.contracts.receive_event): unknown types are skipped."""
 from __future__ import annotations
 
-import json
-import urllib.request
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-import needlestack.contracts as vc
+from needlestack.follow import Follower, KvPosition
 
 KEEP = {"play.started", "track.started", "track.identified", "play.ended", "play.labelled", "play.rejected",
         "play.restored", "record.detached"}
@@ -22,10 +22,8 @@ PLAY_STATS = {"track.identified", "play.labelled", "play.rejected", "play.restor
 
 
 def http_fetch(web_api, limit=500):
-    def fetch(since):
-        with urllib.request.urlopen(f"{web_api.rstrip('/')}/events?since={since}&limit={limit}", timeout=15) as r:
-            return json.loads(r.read())
-    return fetch
+    from needlestack.follow import http_fetch as fetch
+    return fetch(web_api, timeout=15)
 
 
 def prompt_for(started_ts, tracks, duration_s, tz):
@@ -45,31 +43,27 @@ def local_tracks(play_events, side="A"):
     return out or [{"n": f"{side}1", "title": "Track 1", "len": end}]
 
 
-class FeedFollower:
-    def __init__(self, service, fetch):
-        self.svc, self.fetch = service, fetch
+class _Catalog:
+    """The catalog as a consumer: every event to on_event; play stats rebuilt once per step if they moved."""
 
-    def step(self, max_pages=20):
-        """Read what's new; -> events handled. Raises on fetch errors (the caller retries later)."""
-        store = self.svc.store
-        handled, changed = 0, False
-        for _ in range(max_pages):
-            cursor = int(store.kv_get("feed_seq", "0"))
-            page = self.fetch(cursor)
-            vc.validate("api#/$defs/events_page", page, mode="tolerant")
-            if page["oldest_seq"] > cursor + 1 and page["events"]:
-                missed = page["oldest_seq"] - cursor - 1
-                store.kv_set("feed_missed", str(int(store.kv_get("feed_missed", "0")) + missed))
-                print(f"catalog: {missed} event(s) before seq {page['oldest_seq']} were purged by web-api before the "
-                      f"catalog read them; their plays are missing from the counts", flush=True)
-            for raw in page["events"]:
-                ev = vc.receive_event(raw)
-                if ev is not None:
-                    changed |= self.svc.on_event(ev)
-                store.kv_set("feed_seq", str(raw["seq"]))
-                handled += 1
-            if len(page["events"]) == 0 or page["events"][-1]["seq"] >= page["last_seq"]:
-                break
-        if changed:
+    def __init__(self, svc):
+        self.svc, self.changed = svc, False
+
+    def offer(self, ev):
+        self.changed |= bool(self.svc.on_event(ev))
+
+    def done(self):
+        if self.changed:
+            self.changed = False
             self.svc.plays_changed()
-        return handled
+
+
+class FeedFollower(Follower):
+    """needs every event: from the start of the log, position in the catalog's kv table. step() raises on fetch
+    errors (the caller retries later)."""
+
+    def __init__(self, service, fetch, log=None):
+        st = service.store
+        super().__init__(fetch, [_Catalog(service)], KvPosition(st.kv_get, st.kv_set), first="start", name="catalog",
+                         log=log or (lambda m: print(m, flush=True)), raise_errors=True)
+        self.svc = service

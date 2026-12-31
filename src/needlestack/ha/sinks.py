@@ -52,6 +52,7 @@ def cover_url(site, image):
 
 
 class HaNowPlaying(Sink):
+    fresh_s = STALE_S                                 # never push yesterday's track to a phone
     name = "ha now playing"
 
     def __init__(self, url, site, post=post_json, clock=time.time, **kw):
@@ -74,7 +75,7 @@ class HaNowPlaying(Sink):
 
     def handle(self, ev):
         body = self.payload(ev)
-        if body is None or self.clock() - ts(ev) > STALE_S:     # never push yesterday's track to a phone
+        if body is None:
             return
         self.post(self.url, body)
 
@@ -86,6 +87,7 @@ IDLE_S = 300                       # the stream counts as idle (the page stops s
 
 
 class ShelfLight(Sink):
+    need = "latest"
     """Events in, light commands out (deduplicated, in order). tick() advances the silence countdown; run_ticks()
     calls it every second on a thread."""
     name = "shelf light"
@@ -177,6 +179,7 @@ def get_json(url, timeout=10):
 class RequestPush(Sink):
     """request.added -> the HA request webhook (phone push with where the record is shelved)."""
     name = "ha request push"
+    fresh_s = STALE_S
 
     def __init__(self, url, site, web_api, fetch=get_json, post=post_json, clock=time.time, **kw):
         self.url, self.site, self.web_api = url, site, web_api.rstrip("/")
@@ -184,8 +187,6 @@ class RequestPush(Sink):
         super().__init__(types=("request.added",), **kw)
 
     def handle(self, ev):
-        if self.clock() - ts(ev) > STALE_S:
-            return
         r = ev["data"]
         try:
             albums = self.fetch(self.site.rstrip("/") + "/catalog.json")["albums"]
@@ -218,15 +219,13 @@ def playing_now(snap):
 class HaListeners(Sink):
     """listener.joined -> HA's new-listener webhook (phone push), with what's playing."""
     name = "ha listener push"
-    STALE_S = 120                                    # a join replayed after a restart isn't news any more
+    fresh_s = 120                                    # a join replayed after a restart isn't news any more
 
     def __init__(self, url, web_api, fetch=get_json, post=post_json, clock=time.time, **kw):
         self.url, self.web_api, self.fetch, self.post, self.clock = url, web_api.rstrip("/"), fetch, post, clock
         super().__init__(types=("listener.joined",), **kw)
 
     def handle(self, ev):
-        if self.clock() - ts(ev) > self.STALE_S:
-            return
         d = ev["data"]
         try:
             playing = playing_now(self.fetch(self.web_api + "/now"))
@@ -240,7 +239,8 @@ class PresenceHealth(Sink):
     """The presence heartbeat HA watches. Same body as vinyl-presence's /health; hls/relay/pi_snapshot_age_s are
     gone with it (null)."""
     name = "ha presence heartbeat"
-    STALE_S = 120
+    need = "latest"                                  # it keeps the count from every event; only an old crossing
+    STALE_S = 120                                    # isn't urgent (the minute heartbeat carries it)
 
     def __init__(self, url, status_url, web_api, fetch=get_json, post=post_json, clock=time.time, every_s=60.0, **kw):
         self.url, self.status_url, self.web_api = url, status_url, web_api.rstrip("/")

@@ -104,8 +104,12 @@ stamped snapshot followed by the log from its position (no stored position).
   live feed from its `seq`, and renders `/recent.rss` from the catalog's list (accuracy across history isn't a goal).
 - ~~**The take index** wasn't versioned.~~ It carries `version` (a hash of its takes); prints sends it as the ETag and
   answers `If-None-Match` with 304, and the keeper's gate asks with the version it has.
-- **Gap reports differ** (open): the catalog counts the purged events and logs the count; the outputs follower logs the
-  purged range and skips ahead. One shared follower would report gaps one way.
+- ~~**Gap reports differed.**~~ One shared follower (`needlestack.follow`) now serves the catalog, outputs, ha and
+  mqtt: the position stays the consumer's (catalog `feed_seq` in its database, outputs `cursor.json`), each sink
+  declares its need (`fresh_s`, `latest_only` / `need`), the age limit is applied once in `Sink.offer`, and a gap is
+  logged one way, counted with the position (`missed`, `last_gap`), shown on status, and yellow for a day where a
+  consumer needs every event (the catalog, event webhooks). It is a library, not a component: each consumer runs
+  its own, and its health is the consumer's status.
 
 ## Inventory: three kinds of boundary
 

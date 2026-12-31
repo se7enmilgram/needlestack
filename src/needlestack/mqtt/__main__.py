@@ -29,6 +29,7 @@ from .device import MODES, Topics, discovery, state
 
 
 class Kick(Sink):
+    need = "latest"
     """Any feed event: re-read /now now."""
     name = "state refresh"
 
@@ -198,6 +199,7 @@ def component(d, follower=None):
                 (f"last: {d.last_command[0]} ({d.last_command[1]})" if d.last_command else "no command yet"))]
         if follower is not None:
             det.append(("feed position", follower.since if follower.since is not None else "not started"))
+            det.append(follower.gap_state(every=False)[0])
         if d.refused:
             return "red", f"the broker refused the login ({d.refused})", det
         if not d.connected:

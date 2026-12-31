@@ -142,7 +142,7 @@ def serve(svc, listen="0.0.0.0:8081", token=None, comp=None):
 BACKLOG = 20                                            # events waiting for web-api before it's worth a yellow
 
 
-def component(svc, feed=None):
+def component(svc, feed=None, follower=None):
     """Status: green with the record count; yellow when web-api's feed can't be read or events pile up for it."""
     from needlestack.component import Component
     feed = feed if feed is not None else {}
@@ -156,8 +156,13 @@ def component(svc, feed=None):
                ("web-api feed", f"can't read it: {down}" if down else "following", "yellow" if down else "green"),
                ("events waiting for web-api", f"{waiting}+" if waiting >= BACKLOG * 5 else waiting,
                 "yellow" if waiting >= BACKLOG else "green")]
+        gap = follower.gap_state(every=True) if follower is not None else None
+        if gap:
+            det.append(gap[0])
         if down:
             return "yellow", f"{n} records; can't read web-api's feed (plays aren't counted until it's back)", det
+        if gap and gap[2]:
+            return "yellow", f"{n} records; {gap[2]}: their plays are missing from the counts", det
         if waiting >= BACKLOG:
             return "yellow", f"{n} records; {waiting} events waiting for web-api", det
         return "green", f"{n} records", det
@@ -237,7 +242,7 @@ def main():
             svc.flush()
             time.sleep(3)
     threading.Thread(target=deliver, daemon=True).start()
-    srv = serve(svc, a.listen, token, component(svc, feed))
+    srv = serve(svc, a.listen, token, component(svc, feed, follower))
     print(f"catalog on {a.listen}, db {cfg['catalog']['db']}, {svc.catalog()['count']} records, "
           f"admin {'on' if token else 'OFF (no NEEDLESTACK_ADMIN_TOKEN)'}", flush=True)
     srv.serve_forever()
