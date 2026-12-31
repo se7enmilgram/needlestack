@@ -250,3 +250,35 @@ def test_cli_status(tmp_path):
     assert "records: 3" in out.getvalue() and "actions: restart" in out.getvalue()
     with pytest.raises(ValueError):
         cli.status(cli.parser().parse_args(["status", "nope"]), vc.load_config(str(cfg_path)), None, out, None, probe_all=fake)
+
+
+
+def test_a_component_switched_off_keeps_answering_its_status():
+    """ha / mqtt / outputs with nothing to do: green "off" on their status, never an exit a supervisor would restart."""
+    from needlestack.component import stay_off
+    seen, said = {}, []
+
+    class Srv:
+        def serve_forever(self):
+            seen["served"] = True
+
+    def fake_serve(comp, listen, token=None):
+        seen["status"], seen["listen"] = comp.status(), listen
+        return Srv()
+    assert stay_off("ha", "off ([ha] enabled = false)", "0.0.0.0:8188", None, said.append, fake_serve) == 0
+    assert seen["served"] and seen["listen"] == "0.0.0.0:8188"
+    assert seen["status"]["active"] == {"state": "green", "reason": "off ([ha] enabled = false)"}
+    assert "restart" in [a["id"] for a in seen["status"]["actions"]] and said == ["ha: off ([ha] enabled = false)"]
+    assert stay_off("ha", "off", "", None, said.append, fake_serve) == 0           # no listen address: just exits
+
+
+@pytest.mark.parametrize("mod", ["needlestack.ha.__main__", "needlestack.mqtt.__main__", "needlestack.outputs.__main__"])
+def test_off_components_stay_up(mod, monkeypatch, tmp_path):
+    import importlib
+    import needlestack.component as C
+    calls = []
+    monkeypatch.setattr(C, "stay_off", lambda name, reason, listen, token=None, **k: calls.append((name, listen)) or 0)
+    cfg = tmp_path / "n.toml"
+    cfg.write_text("")
+    assert importlib.import_module(mod).main(["--config", str(cfg), "--listen", "127.0.0.1:0", "--data", str(tmp_path)]) == 0
+    assert calls and calls[0][1] == "127.0.0.1:0"

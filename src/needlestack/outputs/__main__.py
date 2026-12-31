@@ -73,8 +73,9 @@ def main(argv=None):
     log = lambda *x: print(*x, flush=True)   # noqa: E731
     sinks = sinks_from(cfg, log)
     if not sinks:
-        print("outputs: nothing enabled ([outputs] stream_titles / events)", file=sys.stderr)
-        return 0
+        from needlestack.component import stay_off
+        return stay_off("outputs", "off: nothing enabled ([outputs] stream_titles / events)", a.listen,
+                        os.environ.get("NEEDLESTACK_ADMIN_TOKEN") or None)
     f = Follower(http_fetch(cfg["urls"]["web_api"]), sinks, data_dir=a.data, log=log)
     if a.listen:
         from needlestack.component import serve

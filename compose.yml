@@ -11,6 +11,10 @@
 # intake = photos of records you own, read and filed (a vision model is optional: [intake.reader]).
 # hls = the stream as HLS; public serves it at /hls/* (set [public] hls_dir = "/hls").
 # console = the private admin UI: it answers only from [console] allow, so publish it on a LAN address only.
+# archive / sessions = the lossless archive and listening sessions (mount their folders: NEEDLESTACK_ARCHIVE_ROOT,
+# NEEDLESTACK_SESSIONS_DIR); outputs / ha / mqtt = the feed to webhooks, Home Assistant and MQTT.
+# capture, identifier and panel run on the turntable machine (needlestack setup, role turntable): they need its
+# audio input and screen.
 x-component: &component
   build: .
   image: ${NEEDLESTACK_IMAGE:-needlestack:local}
@@ -111,6 +115,57 @@ services:
       - ${NEEDLESTACK_CONSOLE_DATA:-./console-data}:/data/console   # its own: the set planner; never the components' data
     ports:
       - "${NEEDLESTACK_CONSOLE_BIND:-}${NEEDLESTACK_CONSOLE_PORT:-8090}:8090"
+
+  archive:                      # optional (docs/archive.md): a record's takes, choosing a side's master, the trash
+    <<: *component
+    profiles: [archive]
+    build:
+      context: .
+      target: hls               # the image with ffmpeg (playing a take) and numpy
+    image: ${NEEDLESTACK_HLS_IMAGE:-needlestack-hls:local}
+    command: ["python", "-m", "needlestack.archive.server", "--listen", "0.0.0.0:8089"]
+    volumes:
+      - ${NEEDLESTACK_TOML:-./needlestack.toml}:/config/needlestack.toml:ro
+      - ${NEEDLESTACK_DATA:-./data}:/data
+      - ${NEEDLESTACK_ARCHIVE_ROOT:-./archive}:/data/archive          # the archive root ([archive] root): incoming/ + masters/
+    ports:
+      - "${NEEDLESTACK_ARCHIVE_BIND:-}${NEEDLESTACK_ARCHIVE_PORT:-8089}:8089"   # LAN only
+
+  sessions:                     # optional (decision 55): private listening sessions from the capture tap
+    <<: *component
+    profiles: [sessions]
+    build:
+      context: .
+      target: hls               # ffmpeg (MP3 + chapters) and numpy
+    image: ${NEEDLESTACK_HLS_IMAGE:-needlestack-hls:local}
+    command: ["python", "-m", "needlestack.archive.sessions", "--listen", "0.0.0.0:8083"]
+    volumes:
+      - ${NEEDLESTACK_TOML:-./needlestack.toml}:/config/needlestack.toml:ro
+      - ${NEEDLESTACK_DATA:-./data}:/data
+      - ${NEEDLESTACK_SESSIONS_DIR:-./sessions}:/data/sessions       # [sessions] dir
+    ports:
+      - "${NEEDLESTACK_SESSIONS_BIND:-}${NEEDLESTACK_SESSIONS_PORT:-8083}:8083"   # LAN only
+
+  outputs:                      # optional (docs/outputs.md): events to webhooks / MQTT, the stream's titles
+    <<: *component
+    profiles: [outputs]
+    command: ["python", "-m", "needlestack.outputs", "--listen", "0.0.0.0:8088", "--data", "/data/outputs"]
+    ports:
+      - "${NEEDLESTACK_OUTPUTS_BIND:-}${NEEDLESTACK_OUTPUTS_PORT:-8088}:8088"   # component status: a LAN address
+
+  ha:                           # optional (docs/ha.md): Home Assistant webhooks from the feed
+    <<: *component
+    profiles: [ha]
+    command: ["python", "-m", "needlestack.ha", "--listen", "0.0.0.0:8188", "--data", "/data/ha"]
+    ports:
+      - "${NEEDLESTACK_HA_BIND:-}${NEEDLESTACK_HA_PORT:-8188}:8188"   # component status: a LAN address
+
+  mqtt:                         # optional (docs/mqtt.md): the stream as one Home Assistant device over MQTT
+    <<: *component
+    profiles: [mqtt]
+    command: ["python", "-m", "needlestack.mqtt", "--listen", "0.0.0.0:8189", "--data", "/data/mqtt"]
+    ports:
+      - "${NEEDLESTACK_MQTT_BIND:-}${NEEDLESTACK_MQTT_PORT:-8189}:8189"   # component status: a LAN address
 
 volumes:
   hls:                          # tmpfs: segments live a minute or two

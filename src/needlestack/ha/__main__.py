@@ -51,14 +51,14 @@ def main(argv=None):
     a = ap.parse_args(argv)
     cfg = vc.load_config(a.config)
     log = lambda *x: print(*x, flush=True)   # noqa: E731
+    from needlestack.component import stay_off
+    token = os.environ.get("NEEDLESTACK_ADMIN_TOKEN") or None
     if not cfg["ha"]["enabled"]:
-        print("ha: off ([ha] enabled = false)", file=sys.stderr)
-        return 0
+        return stay_off("ha", "off ([ha] enabled = false)", a.listen, token)
     sinks = sinks_from(cfg, log)
     if not sinks:
-        print("ha: no webhook set ([ha] now_playing / shelf_light / request_push / listener_push / heartbeat)",
-              file=sys.stderr)
-        return 0
+        return stay_off("ha", "off: no webhook set ([ha] now_playing / shelf_light / request_push / listener_push / "
+                              "heartbeat)", a.listen, token)
     f = Follower(http_fetch(cfg["urls"]["web_api"]), sinks, data_dir=a.data, log=log)
     if a.listen:
         from needlestack.component import serve

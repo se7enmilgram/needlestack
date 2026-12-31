@@ -20,11 +20,6 @@ NOT_IN_COMPOSE = {
     "capture": "the audio input: runs on the turntable machine (setup role turntable)",
     "identifier": "listens on the turntable machine (setup role turntable)",
     "panel": "a serial screen by the turntable (setup role turntable)",
-    "archive": "not ported to compose yet (a site runs it from its own compose or setup)",
-    "sessions": "not ported to compose yet",
-    "outputs": "not ported to compose yet",
-    "ha": "not ported to compose yet",
-    "mqtt": "not ported to compose yet",
 }
 
 

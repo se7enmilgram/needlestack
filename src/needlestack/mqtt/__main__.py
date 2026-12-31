@@ -220,10 +220,10 @@ def main(argv=None):
     a = ap.parse_args(argv)
     cfg = vc.load_config(a.config)
     log = lambda *x: print(*x, flush=True)   # noqa: E731
-    if not cfg["mqtt"]["enabled"] or not cfg["mqtt"]["broker"]:
-        print("mqtt: off ([mqtt] enabled / broker)", file=sys.stderr)
-        return 0
     token = os.environ.get("NEEDLESTACK_ADMIN_TOKEN") or None
+    if not cfg["mqtt"]["enabled"] or not cfg["mqtt"]["broker"]:
+        from needlestack.component import stay_off
+        return stay_off("mqtt", "off ([mqtt] enabled / broker)", a.listen, token)
     d = Device(cfg, token, log=log)
     f = Follower(http_fetch(cfg["urls"]["web_api"]), [Kick(d.kick, log=log)], data_dir=a.data, log=log)
     if a.listen:

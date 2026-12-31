@@ -174,6 +174,17 @@ def serve(comp, listen, token=None):
 
 # ---------- asking (the console, `needlestack status`) ----------
 
+def stay_off(name, reason, listen, token=None, log=None, serve_fn=None):
+    """A component its config switches off: it says why, then keeps answering its status (green, off by choice), so a
+    supervisor (a systemd unit, a Compose restart policy) sees it running instead of restarting it in a loop. A
+    restart action brings it back with a changed config. No listen address: it just exits 0."""
+    (log or (lambda *x: print(*x, file=sys.stderr, flush=True)))(f"{name}: {reason}")
+    if not listen:
+        return 0
+    (serve_fn or serve)(Component(name, lambda: ("green", reason)), listen, token).serve_forever()
+    return 0
+
+
 def targets(cfg):
     """{name: base URL} of the components to ask: [console] components, or every [urls] entry but the stream."""
     named = (cfg.get("console") or {}).get("components") or {}
