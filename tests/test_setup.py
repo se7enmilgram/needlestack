@@ -521,3 +521,30 @@ def test_an_alsa_name_can_be_typed_for_the_input(box):
     box("capture", answers={"capture.device": "turntable", "test:capture.level": False})
     assert box.cfg()["capture"]["device"] == "turntable"
     assert "--device turntable" in (box.conf / "units/needlestack-capture.service").read_text()
+
+
+# ---------- a split install: a server and a turntable machine ----------
+
+def test_a_server_asks_where_the_turntable_machine_is(box):
+    code = box(answers={"role": "server", "url:prints": "http://turntable.lan:8087",
+                        "url:identifier": "http://turntable.lan:8082", "url:stream": "http://turntable.lan:8000/live.mp3",
+                        "NEEDLESTACK_ADMIN_TOKEN": ""})
+    assert code == 0, box.out
+    cfg = box.cfg()
+    assert cfg["urls"]["prints"] == "http://turntable.lan:8087" and cfg["urls"]["catalog"] == "http://127.0.0.1:8081"
+    assert "Where is the capture component? (e.g. http://turntable.lan:8084):" in box.out   # unanswered: asked, no default
+    assert W._url_label("urls.stream", "stream") == "the MP3 stream"
+    assert "not set: [urls] capture stays http://capture:8084" in box.out           # Enter: said, not silently kept
+    assert "copy its line to this install" in box.out
+
+
+def test_a_turntable_machine_takes_the_servers_admin_token(box):
+    tok = "f" * 48
+    box(answers={"role": "turntable", "component:panel": False, "url:web_api": "http://server.lan:8080",
+                 "url:catalog": "http://server.lan:8081", "url:stream": "http://127.0.0.1:8000/live.mp3",
+                 "capture.device": "1", "test:capture.level": False, "NEEDLESTACK_ADMIN_TOKEN": tok})
+    assert f"NEEDLESTACK_ADMIN_TOKEN={tok}" in box.secrets() and W.token_fingerprint(tok) in box.out and tok not in box.out
+    assert W._example("http://web-api:8080", {"roles": ["single", "server"]}) == "http://server.lan:8080"
+    out = io.StringIO()
+    W.main(["--status"], out=out, env={"HOME": str(box.conf.parent.parent)})
+    assert f"fingerprint {W.token_fingerprint(tok)}" in out.getvalue() and tok not in out.getvalue()

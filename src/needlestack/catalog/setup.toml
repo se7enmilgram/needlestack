@@ -6,7 +6,7 @@ summary = "Your records: details, covers, plays, and what Review asks you"
 section = "catalog"
 roles = ["single", "server"]
 url = "catalog"
-needs = ["web_api"]
+needs = ["web_api", "prints"]                   # labels go to the fingerprint store (decision 65)
 run = { module = "needlestack.catalog.server", port = 8081, after = ["web-api"] }
 
 [[component.ask]]

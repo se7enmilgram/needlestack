@@ -616,14 +616,60 @@ def wire(mans, here, walk, role, cfg, io):
         if p and p["name"] in here:
             continue
         key, cur = f"urls.{n}", cfg.get(f"urls.{n}")
-        default = _local(cur, cur) if role == "single" and cur == cfg.default(key) else cur
-        who = f"the {p['name']} component" if p else n
-        v = io.ask(f"url:{n}", f"Where is {who}? ([urls] {n})", default).strip()
+        compose = cur == cfg.default(key)              # still the Compose name (http://catalog:8081): no use elsewhere
+        if role == "single" or (role == "turntable" and p is None):    # the stream: the turntable machine's own Icecast
+            default = _local(cur, cur) if compose else cur
+        else:
+            default = "" if compose else cur
+        who = f"the {p['name']} component" if p else _url_label(key, n)
+        example = _example(cfg.default(key), p)
+        v = io.ask(f"url:{n}", f"Where is {who}? (e.g. {example})", default).strip()
         u = urllib.parse.urlsplit(v)
         if u.scheme in ("http", "https") and u.hostname:
             cfg.set(key, v)
+        elif not v:
+            io.warn(f"not set: [urls] {n} stays {cur}, which only works inside Compose. Run setup again to set it")
         else:
             io.warn(f"{v} isn't an http(s) URL: keeping {cur}")
+
+
+def _url_label(key, name):
+    """'The MP3 stream: the Icecast mount...' -> 'the MP3 stream'."""
+    d = S.key_schema(key).get("description", "").split(":")[0].split(" (")[0].rstrip(".")
+    return (d[:1].lower() + d[1:]) if d else name
+
+
+def _example(default_url, provider):
+    """The Compose default with its host named for the machine that would run it."""
+    u = urllib.parse.urlsplit(default_url)
+    turntable_only = provider is not None and "server" not in provider["roles"]
+    host = "turntable.lan" if provider is None or turntable_only else "server.lan"
+    return urllib.parse.urlunsplit((u.scheme, f"{host}:{u.port}" if u.port else host, u.path, "", ""))
+
+
+def admin_token(role, secrets, io):
+    """One admin token for the whole install: a second machine takes the first one's (components check each other's
+    requests with it)."""
+    if secrets.get("NEEDLESTACK_ADMIN_TOKEN"):
+        return
+    if role != "single":
+        io.say("The admin token")
+        io.note("Every machine of this install uses the same one. If another machine is set up already, paste its")
+        io.note("NEEDLESTACK_ADMIN_TOKEN (its secrets.env; `needlestack setup --status` shows a fingerprint to compare).")
+        v = io.secret("NEEDLESTACK_ADMIN_TOKEN", "Token (Enter = make one here, then copy it to the others)").strip()
+        if v:
+            secrets.set("NEEDLESTACK_ADMIN_TOKEN", v)
+            io.note(f"saved (fingerprint {token_fingerprint(v)})")
+            return
+    secrets.set("NEEDLESTACK_ADMIN_TOKEN", _secrets.token_hex(24))
+    io.note(f"made an admin token (secrets.env, fingerprint {token_fingerprint(secrets.get('NEEDLESTACK_ADMIN_TOKEN'))})"
+            + ("; copy its line to this install's other machines" if role != "single" else ""))
+
+
+def token_fingerprint(token):
+    """Enough to compare two machines' tokens by eye, nothing that helps guess one."""
+    import hashlib
+    return hashlib.sha256(token.encode()).hexdigest()[:8]
 
 
 def place_data(comp, cfg, paths):
@@ -766,7 +812,8 @@ def status(mans, state, cfg, secrets, paths, io, probe=None):
         if sec:
             line += "; " + ", ".join(f"{a['env']} {'set' if secrets.get(a['env']) else 'not set'}" for a in sec)
         io.note(line)
-    io.note(f"admin token: {'set' if secrets.get('NEEDLESTACK_ADMIN_TOKEN') else 'not set'} (secrets.env)")
+    tok = secrets.get("NEEDLESTACK_ADMIN_TOKEN")
+    io.note(f"admin token: {'set, fingerprint ' + token_fingerprint(tok) if tok else 'not set'} (secrets.env; the same on every machine)")
     return 0 if ok else 1
 
 
@@ -856,9 +903,7 @@ def main(argv=None, inp=None, out=None, env=None):
                 except S.SetupCheckFailed as e:
                     io.warn(str(e))
 
-    if not secrets.get("NEEDLESTACK_ADMIN_TOKEN"):
-        secrets.set("NEEDLESTACK_ADMIN_TOKEN", _secrets.token_hex(24))
-        io.note("made an admin token (secrets.env)")
+    admin_token(role, secrets, io)
     try:
         cfg.validate()
     except vc.ContractError as e:

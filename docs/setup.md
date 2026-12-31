@@ -33,6 +33,17 @@ Each component that runs here gets `[urls] <name> = http://127.0.0.1:<port>`. Wh
 runs elsewhere (a turntable machine needs the server's web-api and catalog), the wizard asks where it is. A
 changed role drops the components that aren't part of it: their units are disabled.
 
+## Several machines
+
+Set up each machine with its role. Where a component needs one on another machine, setup asks for its address
+(e.g. `http://server.lan:8081`); Enter leaves it unset and says so. A server asks where the turntable machine's
+fingerprint store, identifier, capture tap and stream are; a turntable machine asks for the server's web-api and
+catalog.
+
+Every machine of an install shares **one admin token**: components check each other's requests with it. The
+first machine makes it; on the others, setup asks you to paste it (from the first one's `secrets.env`).
+`--status` shows a short fingerprint of it, never the token, so you can compare machines by eye.
+
 ## What it writes
 
 | File | What |

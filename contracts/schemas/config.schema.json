@@ -32,7 +32,8 @@
         "web_api": {
           "type": "string",
           "format": "uri",
-          "default": "http://web-api:8080"
+          "default": "http://web-api:8080",
+          "description": "The web-api component: events, now playing, requests."
         },
         "catalog": {
           "type": "string",
@@ -43,17 +44,20 @@
         "identifier": {
           "type": "string",
           "format": "uri",
-          "default": "http://identifier:8082"
+          "default": "http://identifier:8082",
+          "description": "The identifier component (on the turntable machine)."
         },
         "stream": {
           "type": "string",
           "format": "uri",
-          "default": "http://icecast:8000/live.mp3"
+          "default": "http://icecast:8000/live.mp3",
+          "description": "The MP3 stream: the Icecast mount the turntable's encoder feeds."
         },
         "sessions": {
           "type": "string",
           "format": "uri",
-          "default": "http://sessions:8083"
+          "default": "http://sessions:8083",
+          "description": "The sessions component: private listening sessions."
         },
         "capture": {
           "type": "string",
@@ -75,7 +79,8 @@
         },
         "prints": {
           "type": "string",
-          "default": "http://prints:8087"
+          "default": "http://prints:8087",
+          "description": "The fingerprint store (prints/1), usually on the turntable machine beside the identifier."
         },
         "archive": {
           "type": "string",
