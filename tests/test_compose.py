@@ -20,6 +20,7 @@ NOT_IN_COMPOSE = {
     "capture": "the audio input: runs on the turntable machine (setup role turntable)",
     "identifier": "listens on the turntable machine (setup role turntable)",
     "panel": "a serial screen by the turntable (setup role turntable)",
+    "recorder": "records the audio input: on the turntable machine (setup role turntable)",
 }
 
 

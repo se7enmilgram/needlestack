@@ -8,8 +8,8 @@ console, as an alternative to filling a request at the turntable.
 
 | Piece | Runs on | Does |
 |---|---|---|
-| `needlestack.archive.recorder` | the capture host | Reads the same input as the stream encoder (through an ALSA `dsnoop` device, so both can read it), follows the identifier's side state, and writes one FLAC (16-bit, 44.1 kHz, stereo) and one manifest per take into a spool directory. |
-| upload | the capture host | Any one-way copy of the spool into `<archive>/incoming`. With the archive on a share the capture host can mount, `needlestack.archive.mover` does it (below); otherwise rsync with a write-only key. Manifests are written last, so a take whose manifest has arrived is complete. |
+| `needlestack.archive.recorder` | the capture host, inside the recorder component | Reads the same input as the stream encoder (through an ALSA `dsnoop` device, so both can read it), follows the identifier's side state, and writes one FLAC (16-bit, 44.1 kHz, stereo) and one manifest per take into a spool directory. |
+| upload | the capture host | Any one-way copy of the spool into `<archive>/incoming`. With the archive on a share the capture host can mount, `needlestack.archive.mover` does it, inside the recorder component when `[recorder] incoming` is set (below); otherwise rsync with a write-only key. Manifests are written last, so a take whose manifest has arrived is complete. |
 | `needlestack.archive.keeper` | the archive host, inside the archive component | Files attributed takes under `masters/<record>/<side>/`, picks the best take of each side, marks the rest spare (or fill, when one holds songs the best take lacks) and deletes spares after a grace period. |
 | `needlestack.archive.export` | the archive host, inside the archive component | After each keeper run, writes the music library: one tagged FLAC per song from each side's best take ([below](#music-library-export-decisions-51-52)). |
 
@@ -122,8 +122,7 @@ only take ids, so nothing in it goes stale:
 
 The archive component runs the keeper ([below](#keeping-decision-104)); by hand it is
 `python -m needlestack.archive.keeper --root <archive> --index <take index> --catalog <catalog.json>`,
-and the recorder is
-`python -m needlestack.archive.recorder --device turntable --state side.json --spool <dir>`.
+and the recorder runs as the recorder component ([below](#the-recorder-component-decision-105)).
 
 ## Music library export (decisions 51, 52)
 
@@ -201,13 +200,24 @@ Run the tap with `python -m needlestack.archive.capture --device turntable` (por
 `python -m needlestack.archive.sessions --config needlestack.toml` (port 8083). Set `[urls] capture` and
 `[urls] sessions`, and give both `NEEDLESTACK_ADMIN_TOKEN`.
 
+## <a id="the-recorder-component-decision-105"></a>The recorder component (decision 105)
+
+`python -m needlestack.archive.recording` (port 8091, setup roles turntable and single) is the recorder and the mover in
+one process, on the machine with the identifier: it reads `[capture] device` at `[capture] sample_rate`, follows
+`[identifier] side_state` (a file the identifier writes; setup offers `<data>/side.json`), writes takes into
+`[recorder] spool`, and, when `[recorder] incoming` is set, ships them there in a thread at a lower CPU priority.
+Status: what it is recording, the last take (its status, length, peak), the spool (files, MB, how full) and the last
+shipment. Yellow while incoming can't be reached (takes wait in the spool) or the spool is over half full; red when
+side_state isn't set. When the input fails the process exits and its unit starts it again. Restarting it loses a side
+being recorded from the archive (not its play or prints).
+
+The CLIs `python -m needlestack.archive.recorder` and `python -m needlestack.archive.mover` do the same by hand.
+
 ## Chunks and the mover (decision 56)
 
-For a capture host with little disk or a card you'd rather not wear: put the spool on a RAM disk, mount the archive's
-share, and run
-
-    python -m needlestack.archive.recorder --device turntable --state side.json --spool /run/vinyl-spool --chunk 300
-    python -m needlestack.archive.mover --spool /run/vinyl-spool --dest /mnt/archive/incoming
+For a capture host with little disk or a card you'd rather not wear: put the spool on a RAM disk (`[recorder] spool`)
+and mount the archive's share (`[recorder] incoming` = its `incoming/` folder). `[recorder] chunk_s` (300) sets the
+chunk length:
 
 - A take is written as 5-minute FLAC chunks (`take-T.c001.flac`, ...). A chunk appears in the spool only when it
   closes, and the mover ships it within seconds. The RAM disk holds the chunk being written plus whatever couldn't

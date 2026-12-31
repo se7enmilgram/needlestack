@@ -46,6 +46,8 @@ class Recorder:
         self.chunk_bytes = int(chunk_s * self.bps) if chunk_s else 0   # 0 = one FLAC per take; else close a chunk this often
         self.writer, self.clock, self.log, self.validate = writer, clock, log or (lambda *a: print(*a, flush=True)), validate
         self.cur = None                                    # the take being recorded
+        self.last = None                                   # {"take", "what", "at"}: the last take closed (status)
+        self.device = None                                 # the input's name, for status
         self.finished = set()                              # takes already written (don't restart on a stale file)
 
     # ---------- the loop ----------
@@ -71,7 +73,7 @@ class Recorder:
         # the ring always runs, so a take that starts during the previous one's post-roll still gets its pre-roll
         self.pre.append(pcm)
         self.pre_bytes += len(pcm)
-        while self.pre_bytes - len(self.pre[0]) >= self.pre_max:
+        while self.pre and self.pre_bytes - len(self.pre[0]) >= self.pre_max:
             self.pre_bytes -= len(self.pre.popleft())
 
     def _chunk_name(self, c, n):
@@ -123,6 +125,7 @@ class Recorder:
             for ch in c["chunks"]:                     # chunks already shipped have no manifest: the keeper sweeps them
                 (self.spool / ch).unlink(missing_ok=True)
             self.log(f"archive: take {c['take']} discarded ({'replay' if c['replay'] else status})")
+            self.last = {"take": c["take"], "what": f"discarded ({'replay' if c['replay'] else status})", "at": self.clock()}
             return None
         self._end_file(c)
         if not self.chunk_bytes:
@@ -143,6 +146,9 @@ class Recorder:
         tmp = self.spool / f"take-{c['take']}.json.tmp"
         tmp.write_text(json.dumps(man))
         os.replace(tmp, self.spool / f"take-{c['take']}.json")     # the manifest last: its presence = finished
+        self.last = {"take": c["take"], "at": self.clock(),
+                     "what": f"{status}, {man['audio']['seconds'] / 60:.0f} min, peak {lv['peak_db']} dB"
+                             + (f", {lv['clipped']} clipped samples" if lv["clipped"] else "")}
         self.log(f"archive: take {c['take']} {status}, {man['audio']['seconds']:.0f}s, peak {lv['peak_db']} dB"
                  + (f", {lv['clipped']} clipped samples" if lv["clipped"] else ""))
         return man
@@ -160,10 +166,16 @@ def run(device, state_file, spool, read_s=0.5, **kw):
 
     A reader thread only drains arecord into a queue, so a slow FLAC write, the meter or a loaded host never backs
     up the capture pipe (an ALSA overrun = lost samples); the queue absorbs the stall instead."""
-    import queue
-    import threading
     import needlestack.contracts as vc
     rec = Recorder(spool, validate=lambda m: vc.validate("archive", m), **kw)
+    capture(rec, device, lambda: read_state(state_file), read_s)
+
+
+def capture(rec, device, state, read_s=0.5):
+    """Feed `rec` from arecord on `device` until the input fails (OSError); state() -> the side state or None.
+    The CLI's loop and the recorder component's (decision 105)."""
+    import queue
+    import threading
     n = int(rec.bps * read_s)        # how much audio per feed(): the side state is read this often
     p = subprocess.Popen(["arecord", "-q", "-D", device, "-f", "S16_LE", "-r", str(rec.rate), "-c", str(rec.channels),
                           "-t", "raw", "--buffer-time=2000000"], stdout=subprocess.PIPE)
@@ -180,7 +192,7 @@ def run(device, state_file, spool, read_s=0.5, **kw):
         b = q.get()
         if not b:
             raise OSError(f"arecord on {device} stopped ({p.wait()})")
-        rec.feed(b, read_state(state_file))
+        rec.feed(b, state())
 
 def main(argv=None):
     import argparse

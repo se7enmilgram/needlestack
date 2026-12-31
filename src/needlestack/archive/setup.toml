@@ -29,6 +29,33 @@ prompt = "Test the level now? Put a record on first"
 run = "needlestack.archive.setup_checks:level_test"
 
 [[component]]
+name = "recorder"
+summary = "Records every side losslessly and ships the takes to the archive"
+section = "recorder"
+roles = ["single", "turntable"]
+optional = true
+url = "recorder"
+commands = { arecord = "alsa-utils", ffmpeg = "ffmpeg" }
+run = { module = "needlestack.archive.recording", port = 8091, after = ["identifier", "sound.target"] }
+
+[[component.ask]]
+key = "identifier.side_state"
+kind = "text"
+prompt = "The identifier's side state file, which the recorder follows (both run here)"
+suggest = "needlestack.archive.setup_checks:side_state"
+
+[[component.ask]]
+key = "recorder.spool"
+kind = "text"
+prompt = "Spool folder for takes being recorded (a RAM disk is fine; made if missing)"
+
+[[component.ask]]
+key = "recorder.incoming"
+kind = "text"
+prompt = "The archive's incoming folder, a mounted share (empty = something else ships the spool)"
+check = "needlestack.setup.checks:directory"
+
+[[component]]
 name = "archive"
 summary = "The lossless archive: files each record's takes, keeps the best per side, exports a music library"
 section = "archive"

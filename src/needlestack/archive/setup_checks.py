@@ -86,3 +86,8 @@ def level_test(ctx, seconds=5):
             raise SetupCheckFailed(f"couldn't record from {dev} (busy? try: arecord -D {dev} -d 3 /tmp/t.wav)")
         x = level(wav)
     return f"peak {x['peak_db']} dBFS, average {x['rms_db']} dBFS: {x['advice']}"
+
+
+def side_state(ctx):
+    """Where the identifier writes its side state for the recorder: <data>/side.json."""
+    return str(ctx.paths.data / "side.json")

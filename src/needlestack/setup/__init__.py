@@ -15,10 +15,10 @@ import needlestack.contracts as vc
 
 ROLES = ("single", "turntable", "server")
 ROLE_HELP = {"single": "everything on this machine",
-             "turntable": "the machine with the turntable's audio input (capture, fingerprints, identifier, panel)",
+             "turntable": "the machine with the turntable's audio input (capture, fingerprints, identifier, recorder, panel)",
              "server": "the rest (web API, catalog, page, archive, outputs); the turntable machine is set up separately"}
 # The order the wizard walks components in: what others need first. A component not listed comes last, by name.
-ORDER = ("site", "web-api", "catalog", "prints", "capture", "identifier", "archive", "sessions", "public", "publisher",
+ORDER = ("site", "web-api", "catalog", "prints", "capture", "identifier", "recorder", "archive", "sessions", "public", "publisher",
          "hls", "relay", "outputs", "ha", "mqtt", "intake", "panel", "console")
 SECRET_KINDS = ("secret", "secret-list")
 

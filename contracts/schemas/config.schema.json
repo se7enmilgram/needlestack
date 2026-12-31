@@ -98,6 +98,12 @@
           "type": "string",
           "default": "http://public:8094",
           "description": "The public component (its status: ha's heartbeat says whether it's red)."
+        },
+        "recorder": {
+          "type": "string",
+          "format": "uri",
+          "default": "http://recorder:8091",
+          "description": "The recorder component (python -m needlestack.archive.recording, decision 105): its status on the Components page."
         }
       }
     },
@@ -203,7 +209,7 @@
         "side_state": {
           "type": "string",
           "default": "",
-          "description": "Path of the side state file the archive recorder follows (archive.md); empty = none. Never written in shadow mode."
+          "description": "Path of the side state file the recorder follows (it runs on the same machine, decision 105); empty = none. Never written in shadow mode."
         },
         "local_every": {
           "type": "number",
@@ -1320,6 +1326,54 @@
           "minimum": 1,
           "default": 60,
           "description": "Decision 98: how often the archive component checks the trash against trash_days and trash_max_gb."
+        }
+      }
+    },
+    "recorder": {
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "description": "The recorder component (decision 105, docs/archive.md): every side to a lossless FLAC take in the spool, shipped to the archive's incoming folder. Reads [capture] device and sample_rate, and follows [identifier] side_state.",
+      "properties": {
+        "spool": {
+          "type": "string",
+          "default": "/data/spool",
+          "description": "Where takes are written (a RAM disk is fine: they leave as they finish)."
+        },
+        "incoming": {
+          "type": "string",
+          "default": "",
+          "description": "The archive's incoming folder (a mounted share): the recorder ships finished takes there, manifests last. Empty = something else ships the spool."
+        },
+        "chunk_s": {
+          "type": "number",
+          "minimum": 0,
+          "default": 300,
+          "description": "Close a FLAC chunk this often, so a long side doesn't sit whole in the spool (the keeper joins them). 0 = one file per take."
+        },
+        "pre_s": {
+          "type": "number",
+          "minimum": 0,
+          "default": 20,
+          "description": "Audio kept from before a take is announced (the identifier hears the stream later than the input)."
+        },
+        "post_s": {
+          "type": "number",
+          "minimum": 0,
+          "default": 10,
+          "description": "Audio kept after a take closes."
+        },
+        "max_s": {
+          "type": "number",
+          "minimum": 60,
+          "default": 3600,
+          "description": "The longest take: one longer is closed there."
+        },
+        "move_every_s": {
+          "type": "number",
+          "minimum": 1,
+          "default": 15,
+          "description": "How often finished takes are shipped."
         }
       }
     },
