@@ -96,7 +96,7 @@ def test_component_fields_name_real_things():
         if c.get("enable"):
             assert S.key_schema(c["enable"])["type"] == "boolean"
         assert c.get("url", "web_api") in urls and set(c.get("needs", [])) <= urls, c["name"]
-        assert set((c.get("run") or {}).get("after", [])) <= names
+        assert {a for a in (c.get("run") or {}).get("after", []) if "." not in a} <= names
         for t in c.get("test", []):
             assert callable(S.resolve(t["run"]))
         for a in (c.get("run") or {}).get("args", []):
@@ -306,8 +306,9 @@ def test_walk_through_a_one_machine_install(box):
     assert f"EnvironmentFile={box.conf}/secrets.env" in unit and "-m needlestack.relay.server --listen 0.0.0.0:8098 --data" in unit
     ident = (box.conf / "units/needlestack-identifier.service").read_text()
     assert "After=network-online.target needlestack-prints.service needlestack-capture.service" in ident
+    assert "Nice=5" in ident and "SyslogIdentifier=needlestack-identifier" in ident
     cap = (box.conf / "units/needlestack-capture.service").read_text()
-    assert "--device plughw:CARD=Device,DEV=0 --rate 44100" in cap
+    assert "--device plughw:CARD=Device,DEV=0 --rate 44100" in cap and "After=network-online.target sound.target" in cap
     assert "[dry-run] sudo systemctl enable --now" in box.out
 
 
@@ -516,3 +517,10 @@ def test_the_reader_menu_lists_the_servers_models():
 def test_old_step_names_are_not_components(box):
     with pytest.raises(SystemExit, match="unknown component"):
         box("audio")
+
+
+def test_an_alsa_name_can_be_typed_for_the_input(box):
+    box(answers=SINGLE)
+    box("capture", answers={"capture.device": "turntable", "test:capture.level": False})
+    assert box.cfg()["capture"]["device"] == "turntable"
+    assert "--device turntable" in (box.conf / "units/needlestack-capture.service").read_text()

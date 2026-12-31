@@ -165,7 +165,13 @@
           "items": {
             "type": "string"
           },
-          "description": "Components it starts after, when they run on the same machine."
+          "description": "Components it starts after when they run on the same machine, or systemd units (sound.target)."
+        },
+        "nice": {
+          "type": "integer",
+          "minimum": -20,
+          "maximum": 19,
+          "description": "The unit's Nice= (e.g. 5 for work that may wait behind the audio)."
         }
       }
     },

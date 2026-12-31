@@ -8,13 +8,15 @@ roles = ["single", "turntable"]
 url = "capture"
 commands = { arecord = "alsa-utils" }
 notes = ["The MP3 stream itself is an Icecast mount fed by an encoder reading this input ([urls] stream)."]
-run = { module = "needlestack.archive.capture", port = 8084, args = ["--device", "{cfg:capture.device}", "--rate", "{cfg:capture.sample_rate}"] }
+run = { module = "needlestack.archive.capture", port = 8084, args = ["--device", "{cfg:capture.device}", "--rate", "{cfg:capture.sample_rate}"], after = ["sound.target"] }
 
 [[component.ask]]
 key = "capture.device"
 kind = "menu"
 prompt = "Which input?"
 options = "needlestack.archive.setup_checks:inputs"
+free = true
+help = ["A name you gave the input in /etc/asound.conf (e.g. a dsnoop shared with the encoder) can be typed instead."]
 
 [[component.ask]]
 key = "capture.sample_rate"

@@ -663,7 +663,8 @@ def unit_text(comp, cfg, paths, here, user):
     args = [_arg(a, comp, cfg, paths) for a in run.get("args", [])]
     if run.get("listen_arg", True):
         args = ["--listen", f"0.0.0.0:{run['port']}"] + args
-    after = ["network-online.target"] + [f"needlestack-{n}.service" for n in run.get("after", []) if n in here]
+    after = ["network-online.target"] + [n if "." in n else f"needlestack-{n}.service" for n in run.get("after", [])
+                                         if "." in n or n in here]
     return "\n".join([
         "[Unit]",
         f"Description=Needlestack {comp['name']}: {comp['summary']}",
@@ -675,6 +676,8 @@ def unit_text(comp, cfg, paths, here, user):
         f"EnvironmentFile={paths.secrets}",
         f"Environment=NEEDLESTACK_CONFIG={paths.toml}",
         f"ExecStart={paths.python} -m {run['module']}{''.join(' ' + a for a in args)}",
+        f"SyslogIdentifier=needlestack-{comp['name']}",
+        *([f"Nice={run['nice']}"] if "nice" in run else []),
         "Restart=on-failure",
         "RestartSec=5",
         "",

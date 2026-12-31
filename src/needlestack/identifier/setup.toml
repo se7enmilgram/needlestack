@@ -9,7 +9,7 @@ url = "identifier"
 needs = ["web_api", "catalog", "prints", "stream"]
 extras = ["identifier"]
 notes = ["Olaf (the print engine, AGPL-3.0) is built outside Needlestack: docs/identifier.md says how."]
-run = { module = "needlestack.identifier.server", port = 8082, after = ["prints", "capture"] }
+run = { module = "needlestack.identifier.server", port = 8082, after = ["prints", "capture"], nice = 5 }
 
 [[component.ask]]
 key = "identifier.audio"
