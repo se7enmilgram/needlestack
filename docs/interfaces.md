@@ -34,6 +34,8 @@ may provide them and who consumes them, and has one conformance suite every prov
 4. **Strict out, tolerant in** (unchanged): producers are checked strictly, consumers ignore what they don't know.
 5. **Versions in the name.** `events/1`; a breaking change is `events/2`, and a provider may offer both for a while.
 6. **Every interface has a kind, and the kind sets its delivery rule** (below). Replay belongs to logs only.
+7. **Catching up is declared on both sides**: a provider says what it offers, a consumer says what it needs, and
+   the two are checked against each other (below).
 
 ## Kinds of interface
 
@@ -51,6 +53,58 @@ and keeps a position. If it only needs *the latest* (it shows what's playing), i
 interface, or reads the log for the latest picture and doesn't care what it skipped (the output sinks'
 `latest_only`). A consumer that rebuilds its state by replaying recent events (the panel, public's RSS list) is a
 state consumer that happens to read the log; it keeps no position.
+
+## Catching up: what a provider offers, what a consumer needs
+
+Catching up after downtime has two sides. A consumer can only get what its provider offers, so both are declared,
+and they are checked against each other.
+
+**What a provider offers** (declared per interface provider, in `contracts/interfaces.json`):
+
+| Offer | Meaning | Today |
+|---|---|---|
+| `none` | nothing to catch up on: rejoin live, or ask again | audio streams (Icecast, the capture tap, the relay); component status |
+| `snapshot` | the whole current value, every time | the take index (prints); `recent.rss` |
+| `versioned` | a snapshot with a version, so "has it changed?" is cheap | the catalog (`etag`, `version`, `generated`; `If-None-Match` answers 304) |
+| `stamped` | a snapshot that says which log position it reflects, so a consumer can take it and follow the log from there with no gap | `now` (`seq`); public's SSE sends `id: <seq>` and the current `now` on every connect |
+| `log` | replay from a position, within a stated retention, with gaps detectable | web-api events: `?since=` / `Last-Event-ID`, `oldest_seq` on every page, `retention_days` (14) |
+
+A log provider also states its **retention**. A state provider says whether it is versioned and whether it is
+stamped.
+
+**What a consumer needs** (declared on its `Component(consumes=...)`):
+
+| Need | Who | After downtime |
+|---|---|---|
+| `every` | record-keepers: the catalog (plays, counts, questions), the generic events webhook | every event, however old, once; a gap is an error to report |
+| `fresh(N)` | notifiers: HA now playing, request and new-listener pushes, the presence heartbeat, the Discord card, Icecast stream titles | each event once, but only while it is still news (N seconds old at most: 600 for now playing, requests, titles and Discord; 120 for listener joins and presence) |
+| `latest` | displays: the panel, public (the page, RSS), the MQTT entities, the shelf light, the console | the current picture only |
+
+Roughly, infrastructure needs `every`, things that tell a person something need `fresh(N)`, and things that show
+something need `latest`. A notifier still needs a stored position: without one, a restart of a few seconds loses the
+push for the record that just started. Its age limit stops a restart after an hour from flooding a phone.
+
+**The shared follower enforces the need**: a stored position for `every` and `fresh(N)`, the age limit for
+`fresh(N)` (today about six sinks each check it themselves, in the core and in a site overlay), and for `latest` a
+stamped snapshot followed by the log from its position (no stored position).
+
+**Matching** (the Components page and `tools/conformance.py`) flags:
+
+- an `every` consumer on a log whose retention is shorter than that consumer can be down for;
+- a `latest` consumer replaying a log when its provider offers a stamped snapshot;
+- a consumer polling for changes on a state provider that isn't versioned;
+- gaps reported differently by different consumers: one gap report for every consumer, with the same wording.
+
+**What this finds in today's code** (to fix separately):
+
+- **The panel** guesses how far back to replay: it folds the last 300 events on start (`panel/feed.py`). `now` is
+  stamped, so it could take `now` and follow from its `seq`.
+- **Public** replays from position 0 on start (`backfill` in `public/server.py`), up to 14 days of events, to rebuild
+  its recent-tracks list. A stamped snapshot plus a short tail would do.
+- **The take index** isn't versioned, so the archive keeper hashes the whole answer to see whether it changed. An
+  `etag` like the catalog's would move that onto the provider.
+- **Gap reports differ**: the catalog counts the purged events and logs the count; the outputs follower logs the
+  purged range and skips ahead. One shared follower would report gaps one way.
 
 ## Inventory: three kinds of boundary
 
@@ -96,11 +150,13 @@ These are interfaces too, one process deep. They get the same treatment: a docum
 ## Mechanics
 
 1. **`contracts/interfaces.json`**: one entry per interface: name, version, **kind** (log, state, stream, call),
-   the operations (by operationId), the document schemas, the event types it carries, and a description.
+   the operations (by operationId), the document schemas, the event types it carries, and a description; and per
+   provider, what it **offers** for catching up (none, snapshot, versioned, stamped, or log with a retention).
 2. **`x-interface`** on an operation that belongs to an interface; `x-component` stays for private operations. An
    interface operation can be served by any component that declares the interface.
-3. **Declarations**: each component's `Component(...)` gets `provides=[...]` and `consumes=[...]`, reported on
-   `/component/status`. The Components page shows the wiring and flags a consumer whose interface has no provider.
+3. **Declarations**: each component's `Component(...)` gets `provides=[...]` and `consumes=[...]` (each consumed
+   interface with its **need**: `every`, `fresh(N)` or `latest`), reported on `/component/status`. The Components
+   page shows the wiring and flags a consumer whose interface has no provider, or whose need its provider can't meet.
 4. **Binding**: a consumer resolves an interface to a base URL from `[interfaces] <name> = "<url>"`, falling back to
    today's `[urls].<component>` for its default provider. Existing installs don't change.
 5. **Conformance per interface**: `tests/contract/interfaces/` holds one suite per interface, parametrized over every
