@@ -1155,31 +1155,6 @@
         }
       }
     },
-    "stack": {
-      "type": "object",
-      "additionalProperties": false,
-      "default": {},
-      "description": "Where this install's images and CI live. A stack-level choice, not code.",
-      "properties": {
-        "registry": {
-          "type": "string",
-          "default": "",
-          "description": "Image prefix to pull from (any OCI registry). Empty = build images locally."
-        },
-        "tag": {
-          "type": "string",
-          "default": "latest"
-        },
-        "ci": {
-          "enum": [
-            "none",
-            "github",
-            "forgejo"
-          ],
-          "default": "none"
-        }
-      }
-    },
     "console": {
       "type": "object",
       "additionalProperties": false,

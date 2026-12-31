@@ -159,8 +159,9 @@ docker compose --profile hls up -d                   # optional: the stream as H
 docker compose --profile relay up -d                 # optional: the stream to another Icecast server (docs/relay.md)
 ```
 
-One `needlestack.toml` ([docs/config.md](docs/config.md)), a section per component; secrets in an env file. Image registry
-and CI forge (GitHub or Forgejo) are stack-level settings (`[stack]`), not requirements.
+One `needlestack.toml` ([docs/config.md](docs/config.md)), a section per component; secrets in an env file. How a machine
+runs its components (systemd units from `needlestack setup`, or Compose building the images locally) and which forge
+runs CI are install choices outside the config; every component is described once, in its setup manifest (decision 102).
 `needlestack calibrate` measures the turntable's levels (music vs. silence vs. surface noise) on first setup.
 
 ## Not in core (overlay examples)

@@ -62,7 +62,7 @@ as their first consumer input.
 ## CI
 
 `tools/ci.sh` is the only entry point. `.github/workflows/test.yml` and `.forgejo/workflows/test.yml` are the same
-except the runner label (a test enforces it); the install's `[stack] ci` says which forge is used.
+except the runner label (a test enforces it); each forge runs its own copy (the other is ignored).
 
 ## Hygiene
 

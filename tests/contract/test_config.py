@@ -15,7 +15,6 @@ def test_empty_config_is_the_zero_setup_default():
     assert c["web_api"]["retention_days"] == 14
     assert not c["web_api"]["requests"] and not c["public"]["presence"]
     assert not any(o["enabled"] for o in c["outputs"].values())
-    assert c["stack"]["ci"] in ("github", "forgejo", "none") and isinstance(c["stack"]["registry"], str)
 
 
 def test_example_toml_loads():
@@ -39,7 +38,6 @@ def test_default_posture_is_local_only():
     assert c["identifier"]["recognizers"] == []
     assert c["catalog"]["commit_rule"] == "never"
     assert c["exposure"]["kind"] == "none"
-    assert c["stack"]["registry"] == "" and c["stack"]["ci"] == "none"
     assert not any(o["enabled"] for o in c["outputs"].values())
     assert c["catalog"]["lookups"] == ["musicbrainz"] and c["catalog"]["artwork"] == ["musicbrainz"]
 

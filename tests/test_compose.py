@@ -10,7 +10,22 @@ yaml = pytest.importorskip("yaml")
 ROOT = Path(__file__).resolve().parents[1]
 DOC = yaml.safe_load((ROOT / "compose.yml").read_text())
 SERVICES = DOC["services"]
-DEFAULT_PORTS = {"web-api": 8080, "catalog": 8081, "intake": 8085, "prints": 8087, "console": 8090, "public": 8094, "hls": 8097, "relay": 8098, "publisher": 8099}
+from needlestack import setup as S
+
+# Decision 101: a component is described once, in its setup manifest. Compose services must run what it says.
+MANIFESTS = {c["name"]: c for c in S.manifests() if c.get("run")}
+DEFAULT_PORTS = {n: c["run"]["port"] for n, c in MANIFESTS.items()}
+# Runnable components with no service in compose.yml, and why. Adding one here is a decision, not a default.
+NOT_IN_COMPOSE = {
+    "capture": "the audio input: runs on the turntable machine (setup role turntable)",
+    "identifier": "listens on the turntable machine (setup role turntable)",
+    "panel": "a serial screen by the turntable (setup role turntable)",
+    "archive": "not ported to compose yet (a site runs it from its own compose or setup)",
+    "sessions": "not ported to compose yet",
+    "outputs": "not ported to compose yet",
+    "ha": "not ported to compose yet",
+    "mqtt": "not ported to compose yet",
+}
 
 
 def test_every_service_is_in_a_profile():
@@ -49,3 +64,22 @@ def test_the_console_never_sees_the_components_data_and_has_its_own_profile():
     data = [v for v in c["volumes"] if ":/data" in v]
     assert c["profiles"] == ["console"] and len(data) == 1                    # only its own planner directory
     assert data[0].split(":")[-1].split()[0] == "/data/console" and "NEEDLESTACK_DATA" not in data[0]
+
+
+
+@pytest.mark.parametrize("name", sorted(SERVICES))
+def test_service_matches_its_setup_manifest(name):
+    """The same command as the systemd unit setup writes: module, --listen port and arguments ({data} = /data)."""
+    run = MANIFESTS[name]["run"]
+    cmd = SERVICES[name]["command"]
+    assert cmd[2] == run["module"]
+    rest = cmd[3:]
+    if run.get("listen_arg", True):
+        assert rest[:2] == ["--listen", f"0.0.0.0:{run['port']}"]
+        rest = rest[2:]
+    assert rest == [a.replace("{data}", "/data").replace("{port}", str(run["port"])) for a in run.get("args", [])]
+
+
+def test_every_runnable_component_is_in_compose_or_says_why_not():
+    assert set(MANIFESTS) == set(SERVICES) | set(NOT_IN_COMPOSE)
+    assert not set(SERVICES) & set(NOT_IN_COMPOSE)

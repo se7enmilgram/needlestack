@@ -104,12 +104,9 @@ def test_component_fields_name_real_things():
                 S.key_schema(m)
 
 
-def test_ports_are_unique_and_match_compose():
+def test_ports_are_unique():
     ports = [c["run"]["port"] for c in MANIFESTS if c.get("run")]
-    assert len(ports) == len(set(ports))
-    from test_compose import DEFAULT_PORTS
-    by = {c["name"]: c["run"]["port"] for c in MANIFESTS if c.get("run")}
-    assert {k: v for k, v in DEFAULT_PORTS.items() if k in by} == {k: by[k] for k in DEFAULT_PORTS if k in by}
+    assert len(ports) == len(set(ports))            # compose.yml is checked against the manifests in test_compose.py
 
 
 def test_manifests_ship_with_the_package():

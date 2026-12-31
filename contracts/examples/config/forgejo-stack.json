@@ -1,1 +1,0 @@
-{"stack":{"registry":"forge.example.net/me","ci":"forgejo"},"publisher":{"enabled":true,"targets":[{"kind":"git","path":"/data/pages","subdir":"docs","remote":"origin","mirrors":["backup"]}]}}
