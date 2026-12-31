@@ -1,7 +1,8 @@
 """What the panel should show, from events and the clock. Pure: no I/O, so every rule is a unit test.
 
     m = Model(settings)
-    m.event(e)              # every event from the feed, in order (contract-valid)
+    m.seed(now)             # optional: start from web-api's GET /now (the state up to its seq) ...
+    m.event(e)              # ... then every event from the feed after it, in order (contract-valid)
     m.questions(qs, now)    # the open questions (listQuestions), whenever they're read
     m.screen(now)           # -> the screen dict of a show frame
 """
@@ -73,12 +74,24 @@ class Model:
     length: object = None                          # track dict -> published length (s) or None (the host: catalog)
 
     # ---------- input ----------
+    def seed(self, now):
+        """Start from a `now` document (GET /now): what fold_now says up to now["seq"]. Events after it follow."""
+        self.live, self.listeners = now["live"], now["listeners"]
+        self.play, self.play_at, self.silent_since = now.get("play_id"), now.get("play_at"), now.get("silent_since")
+        tr, self.track = now.get("track"), None
+        if self.play is not None and tr:
+            ident = None
+            if tr.get("method"):
+                ident = {"play_id": self.play, "index": tr["index"], "track": now.get("playing") or {},
+                         "method": tr["method"], **({"recognizer": tr["recognizer"]} if tr.get("recognizer") else {})}
+            self.track = Track(tr["index"], tr["at"], ident)
+
     def event(self, e):
         t, d, at = e["type"], e["data"], ts(e)
         if t == "stream.changed":
             self.live = d["live"]
             if not self.live:
-                self.play = self.track = None
+                self.play = self.track = self.silent_since = None
         elif t == "listeners.changed":
             self.listeners = d["count"]
         elif t == "play.started":

@@ -49,7 +49,7 @@ from .visits import Visits
 
 MAX_BODY = 16 * 1024
 PING_S = 15
-PRIVATE = ("play_id", "prep")
+PRIVATE = ("play_id", "prep", "play_at", "track", "silent_since")
 KEEP_TRACKS = 2000
 VOTE = re.compile(r"^/api/requests/([^/]{1,300})/vote$")
 LIVE = re.compile(r"^/api/live/([A-Za-z0-9][A-Za-z0-9._-]{0,63})$")

@@ -31,12 +31,14 @@ class Stuck(Exception):
     exits non-zero so the service manager restarts it, which is what fixed it by hand."""
 
 
-def _replay(m, events):
-    """A fresh Model fed the same events, carrying over only what isn't from events (questions on screen, dismissals,
-    a note): what the screen ought to be."""
+def _replay(m, events, base=None):
+    """A fresh Model fed the same start (a `now` document) and events, carrying over only what isn't from them
+    (questions on screen, dismissals, a note): what the screen ought to be."""
     from .model import Model
     f = Model(m.s)
     f.length = m.length
+    if base:
+        f.seed(base)
     for e in events:
         f.event(e)
     f.shown, f.open_q, f.dismissed, f.note = dict(m.shown), dict(m.open_q), set(m.dismissed), m.note
@@ -64,6 +66,7 @@ class Host:
         self.records, self.records_at = {}, 0.0
         self._fetching = set()
         self.recent = collections.deque(maxlen=500)   # events, for the watchdog's replay
+        self.base, self.started = None, False         # the `now` the model started from (while recent reaches it)
         self.check_at, self.mismatch = None, False
         self.net_beat = self.mono()
         self.ready, self.pong_at, self.net_err, self.reset_wanted = None, None, None, False
@@ -111,12 +114,30 @@ class Host:
         else:
             self._apply(item)
 
+    def _read(self):
+        """The source's start document (once, first), then its events."""
+        if not self.started:
+            start = getattr(self.source, "start", None)
+            if start is not None:
+                doc = start()
+                if doc is None:
+                    return []                       # not reachable yet: ask again next round
+                self._deliver(("now", doc))
+            self.started = True
+        return self.source.poll()
+
     def _apply(self, item):
         kind, val = item
-        if kind == "events":
+        if kind == "now":
+            self.m.seed(val)
+            self.base, self.check_at = val, None
+            self.recent.clear()
+        elif kind == "events":
             ended = False
             for e in val:
                 self.m.event(e)
+                if len(self.recent) == self.recent.maxlen:
+                    self.base = None                # the oldest event goes: replay from the events alone
                 self.recent.append(e)
                 ended |= e["type"] == "play.ended"
                 if e["type"] in SCREEN_EVENTS and self.check_at is None:
@@ -155,7 +176,7 @@ class Host:
                 if job and job[0] == "answer":
                     self._answer(*job[1])
                     continue
-                evs = self.source.poll()
+                evs = self._read()
                 self.net_err = None
                 if evs:
                     self.inbox.put(("events", evs))
@@ -239,7 +260,7 @@ class Host:
         if self.check_at is None or mono < self.check_at:
             return
         now = self.clock()
-        want, have = _key(_replay(self.m, self.recent).screen(now)), _key(self.m.screen(now))
+        want, have = _key(_replay(self.m, self.recent, self.base).screen(now)), _key(self.m.screen(now))
         if want == have:
             self.check_at, self.mismatch = None, False
         elif not self.mismatch:
@@ -258,7 +279,7 @@ class Host:
             while not self.inbox.empty():
                 self._apply(self.inbox.get_nowait())
         else:
-            self._apply(("events", self.source.poll()))
+            self._apply(("events", self._read()))
             self._questions()
         if not self.link.up and not self.connect():
             return

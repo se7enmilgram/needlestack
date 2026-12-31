@@ -393,17 +393,25 @@ def test_cover_is_sent_before_the_screen_that_uses_it(monkeypatch):
     assert b"".join(base64.b64decode(f["data"]) for f in panel.sent if f["t"] == "art") == jpeg
 
 
-def test_feed_source_starts_near_the_end_and_follows():
+def test_feed_source_starts_from_now_and_follows_its_seq():
     calls = []
 
     def call(base, method, path, body, token, timeout):
         calls.append(path)
-        if "limit=1" in path:
-            return 200, {"events": [], "last_seq": 1000, "oldest_seq": 10}
+        if path == "/now":
+            return 200, {"seq": 1000, "live": True}
         since = int(path.split("since=")[1].split("&")[0])
         return 200, {"events": [{"seq": since + 1}], "last_seq": since + 1, "oldest_seq": 10}
 
-    from needlestack.panel.feed import FeedSource, REPLAY
+    from needlestack.panel.feed import FeedSource
     src = FeedSource("http://web-api:8080", call=call)
-    assert src.poll() == [{"seq": 1000 - REPLAY + 1}]
-    assert src.poll() == [{"seq": 1000 - REPLAY + 2}]
+    assert src.poll() == []                         # nothing before start()
+    assert src.start() == {"seq": 1000, "live": True}
+    assert src.poll() == [{"seq": 1001}]
+    assert src.poll() == [{"seq": 1002}]
+    assert calls == ["/now", "/events?since=1000&limit=500", "/events?since=1001&limit=500"]
+
+
+def test_feed_source_start_unreachable_is_none():
+    from needlestack.panel.feed import FeedSource
+    assert FeedSource("http://x", call=lambda *a, **k: (502, None)).start() is None

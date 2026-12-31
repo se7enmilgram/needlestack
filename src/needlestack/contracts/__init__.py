@@ -223,8 +223,15 @@ def _sort_requests(reqs):
     return sorted(reqs, key=lambda r: (-r["votes"], r["at"]))
 
 
+def _at(raw):
+    return datetime.fromisoformat(raw["ts"].replace("Z", "+00:00")).timestamp()
+
+
 def fold_now(events, start=None):
     """Reference reducer: events (in seq order) -> the GET /now document.
+
+    Besides what's playing, it keeps where the play is (play_at, track: index/at/method) and when the last play went
+    quiet (silent_since), so a screen can start from GET /now and follow the feed from its seq with nothing replayed.
 
     Consumer semantics: events are received tolerantly; unknown types are skipped (but still
     advance seq)."""
@@ -238,21 +245,33 @@ def fold_now(events, start=None):
         ev = receive_event(raw)
         if ev is None:
             continue
-        t, d = ev["type"], ev["data"]
+        t, d, at = ev["type"], ev["data"], _at(raw)
         if t == "stream.changed":
             now["live"] = d["live"]
             if not d["live"]:
                 now["playing"] = None
-                now.pop("play_id", None)
+                for k in ("play_id", "play_at", "track", "silent_since"):
+                    now.pop(k, None)
         elif t == "play.started":
-            now["play_id"], now["playing"] = d["play_id"], None
+            now["play_id"], now["playing"], now["play_at"] = d["play_id"], None, at
+            now["track"] = {"index": 0, "at": at}
+            now.pop("silent_since", None)
         elif t == "track.started" and d["play_id"] == now.get("play_id"):
-            now["playing"] = None
-        elif t == "track.identified" and d["play_id"] == now.get("play_id") and now["live"]:
-            now["playing"] = {k: v for k, v in d["track"].items()}
+            now["playing"], now["track"] = None, {"index": d["index"], "at": at}
+            now.pop("silent_since", None)
+        elif t == "track.identified" and d["play_id"] == now.get("play_id"):
+            if now["live"]:
+                now["playing"] = {k: v for k, v in d["track"].items()}
+            if (now.get("track") or {}).get("index") != d["index"]:
+                now["track"] = {"index": d["index"], "at": at}
+            now["track"]["method"] = d["method"]
+            if d.get("recognizer"):
+                now["track"]["recognizer"] = d["recognizer"]
         elif t == "play.ended" and d["play_id"] == now.get("play_id"):
-            now["playing"] = None
+            start = now.pop("play_at", None)
+            now["playing"], now["silent_since"] = None, min(start + d["duration_s"], at) if start is not None else at
             now.pop("play_id")
+            now.pop("track", None)
         elif t == "listeners.changed":
             now["listeners"], now["where"] = d["count"], list(d.get("where", []))
         elif t == "party.changed":
