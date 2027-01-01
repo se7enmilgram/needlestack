@@ -28,7 +28,9 @@ All are off by default ([config.md](config.md), `[outputs]`). With none enabled 
 - **One thread per sink.** `offer()` never blocks. A failed delivery is retried twice with a backoff, then dropped and
   counted; the sink goes on with the next event. A sink can be `latest_only` (only its newest waiting event
   matters: the stream title). A sink's queue holds at most `max_queue` events (1000): when one is full the follower
-  stops reading the feed until it drains (status yellow, "… events waiting"), so nothing is dropped.
+  stops reading the feed until it drains (status yellow, "… events waiting"), so nothing is dropped. If
+  `cursor.json` can't be written (a full disk, a read-only remount) the sink keeps working, its status row says
+  "position not saved: …" (yellow), and the next event it finishes tries the save again.
 - **Nothing queued is lost on a restart.** The position saved in `cursor.json` is held back to the oldest event a
   sink still has waiting, and each sink's last finished seq is kept beside it (`delivered`, only while it is ahead
   of the position). A restart reads from the held position again and hands each sink only what it hadn't finished.

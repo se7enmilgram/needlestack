@@ -10,7 +10,9 @@ waiting event matters), or neither (``every``). The age limit lives here, once, 
 
 ``Sink`` runs its own worker thread over a queue: ``offer()`` never blocks. ``latest_only`` sinks (the stream title)
 keep just the newest event waiting: only the last title matters. A failed event is retried ``retries`` times with
-a backoff, then dropped and counted; the sink carries on with the next.
+a backoff, then dropped and counted; the sink carries on with the next. A failure after delivery (the position
+can't be saved: a full disk, a read-only remount) is logged and shown on the sink's status; the worker carries on
+and the next event it finishes saves the position again.
 
 **Nothing queued is lost on a restart.** The position kept in ``cursor.json`` is the lowest event some sink still
 has waiting (less one), not how far the feed was read; with it, each sink's last finished seq (``delivered``, only
@@ -55,6 +57,7 @@ class Sink:
             self.clock = time.time
         self.sent = self.failed = self.dropped = self.stale = 0
         self.error, self.last_ok = None, None
+        self.run_error = None       # the worker's last failure outside delivery (saving the position), until one works
         self.done_seq = 0           # the last seq this sink finished (delivered or gave up on); skipped if offered again
         self._q = queue.Queue()
         self._latest = None         # latest_only: (epoch, event) waiting
@@ -131,15 +134,27 @@ class Sink:
 
     def _run(self):
         while True:
-            item = self._q.get()
+            try:
+                self._run_one()
+                if self.run_error:
+                    self.log(f"outputs: {self.name}: working again")
+                self.run_error = None
+            except Exception as e:                       # the position couldn't be saved (a full disk, ...): say
+                msg = f"{type(e).__name__}: {e}"[:200]   # so and carry on; the next finish saves it again
+                if msg != self.run_error:
+                    self.log(f"outputs: {self.name}: {msg}; carrying on")
+                self.run_error = msg
+
+    def _run_one(self):
+        item = self._q.get()
+        if item is None:
+            with self._lock:
+                item, self._latest = self._latest, None
             if item is None:
-                with self._lock:
-                    item, self._latest = self._latest, None
-                if item is None:
-                    continue
-            epoch, ev = item
-            self._deliver(ev)
-            self._finished(epoch, ev.get("seq"))
+                return
+        epoch, ev = item
+        self._deliver(ev)
+        self._finished(epoch, ev.get("seq"))
 
     def _deliver(self, ev):
         for attempt in range(self.retries + 1):
@@ -160,7 +175,8 @@ class Sink:
         raise NotImplementedError
 
     def status(self):
-        return {"name": self.name, "sent": self.sent, "failed": self.failed, "error": self.error, "stale": self.stale,
+        error = self.error or (f"position not saved: {self.run_error}" if self.run_error else None)
+        return {"name": self.name, "sent": self.sent, "failed": self.failed, "error": error, "stale": self.stale,
                 "need": need_of(self), "waiting": self.waiting()}
 
 

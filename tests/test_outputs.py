@@ -395,3 +395,33 @@ def test_a_full_sink_stops_the_follower_reading_instead_of_dropping(tmp_path):
     assert _wait(lambda: s.waiting() == 0)
     f.step()
     assert _wait(lambda: s.got == [1, 2, 3, 4, 5]) and f.held is None
+
+
+def test_a_failed_position_save_doesnt_kill_the_sink(tmp_path):
+    """cursor.json can't be written once (a full disk): the sink says why, keeps delivering, and the next finish
+    saves the position."""
+    feed = Feed([identified(1)])
+    (tmp_path / "cursor.json").write_text(json.dumps({"since": 1}))
+    s = Gate()
+    s.gate.set()
+    logs = []
+    s.log = logs.append
+    f = Follower(feed, [s], data_dir=tmp_path, log=lambda *a: None)
+    inner, real, fails = f.position.inner, f.position.inner.save, [1]
+
+    def save(**kw):
+        if fails and kw.get("since") == 2 and threading.current_thread().name.startswith("sink-"):
+            fails.pop()
+            raise OSError(28, "No space left on device")
+        return real(**kw)
+    inner.save = save
+    feed.events.append(identified(2))
+    f.step()
+    assert _wait(lambda: s.run_error is not None)
+    assert "No space left" in s.status()["error"] and any("No space left" in m for m in logs)
+    assert component(f).status()["active"]["state"] == "yellow"
+    feed.events.append(identified(3))
+    f.step()
+    assert _wait(lambda: s.got == [2, 3])
+    assert _wait(lambda: json.loads((tmp_path / "cursor.json").read_text()) == {"since": 3})
+    assert _wait(lambda: s.run_error is None) and s.status()["error"] is None
