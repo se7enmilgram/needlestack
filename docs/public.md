@@ -63,6 +63,28 @@ have them. The token is `NEEDLESTACK_PURGE_TOKEN`: an API token limited to purgi
 back (one check runs at start). `scan_s` > 0 adds a periodic check for writers that can't trigger one; it is off by
 default. The bundle itself is only read, and dot-files in it (`.git`) are never served.
 
+## What it enforces
+
+- **Operations.** Only those in `exposure.public_operations` answer (default: all of this component's); any other
+  path, or one of its operations left out of the list, is a 404. Admin and LAN operations can't be listed (a
+  load-time error), and component status is on `--status-listen` only.
+- **The client's address.** `X-Forwarded-For` counts only from a peer in `trusted_proxies`, and is read from the
+  right: the first address that isn't a trusted proxy is the client (anything left of it the client may have written).
+  That address is what web-api's request and vote limits, the presence and stream caps and the visit log see; the
+  caps and limits count an IPv6 address by its /64.
+- **Bodies** (every component, `needlestack.httpio`): at most 16 KiB here; a `Content-Length` that isn't a plain
+  non-negative number is a 400, too large a 413, a chunked body a 411. Whenever it answers without having read a
+  body, it closes the connection (`Connection: close`), so those bytes are never read as a next request.
+- **Slow clients** (every component): a request must arrive within 15 s. Streams (`/api/events`, `/live.mp3`) may
+  then wait up to 2 min on a listener that has stopped reading.
+- **Live followers** (`/api/events`): at most 500 at once (503 beyond). web-api takes at most 100.
+- **Streams** (`/live.mp3`): at most `max_streams` upstream connections at once, probes included, and 8 from one
+  network (503 beyond); a probe (`Range: bytes=0-N`, N < 64 KiB) is answered from the last probe's bytes for 30 s.
+- **Presence**: at most 1000 heartbeat ids counted at once and 20 from one network; more are answered 204 and not
+  counted. `listeners.changed` goes to web-api at most every 5 s; the count it ends on always follows.
+- **Requests and votes**: web-api's rules ([api.md](api.md), party.py): one vote per listener, at most 10 per
+  network per request, rate limits per network.
+
 ## Trust between public and web-api
 
 `NEEDLESTACK_PUBLIC_TOKEN`, set on both, is not an admin token: with it web-api believes the forwarded listener
@@ -96,7 +118,7 @@ Everything about who is listening and who visits the page happens here, the one 
   line at its last-seen time (`recovered`).
 - **Visits** (`visits`): the page sends one beacon per load (`postVisit` `{v, p, r}`: a random visitor id it keeps,
   the path, the referrer). Each is one private JSON line (`"event": "visit"`, with the address, user agent, `tailnet`
-  and `home`) in the service log, at most 20 a minute per address. Never an event, never served.
+  and `home`) in the service log, at most 20 a minute per address (an IPv6 /64). Never an event, never served.
 - **Play statistics** (`/api/plays.json`): the catalog's `getPlays`, kept here the way recently played is (re-read
   with `If-None-Match` a few seconds after a play is named, labelled or rejected, and every `recent_s`), served with
   its ETag and `Cache-Control: public, max-age=60`, so plays change on the page without a site publish.

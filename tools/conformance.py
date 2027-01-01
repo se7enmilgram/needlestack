@@ -95,7 +95,7 @@ def main():
     if a.config:
         try:
             cfg = vc.load_config(a.config)
-            results.append((True, "config", f"{a.config} loads; exposure={cfg['exposure']['kind']}, "
+            results.append((True, "config", f"{a.config} loads; public operations={len(cfg['exposure']['public_operations'])}, "
                                              f"recognizers={cfg['identifier']['recognizers']}"))
         except Exception as e:  # noqa: BLE001
             results.append((False, "config", str(e)))

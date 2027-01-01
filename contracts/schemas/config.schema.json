@@ -1043,14 +1043,6 @@
       "additionalProperties": false,
       "default": {},
       "properties": {
-        "kind": {
-          "enum": [
-            "none",
-            "tailscale-funnel",
-            "proxy"
-          ],
-          "default": "none"
-        },
         "public_operations": {
           "type": "array",
           "uniqueItems": true,
@@ -1070,7 +1062,7 @@
           "items": {
             "type": "string"
           },
-          "description": "operationIds reachable from the internet: the public component's (x-access=public, tested). Every other component is LAN or admin only."
+          "description": "operationIds the public component answers (x-access=public only; a load-time error otherwise); any other of its operations answers 404. Default: all of them. Every other component is LAN or admin only."
         },
         "cors_origins": {
           "type": "array",
