@@ -588,13 +588,12 @@ def trash_timer(svc, sleep=time.sleep):
 
 
 def make_handler(svc, token=None, comp=None):
-    from http.server import BaseHTTPRequestHandler
     from urllib.parse import parse_qs, unquote, urlsplit
+    from needlestack import httpio
     table = routes()
     comp = comp or component(svc)
 
-    class H(BaseHTTPRequestHandler):
-        protocol_version = "HTTP/1.1"
+    class H(httpio.Handler):
         server_version = "needlestack-archive/0"
 
         def log_message(self, fmt, *args):
@@ -634,11 +633,11 @@ def make_handler(svc, token=None, comp=None):
             if op["id"] == "listTakes":
                 kw["record_id"] = (query.get("record_id") or [""])[-1][:300]
             if op["request"]:
-                n = int(self.headers.get("Content-Length") or 0)
-                if n > 65536:
-                    return self._send(413, {"error": "too large"})
+                raw, bad = httpio.read_body(self, 65536)
+                if bad:
+                    return self._send(bad[0], {"error": bad[1]})
                 try:
-                    body = json.loads(self.rfile.read(n) or b"{}") if n else {}
+                    body = json.loads(raw) if raw else {}
                 except ValueError:
                     return self._send(422, {"error": "not JSON"})
                 bad = vc.errors(op["request"], body)

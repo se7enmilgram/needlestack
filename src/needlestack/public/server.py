@@ -22,7 +22,8 @@ listeners: it follows web-api's private event feed and gives the internet a trim
 - ``GET /...`` (getSite): the site bundle from ``[public] site_dir`` with Surrogate-Key / Surrogate-Control
   (site.py). Empty ``site_dir`` = the page lives elsewhere (GitHub Pages): 404 here.
 
-Component status (/component/...) is answered on ``--status-listen`` only, never on the public port.
+Component status (/component/...) is answered on ``--status-listen`` only, never on the public port. Of the above,
+only ``exposure.public_operations`` answer (404 otherwise); the limits are in docs/public.md "What it enforces".
 Tokens: NEEDLESTACK_PUBLIC_TOKEN (web-api trusts this component's X-Forwarded-For and its listeners.changed and
 listener.joined with it; it is not an admin token). NEEDLESTACK_PURGE_TOKEN for [public.purge]."""
 from __future__ import annotations
@@ -37,11 +38,11 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 from urllib.parse import urlsplit
 
 import needlestack.contracts as vc
-from needlestack import feeds
+from needlestack import feeds, httpio
 
 from .listeners import Listeners
 from .site import Site, surrogate_control
@@ -49,6 +50,7 @@ from .visits import Visits
 
 MAX_BODY = 16 * 1024
 PING_S = 15
+MAX_LIVE = 500         # /api/events followers: a thread each
 PRIVATE = ("play_id", "prep", "play_at", "track", "silent_since")
 PLAY_STATS = {"track.identified", "play.labelled", "play.rejected", "play.restored", "record.detached"}
 RECENT_DELAY_S = 5.0   # after an identification, ask the catalog this much later (it follows the feed every few s)
@@ -66,6 +68,10 @@ HLS_TYPES = {
     "ts": ("video/mp2t", (("Cache-Control", "public, max-age=3599, immutable"), ("Surrogate-Control", "max-age=3599"),
                           ("Surrogate-Key", "hls hls-segment")))}
 RANGE = re.compile(r"^bytes=(\d*)-(\d*)$")
+# operationIds by path, for exposure.public_operations (the rest: getHls, postPublicVote, getSite)
+GETS = {"/api/now": "getPublicNow", "/api/events": "getPublicEvents", "/live.mp3": "getStream",
+        "/recent.rss": "getRecent", "/api/plays.json": "getPublicPlays"}
+POSTS = {"/api/requests": "postPublicRequest", "/api/presence": "postPresence", "/api/visit": "postVisit"}
 
 
 def byte_range(header, size):
@@ -263,9 +269,12 @@ class Public:
             return json.loads(json.dumps(self.now)) if self.now is not None else None
 
     def subscribe(self):
+        """A live follower's queue, or None when MAX_LIVE already follow."""
         q = queue.Queue(maxsize=100)
         q.dead = False
         with self._lock:
+            if len(self._clients) >= MAX_LIVE:
+                return None
             self._clients.add(q)
         return q
 
@@ -328,9 +337,9 @@ def make_handler(pub: Public):
     cors = set(pub.cfg["exposure"]["cors_origins"])
     proxies = [ipaddress.ip_network(n, strict=False) for n in pub.cfg["public"]["trusted_proxies"]]
     ops = {(o["method"], o["path"]): o for o in vc.operations() if o["component"] == "public"}
+    exposed = set(pub.cfg["exposure"]["public_operations"])      # the rest of public's operations answer 404
 
-    class H(BaseHTTPRequestHandler):
-        protocol_version = "HTTP/1.1"
+    class H(httpio.Handler):
         server_version = "needlestack-public/0"
 
         def log_message(self, fmt, *args):
@@ -362,13 +371,7 @@ def make_handler(pub: Public):
             self._send(code, {"error": msg})
 
         def _ip(self):
-            peer = self.client_address[0]
-            try:
-                trusted = any(ipaddress.ip_address(peer) in n for n in proxies)
-            except ValueError:
-                trusted = False
-            fwd = (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
-            return fwd if trusted and fwd else peer
+            return httpio.client_ip(self.client_address[0], self.headers.get("X-Forwarded-For"), proxies)
 
         def _listener(self):
             from needlestack.webapi.party import LISTENER
@@ -376,14 +379,9 @@ def make_handler(pub: Public):
             return x if LISTENER.match(x) else None
 
         def _body(self, kind):
-            n = int(self.headers.get("Content-Length") or 0)
-            if n > MAX_BODY:
-                self._err(413, "body too large")
-                return None
-            try:
-                body = json.loads(self.rfile.read(n) or b"null")
-            except ValueError:
-                self._err(400, "body is not JSON")
+            body, bad = httpio.json_body(self, MAX_BODY)
+            if bad:
+                self._err(*bad)
                 return None
             if kind and vc.errors(kind, body):
                 self._err(422, "request doesn't match the contract")
@@ -407,6 +405,10 @@ def make_handler(pub: Public):
 
         def do_GET(self):
             path = urlsplit(self.path).path
+            op = GETS.get(path) or ("getHls" if path == "/hls" or path.startswith("/hls/") else
+                                    None if path.startswith(("/api/", "/component/")) else "getSite")
+            if op not in exposed:
+                return self._err(404, "no such operation")
             if path == "/api/now":
                 n = pub.public_now()
                 return self._send(200, n) if n is not None else self._err(503, "starting")
@@ -431,12 +433,16 @@ def make_handler(pub: Public):
 
         def do_POST(self):
             path = urlsplit(self.path).path
+            m = VOTE.match(path)
+            if (POSTS.get(path) or ("postPublicVote" if m else None)) not in exposed:
+                return self._err(404, "no such operation")
             if path == "/api/requests":
                 b = self._body(ops[("POST", "/api/requests")]["request"])
                 return b is None or self._send(*pub.forward("/requests", b, self._ip(), self._listener()))
-            m = VOTE.match(path)
             if m:
-                self._body(None)
+                _, bad = httpio.json_body(self, MAX_BODY)        # a vote has no body: any one is read, not forwarded
+                if bad:
+                    return self._err(*bad)
                 return self._send(*pub.forward(f"/requests/{m.group(1)}/vote", None, self._ip(), self._listener()))
             if path == "/api/presence":
                 b = self._body(ops[("POST", "/api/presence")]["request"])
@@ -507,6 +513,9 @@ def make_handler(pub: Public):
 
         def _sse(self):
             q = pub.subscribe()
+            if q is None:
+                return self._err(503, "too many following live: try again in a minute")
+            httpio.streaming(self)
             try:
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream")

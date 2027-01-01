@@ -13,10 +13,11 @@ import re
 import sys
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlsplit
 
 import needlestack.contracts as vc
+from needlestack import httpio
 
 from .service import PrintsService, err
 
@@ -39,8 +40,7 @@ def make_handler(svc: PrintsService, token=None, comp=None):
     table = routes()
     comp = comp or component(svc)
 
-    class H(BaseHTTPRequestHandler):
-        protocol_version = "HTTP/1.1"
+    class H(httpio.Handler):
         server_version = "needlestack-prints/0"
 
         def log_message(self, fmt, *args):
@@ -94,20 +94,14 @@ def make_handler(svc: PrintsService, token=None, comp=None):
                 if not query.get("record_id"):
                     return self._send(422, {"error": "record_id is required"})
                 kw["record_id"] = query["record_id"]
-            n = int(self.headers.get("Content-Length") or 0)
-            if op["request"]:
-                if n > MAX_JSON:
-                    return self._send(413, {"error": "body too large"})
-                try:
-                    body = json.loads(self.rfile.read(n) or b"null")
-                except ValueError:
-                    return self._send(400, {"error": "body is not JSON"})
+            if op["request"]:                            # (an unexpected body stays unread: the answer closes)
+                body, bad = httpio.json_body(self, MAX_JSON)
+                if bad:
+                    return self._send(bad[0], {"error": bad[1]})
                 errs = vc.errors(op["request"], body)
                 if errs:
                     return self._send(422, {"error": "request doesn't match the contract", "details": errs[:10]})
                 kw["body"] = body
-            elif n:
-                self.rfile.read(n)
             try:
                 code, out = getattr(svc, op["id"])(**kw)
             except Exception as e:

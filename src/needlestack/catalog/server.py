@@ -16,10 +16,11 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlsplit
 
 import needlestack.contracts as vc
+from needlestack import httpio
 
 from .feed import FeedFollower, http_fetch
 from .service import NOT_BUILT, CatalogService, Retry, err
@@ -46,8 +47,7 @@ def make_handler(svc: CatalogService, token=None, comp=None):
     comp = comp or component(svc)
     cors = set(svc.cfg["exposure"]["cors_origins"])
 
-    class H(BaseHTTPRequestHandler):
-        protocol_version = "HTTP/1.1"
+    class H(httpio.Handler):
         server_version = "needlestack-catalog/0"
 
         def log_message(self, fmt, *args):
@@ -104,13 +104,9 @@ def make_handler(svc: CatalogService, token=None, comp=None):
                 q = parse_qs(u.query)
                 kw.update({k: q[k][-1][:200] for k in QUERY[op["id"]] if k in q})
             if op["request"]:
-                n = int(self.headers.get("Content-Length") or 0)
-                if n > MAX_BODY:
-                    return self._send(413, {"error": "body too large"})
-                try:
-                    body = json.loads(self.rfile.read(n) or b"null")
-                except ValueError:
-                    return self._send(400, {"error": "body is not JSON"})
+                body, bad = httpio.json_body(self, MAX_BODY)
+                if bad:
+                    return self._send(bad[0], {"error": bad[1]})
                 errs = vc.errors(op["request"], body)
                 if errs:
                     return self._send(422, {"error": "request doesn't match the contract", "details": errs[:10]})

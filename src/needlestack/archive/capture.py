@@ -18,7 +18,9 @@ import json
 import os
 import subprocess
 import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
+
+from needlestack import httpio
 
 CHUNK = 44100 * 2 * 2 // 4          # 0.25 s of 44.1 kHz stereo s16le
 
@@ -59,7 +61,8 @@ def component(tap):
 def make_handler(tap: Tap, comp=None):
     comp = comp or component(tap)
 
-    class H(BaseHTTPRequestHandler):
+    class H(httpio.Handler):
+        protocol_version = "HTTP/1.0"                        # its answers are streams: they end when they close
         server_version = "needlestack-capture/0"
 
         def log_message(self, fmt, *args):
@@ -84,6 +87,7 @@ def make_handler(tap: Tap, comp=None):
             if self.path.split("?")[0] == "/encoded.mp3":
                 if getattr(tap, "encoder", None) is None:
                     return self._json(404, {"error": "the encoder is off ([capture] encode = false)"})
+                httpio.streaming(self)
                 return tap.encoder.serve_reader(self)
             if self.path != "/capture.pcm":
                 return self._json(404, {"error": "no such operation"})
@@ -93,6 +97,7 @@ def make_handler(tap: Tap, comp=None):
             if not tap.busy.acquire(blocking=False):
                 return self._json(409, {"error": "a session is already reading the input"})
             p = None
+            httpio.streaming(self)
             try:
                 p = tap.source(tap.device, tap.rate, tap.channels)
                 self.send_response(200)

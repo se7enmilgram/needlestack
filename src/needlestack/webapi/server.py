@@ -17,10 +17,11 @@ import os
 import queue
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 import needlestack.contracts as vc
+from needlestack import httpio
 
 import ipaddress
 import re
@@ -30,6 +31,7 @@ from .party import LISTENER, Party
 
 MAX_BODY = 64 * 1024
 PING_S = 15
+MAX_LIVE = 100                 # SSE followers (public, the console, outputs...): a thread each
 NOT_BUILT = set()
 PUBLIC_EVENTS = {"listeners.changed", "listener.joined"}
 REQ = re.compile(r"^/requests/([^/]{1,300})(/vote|/fill)?$")
@@ -88,9 +90,12 @@ class WebApi:
             return json.loads(json.dumps(self.now))
 
     def subscribe(self):
+        """A live follower's queue, or None when MAX_LIVE already follow."""
         q = queue.Queue(maxsize=1000)
         q.dead = False
         with self._lock:
+            if len(self._clients) >= MAX_LIVE:
+                return None
             self._clients.add(q)
         return q
 
@@ -127,8 +132,7 @@ def make_handler(api: WebApi, comp=None):
     proxies = [ipaddress.ip_network(n, strict=False) for n in api.cfg["web_api"]["trusted_proxies"]]
     ops = {(o["method"], o["path"]): o for o in vc.operations() if o["component"] == "web-api"}
 
-    class H(BaseHTTPRequestHandler):
-        protocol_version = "HTTP/1.1"
+    class H(httpio.Handler):
         server_version = "needlestack-webapi/0"
 
         def log_message(self, fmt, *args):       # quiet; errors still go to stderr via send_error paths
@@ -181,13 +185,8 @@ def make_handler(api: WebApi, comp=None):
         def _ip(self):
             """The listener's address: X-Forwarded-For only from the public component (its token) or a trusted
             proxy."""
-            peer = self.client_address[0]
-            try:
-                trusted = self._from_public() or any(ipaddress.ip_address(peer) in n for n in proxies)
-            except ValueError:
-                trusted = False
-            fwd = (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
-            return fwd if trusted and fwd else peer
+            return httpio.client_ip(self.client_address[0], self.headers.get("X-Forwarded-For"), proxies,
+                                    trust_peer=self._from_public())
 
         def _admin(self):
             auth = self.headers.get("Authorization") or ""
@@ -198,14 +197,9 @@ def make_handler(api: WebApi, comp=None):
 
         def _body(self, kind):
             """The JSON body checked against the operation's request schema; None after answering an error."""
-            n = int(self.headers.get("Content-Length") or 0)
-            if n > MAX_BODY:
-                self._err(413, "body too large")
-                return None
-            try:
-                body = json.loads(self.rfile.read(n) or b"null")
-            except ValueError:
-                self._err(400, "body is not JSON")
+            body, bad = httpio.json_body(self, MAX_BODY)
+            if bad:
+                self._err(*bad)
                 return None
             if kind:
                 errs = vc.errors(kind, body)
@@ -226,7 +220,9 @@ def make_handler(api: WebApi, comp=None):
                 b = self._body(ops[("POST", "/requests")]["request"])
                 return b is None or self._send(*p.add(self._ip(), self._listener(), b)) or True
             if method == "POST" and m and m.group(2) == "/vote":
-                self._body(None)
+                _, bad = httpio.json_body(self, MAX_BODY)       # a vote has no body: any one is read, then ignored
+                if bad:
+                    return self._err(*bad) or True
                 return self._send(*p.vote(self._ip(), self._listener(), m.group(1))) or True
             admin = (method == "DELETE" and m and not m.group(2)) or (method == "POST" and (
                 path in ("/party", "/party/requests") or (m and m.group(2) == "/fill")))
@@ -262,9 +258,9 @@ def make_handler(api: WebApi, comp=None):
             public = self._from_public()
             if not public and not self._admin():
                 return
-            body = self._body(None)
-            if body is None:
-                return
+            body, bad = httpio.json_body(self, MAX_BODY)
+            if bad:
+                return self._err(*bad)
             if public and (not isinstance(body, dict) or body.get("type") not in PUBLIC_EVENTS):
                 return self._err(403, "the public component may only post listeners.changed and listener.joined")
             try:
@@ -275,6 +271,9 @@ def make_handler(api: WebApi, comp=None):
 
         def _sse(self, since):
             q = api.subscribe()
+            if q is None:
+                return self._err(503, "too many following live")
+            httpio.streaming(self)
             try:
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream")

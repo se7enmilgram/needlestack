@@ -60,6 +60,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Too many following live",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
           }
         },
         "parameters": [
@@ -4726,6 +4736,16 @@
               "text/event-stream": {
                 "schema": {
                   "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Too many following live",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
                 }
               }
             }
