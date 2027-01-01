@@ -10,7 +10,7 @@ default_on = true
 url = "public"
 shared_secrets = ["NEEDLESTACK_PUBLIC_TOKEN"]   # web-api believes public with it (docs/public.md)
 needs = ["web_api", "catalog", "stream"]
-run = { module = "needlestack.public.server", port = 8094, url_port = 8095, args = ["--status-listen", "0.0.0.0:8095"] }
+run = { module = "needlestack.public.server", port = 8094, url_port = 8095, args = ["--status-listen", "0.0.0.0:8095"], writes = ["public.data"] }
 
 [[component.ask]]
 key = "public.site_dir"

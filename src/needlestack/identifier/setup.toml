@@ -14,7 +14,7 @@ commands = { git = "git", make = "make", gcc = "gcc", python3-config = "python3-
 notes = ["Olaf (the print engine, AGPL-3.0) isn't shipped with Needlestack: setup builds a pinned commit (needs git, make, gcc, python3-dev).",
          "Offline: give setup a copy of Olaf's repository with --olaf-src DIR (docs/minimal.md)."]
 ready = "needlestack.identifier.setup_checks:ready"   # no Olaf build: its unit waits
-run = { module = "needlestack.identifier.server", port = 8082, after = ["prints", "capture"], nice = 5 }
+run = { module = "needlestack.identifier.server", port = 8082, after = ["prints", "capture"], nice = 5, writes = ["identifier.data", "identifier.traces_dir", "identifier.side_state"], audio = true }
 
 [[component.ask]]
 key = "identifier.audio"

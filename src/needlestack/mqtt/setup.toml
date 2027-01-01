@@ -9,7 +9,7 @@ optional = true
 enable = "mqtt.enabled"
 needs = ["web_api", "catalog"]
 extras = ["mqtt"]
-run = { module = "needlestack.mqtt", port = 8189, args = ["--data", "{data}/mqtt"] }
+run = { module = "needlestack.mqtt", port = 8189, args = ["--data", "{data}/mqtt"], writes = [] }
 
 [[component.ask]]
 key = "mqtt.broker"

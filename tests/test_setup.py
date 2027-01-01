@@ -1023,3 +1023,94 @@ def test_setup_sh_installs_from_a_wheelhouse(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     log = (tmp_path / "pip.log").read_text().splitlines()
     assert log == [f"install -q --no-index --find-links {tmp_path / 'wheels'} -e {ROOT}"]
+
+
+# ---------- unit hardening and [setup] bind ----------
+
+FULL_ON_PURPOSE = {"publisher": "a git target pushes with the user's own ~/.ssh and ~/.gitconfig"}
+
+
+def test_every_write_key_is_a_config_path_and_every_unit_says_what_it_writes():
+    for c in S.manifests():
+        run = c.get("run")
+        if not run:
+            continue
+        if "writes" not in run:
+            assert c["name"] in FULL_ON_PURPOSE, f"{c['name']}: run.writes says what it writes (or ProtectSystem=full, on purpose)"
+            continue
+        for key in run["writes"]:
+            if "[]." in key:
+                lst, field = key.split("[].")
+                sch = S.key_schema(lst)
+                assert sch["type"] == "array" and field in sch["items"]["properties"], key
+            else:
+                assert S.key_schema(key)["type"] == "string", key
+    for name in FULL_ON_PURPOSE:
+        assert "writes" not in next(c for c in S.manifests() if c["name"] == name)["run"]
+
+
+def test_units_are_sandboxed_without_breaking_audio(box):
+    assert box(answers=SINGLE) == 0, box.out
+    data = box.conf.parent.parent / ".local/share/needlestack"
+    units = {p.name.removeprefix("needlestack-").removesuffix(".service"): p.read_text()
+             for p in (box.conf / "units").iterdir()}
+    for name, u in units.items():
+        assert "NoNewPrivileges=yes" in u and "PrivateTmp=yes" in u, name
+        assert "PrivateDevices" not in u and "DeviceAllow" not in u, name
+        assert "ProtectHome" not in u, name                   # the data directory is in home here
+    cat = units["catalog"]
+    assert "ProtectSystem=strict" in cat and f"ReadWritePaths=-{data}\n" in cat      # db, covers, backups: all under it
+    for name in ("capture", "identifier"):
+        assert "SupplementaryGroups=audio" in units[name]
+    assert "SupplementaryGroups" not in cat
+    if "publisher" in units:
+        assert "ProtectSystem=full" in units["publisher"] and "ReadWritePaths" not in units["publisher"]
+
+
+def _cfg(tmp_path, text):
+    f = tmp_path / "needlestack.toml"
+    f.write_text(text)
+    return W.Config(f)
+
+
+def test_write_paths_follow_the_config(tmp_path):
+    paths = W.Paths(env={"HOME": str(tmp_path / "home"), "NEEDLESTACK_DATA_DIR": "/srv/needlestack"})
+    mans = {c["name"]: c for c in S.manifests()}
+    cfg = _cfg(tmp_path, '[catalog]\ndb = "/srv/needlestack/catalog.sqlite3"\ncovers = "/srv/covers"\n'
+                         'backup_dir = "/mnt/backup disk/catalog"\n'
+                         '[archive]\nroot = "/mnt/archive"\nlibrary = "/mnt/archive/library"\n'
+                         '[sessions]\ndir = "/mnt/sessions"\n[recorder]\nincoming = "/mnt/archive/incoming"\n')
+    assert W.write_paths(mans["catalog"], cfg, paths) == [Path("/srv/covers"), Path("/srv/needlestack"),
+                                                          Path("/mnt/backup disk/catalog")]
+    assert W.write_paths(mans["archive"], cfg, paths) == [Path("/mnt/archive"), Path("/mnt/sessions"),
+                                                          Path("/srv/needlestack")]     # the library is inside the root
+    assert W.write_paths(mans["publisher"], cfg, paths) is None
+    h = W.hardening(mans["catalog"], cfg, paths)
+    assert 'ReadWritePaths=-/srv/covers -/srv/needlestack "-/mnt/backup disk/catalog"' in h
+    assert "ProtectHome=read-only" in h                       # nothing it writes is in home
+    rec = W.hardening(mans["recorder"], cfg, paths)
+    assert "SupplementaryGroups=audio" in rec and any(x.startswith("ReadWritePaths=") and "-/mnt/archive/incoming" in x
+                                                          for x in rec)
+    home = W.Paths(env={"HOME": str(tmp_path / "home")})
+    assert "ProtectHome=read-only" not in W.hardening(mans["catalog"], _cfg(tmp_path, ""), home)
+
+
+def test_setup_bind_replaces_every_address_in_the_units(box):
+    box(answers=SINGLE)
+    box.toml.write_text(box.toml.read_text() + '\n[setup]\nbind = "192.0.2.7"\n')
+    assert box("--yes", answers=SINGLE) == 0, box.out
+    units = [p.read_text() for p in (box.conf / "units").iterdir()]
+    assert all("0.0.0.0" not in u for u in units)
+    pub = (box.conf / "units/needlestack-public.service").read_text()
+    assert "--listen 192.0.2.7:8094 --status-listen 192.0.2.7:8095" in pub
+    cfg = box.cfg()
+    assert cfg["urls"]["catalog"] == "http://192.0.2.7:8081"           # it doesn't answer on 127.0.0.1 any more
+    assert cfg["console"]["components"]["catalog"] == "http://192.0.2.7:8081"
+
+
+def test_setup_bind_is_an_ipv4_address_or_empty(tmp_path):
+    with pytest.raises(vc.ContractError):
+        vc.load_config({"setup": {"bind": "lan.example"}})
+    assert vc.load_config({"setup": {"bind": "127.0.0.1"}})["setup"]["bind"] == "127.0.0.1"
+    assert vc.load_config({})["setup"]["bind"] == ""
+    assert W.listen_host(_cfg(tmp_path, "")) == "0.0.0.0" and W.local_host(_cfg(tmp_path, "")) == "127.0.0.1"

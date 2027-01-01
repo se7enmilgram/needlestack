@@ -10,7 +10,7 @@ enable = "ha.enabled"
 needs = ["web_api", "catalog", "public"]
 notes = ["Each webhook is a Home Assistant automation with a 'Webhook' trigger: Settings -> Automations -> Create.",
          "Leave any you don't want empty: each one that is set turns its output on (docs/ha.md)."]
-run = { module = "needlestack.ha", port = 8188, args = ["--data", "{data}/ha"] }
+run = { module = "needlestack.ha", port = 8188, args = ["--data", "{data}/ha"], writes = [] }
 
 [[component.ask]]
 key = "ha.page"

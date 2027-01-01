@@ -84,8 +84,31 @@ and then it isn't asked where a stream is. A stream added later with no encoder 
 | `~/.config/needlestack/needlestack.toml` | **edited in place**: only the keys asked about change, and a value equal to its default isn't written. Your comments and edits stay. An invalid file stops setup before any question. Where the console runs, `[console] components` is written each run: what runs here, and the other machine's components at the addresses you gave (not a stream elsewhere: it may be an Icecast mount) |
 | `~/.config/needlestack/secrets.env` | credentials (mode 600). The config names them as `env:NAME`. An admin token (and, where public runs, a public token) is made on the first run. |
 | `~/.config/needlestack/setup.state` | the role and the components on this machine |
-| `/etc/systemd/system/needlestack-<name>.service` | one unit per component, made from its manifest's `run` (`realtime`: fifo priority, for capture's encoder) |
+| `/etc/systemd/system/needlestack-<name>.service` | one unit per component, made from its manifest's `run` (`realtime`: fifo priority, for capture's encoder), sandboxed (below) |
 | `/etc/asound.conf` | only when you pick a sound card for capture and say yes (decision 108): the card shared through `dsnoop` as `turntable`, so capture, the recorder and a session can read it at once. One that's there already is shown first, defaults to no, and is kept beside it (`.before-needlestack-<date>`) |
+
+### The units
+
+Each unit runs as you, with `NoNewPrivileges=yes` and `PrivateTmp=yes`. Where the manifest's `run.writes` names
+everything the component writes, the unit gets `ProtectSystem=strict` and `ReadWritePaths=` the data directory plus
+those paths as configured (a database's directory, `backup_dir`, the archive root and library, the recorder's spool
+and incoming share, a console's `plan_file` directory...; a path that doesn't exist yet is skipped, `-`), and
+`ProtectHome=read-only` when none of them is in a home directory. The publisher has no `run.writes` (a git target
+pushes with your own `~/.ssh` and `~/.gitconfig`), so it gets `ProtectSystem=full`. Capture, the recorder and the
+identifier open the sound card: `SupplementaryGroups=audio`, and no `PrivateDevices`. After moving data to another
+disk, run `needlestack setup --yes` so the units follow.
+
+**Which address.** Units listen on every address (`--listen 0.0.0.0:PORT`), which a machine on a LAN needs. To
+listen on one address only, set it in `needlestack.toml` and run setup again:
+
+```toml
+[setup]
+bind = "127.0.0.1"        # a one-machine install nothing else reaches; or this machine's LAN address
+```
+
+It replaces `0.0.0.0` in every unit (public's status port too), and this machine's `[urls]`, `[console]
+components` and `--status` use it in place of 127.0.0.1. An IPv4 address; empty = every address. The panel reads its
+own `[panel] listen`. Compose ignores it: there, `NEEDLESTACK_<NAME>_BIND` decides ([ports.md](ports.md)).
 
 A component's `/data/...` defaults (the Compose layout) become paths in `~/.local/share/needlestack/`, and so do the
 keys its manifest `places` (hls's `/hls` becomes `<data>/hls`, and public on the same machine serves it:
@@ -142,6 +165,8 @@ Other component fields:
   offers nothing. A check, menu, suggestion or test sees `ctx.role` and `ctx.here` (the components on this machine).
 - `run.args`: may use `{data}`, `{port}` and `{cfg:section.key}`.
 - `run.url_port`: when its status port isn't its main port.
+- `run.writes`: the config keys naming what it writes besides the data directory (`table.list[].field` for each
+  table of a list); absent = `ProtectSystem=full`. `run.audio`: it opens the sound card.
 - `[[component.test]]`: an action offered after the questions, such as the level test.
 
 Checks live in the component's own package (`<package>/setup_checks.py`), next to the code that knows the API.

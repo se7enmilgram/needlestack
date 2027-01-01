@@ -9,7 +9,7 @@ optional = true
 url = "intake"
 needs = ["catalog"]
 extras = ["intake"]
-run = { module = "needlestack.intake.server", port = 8085 }
+run = { module = "needlestack.intake.server", port = 8085, writes = ["intake.data", "intake.backup_dir"] }
 
 [[component.ask]]
 key = "intake.reader.kind"

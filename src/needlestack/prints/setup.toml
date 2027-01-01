@@ -8,7 +8,7 @@ roles = ["single", "turntable"]
 url = "prints"
 needs = ["web_api"]
 extras = ["identifier"]
-run = { module = "needlestack.prints.server", port = 8087 }
+run = { module = "needlestack.prints.server", port = 8087, writes = ["prints.data", "prints.backup_dir"] }
 
 [[component.ask]]
 key = "prints.backup_dir"

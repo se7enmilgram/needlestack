@@ -6,7 +6,7 @@ summary = "The event log, now playing and requests: every other component talks 
 section = "web_api"
 roles = ["single", "server"]
 url = "web_api"
-run = { module = "needlestack.webapi.server", port = 8080 }
+run = { module = "needlestack.webapi.server", port = 8080, writes = ["web_api.db", "web_api.backup_dir"] }
 
 [[component.ask]]
 key = "web_api.requests"

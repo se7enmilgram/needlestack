@@ -48,7 +48,7 @@ HEADER = ("needlestack.toml, kept by `needlestack setup` (docs/setup.md). Edit f
 class Paths:
     def __init__(self, config=None, env=None):
         env = os.environ if env is None else env
-        home = Path(env.get("HOME") or Path.home())
+        home = self.home = Path(env.get("HOME") or Path.home())
         self.conf = Path(env.get("NEEDLESTACK_CONF_DIR") or home / ".config/needlestack")
         self.data = Path(env.get("NEEDLESTACK_DATA_DIR") or home / ".local/share/needlestack")
         self.toml = Path(config or env.get("NEEDLESTACK_CONFIG") or self.conf / "needlestack.toml")
@@ -590,16 +590,30 @@ def _ask_secret_list(ask, cfg, secrets, io, ctx):
 
 # ---------- the machine's components ----------
 
+def listen_host(cfg):
+    """Where this machine's units listen: [setup] bind, else every address."""
+    return (cfg.get("setup.bind") if cfg is not None else "") or "0.0.0.0"
+
+
+def local_host(cfg):
+    """How this machine's components reach each other: 127.0.0.1, or [setup] bind when it is another address (a
+    component listening only on the LAN address doesn't answer on 127.0.0.1)."""
+    h = listen_host(cfg)
+    return "127.0.0.1" if h == "0.0.0.0" else h
+
+
 def _here_url(comp, cfg=None):
-    """127.0.0.1 and the component's port, with the path of its [urls] default (the stream's /stream.mp3)."""
+    """This machine (local_host) and the component's port, with the path of its [urls] default (the stream's
+    /stream.mp3)."""
     path = urllib.parse.urlsplit(cfg.default(f"urls.{comp['url']}")).path if cfg is not None else ""
-    return f"http://127.0.0.1:{comp['run'].get('url_port', comp['run']['port'])}{path if path != '/' else ''}"
+    return f"http://{local_host(cfg)}:{comp['run'].get('url_port', comp['run']['port'])}{path if path != '/' else ''}"
 
 
-def _local(url, default_url):
-    """A Compose default (http://catalog:8081) on a one-machine install: the same port on 127.0.0.1."""
+def _local(url, default_url, cfg=None):
+    """A Compose default (http://catalog:8081) on a one-machine install: the same port on this machine."""
     u = urllib.parse.urlsplit(default_url)
-    return urllib.parse.urlunsplit((u.scheme, f"127.0.0.1:{u.port}" if u.port else "127.0.0.1", u.path, u.query, ""))
+    h = local_host(cfg)
+    return urllib.parse.urlunsplit((u.scheme, f"{h}:{u.port}" if u.port else h, u.path, u.query, ""))
 
 
 def choose(mans, state, role, named, io, cfg):
@@ -668,7 +682,7 @@ def ask_url(n, mans, here, role, cfg, io):
     key, cur = f"urls.{n}", cfg.get(f"urls.{n}")
     compose = cur == cfg.default(key)              # still the Compose name (http://catalog:8081): no use elsewhere
     if role == "single" or (role == "turntable" and p is None):    # a need nobody here provides: this machine
-        default = _local(cur, cur) if compose else cur
+        default = _local(cur, cur, cfg) if compose else cur
     else:
         default = "" if compose else cur
     who = f"the {p['name']} component" if p else _url_label(key, n)
@@ -771,7 +785,7 @@ def console_components(mans, here, role, cfg):
     """[console] components: what runs on this machine (at its status port), and on an install of several machines
     the components elsewhere that [urls] has an address for (asked by setup, or set by hand). Not the console itself,
     and not a stream elsewhere at another path than the component's (an Icecast mount isn't a component)."""
-    out = {c["name"]: f"http://127.0.0.1:{c['run'].get('url_port', c['run']['port'])}"
+    out = {c["name"]: f"http://{local_host(cfg)}:{c['run'].get('url_port', c['run']['port'])}"
            for c in mans if c["name"] in here and c.get("run") and c["name"] != "console"}
     if role == "single":
         return dict(sorted(out.items()))
@@ -803,11 +817,65 @@ def _arg(a, comp, cfg, paths):
     return f'"{v}"' if any(c.isspace() for c in v) else v
 
 
+HOME_DIRS = ("/home", "/root", "/run/user")
+
+
+def write_paths(comp, cfg, paths):
+    """What the unit may write under ProtectSystem=strict: the data directory and the paths its manifest's
+    run.writes keys name (a file's directory: SQLite writes its -wal beside it). None = its writes aren't all in
+    config (no run.writes): the unit gets ProtectSystem=full."""
+    run = comp["run"]
+    if "writes" not in run:
+        return None
+    vals = []
+    for key in run["writes"]:
+        if "[]." in key:
+            lst, field = key.split("[].")
+            vals += [t.get(field) for t in (cfg.get(lst) or []) if isinstance(t, dict)]
+        else:
+            vals.append(cfg.get(key))
+    out = [paths.data]
+    for v in vals:
+        if not isinstance(v, str) or not v.strip() or "://" in v:
+            continue                                   # unset (its default is under the data dir) or not a path
+        p = Path("/") / Path(v.strip()).expanduser()   # a unit runs in /: a relative path is under it
+        out.append(p.parent if p.suffix else p)
+    seen = []
+    for p in sorted({Path(os.path.normpath(p)) for p in out}, key=lambda p: (len(p.parts), str(p))):
+        if not any(p == q or q in p.parents for q in seen):
+            seen.append(p)
+    return seen
+
+
+def _under_home(p, paths):
+    return any(p == Path(h) or Path(h) in p.parents for h in (*HOME_DIRS, str(paths.home)))
+
+
+def hardening(comp, cfg, paths):
+    """systemd sandboxing that doesn't break the component: no new privileges, a private /tmp, the system read-only
+    but for what it writes (strict when run.writes says what that is, else full), home read-only when nothing it
+    writes is there, and the audio group for the sound card (never PrivateDevices)."""
+    rw = write_paths(comp, cfg, paths)
+    out = ["NoNewPrivileges=yes", "PrivateTmp=yes"]
+    if rw is None:
+        out.append("ProtectSystem=full")
+    else:
+        q = lambda p: f'"-{p}"' if any(c.isspace() for c in str(p)) else f"-{p}"    # noqa: E731 ("-": may be missing)
+        out += ["ProtectSystem=strict", "ReadWritePaths=" + " ".join(q(p) for p in rw)]
+        if not any(_under_home(p, paths) for p in rw):
+            out.append("ProtectHome=read-only")
+    if comp["run"].get("audio"):
+        out.append("SupplementaryGroups=audio")
+    return out
+
+
 def unit_text(comp, cfg, paths, here, user):
     run = comp["run"]
+    host = listen_host(cfg)
     args = [_arg(a, comp, cfg, paths) for a in run.get("args", [])]
+    args = [a.replace("0.0.0.0:", f"{host}:") for a in args]        # public's --status-listen
     if run.get("listen_arg", True):
-        args = ["--listen", f"0.0.0.0:{run['port']}"] + args
+        args = ["--listen", f"{host}:{run['port']}"] + args
     after = ["network-online.target"] + [n if "." in n else f"needlestack-{n}.service" for n in run.get("after", [])
                                          if "." in n or n in here]
     return "\n".join([
@@ -824,6 +892,7 @@ def unit_text(comp, cfg, paths, here, user):
         f"SyslogIdentifier=needlestack-{comp['name']}",
         *([f"Nice={run['nice']}"] if "nice" in run else []),
         *(["CPUSchedulingPolicy=fifo", f"CPUSchedulingPriority={run['realtime']}"] if "realtime" in run else []),
+        *hardening(comp, cfg, paths),
         "Restart=on-failure",
         "RestartSec=5",
         "",
@@ -948,7 +1017,7 @@ def status(mans, state, cfg, secrets, paths, io, probe=None):
         line = c["name"]
         if c.get("run"):
             port = c["run"].get("url_port", c["run"]["port"])
-            up = probe(f"http://127.0.0.1:{port}/component/status")
+            up = probe(f"http://{local_host(cfg)}:{port}/component/status")
             ok = ok and up
             line += f": {'up' if up else 'not answering'} (:{port})"
         sec = [a for a in c.get("ask", []) if a["kind"] == "secret"]
