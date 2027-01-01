@@ -8,6 +8,7 @@ import re
 import socket
 import threading
 import time
+import urllib.error
 import urllib.request
 
 import pytest
@@ -477,3 +478,75 @@ def test_a_raw_upload_and_an_empty_post_pass_the_cross_site_check():
     assert httpio.cross_site(H(**{"Content-Type": "application/json; charset=utf-8", "Content-Length": "2"})) is None
     assert httpio.cross_site(H(**{"Content-Type": "text/plain", "Content-Length": "2"}))[0] == 415
     assert httpio.cross_site(H(Origin="https://ok.example"), origins=("https://ok.example",)) is None
+
+
+# ---------- web-api away: listening goes on ----------
+
+def test_web_api_away_never_breaks_a_stream_or_a_heartbeat(rig):
+    """publish() let web-api's URLError out: a heartbeat's connection dropped with no answer, and a listener got the
+    200 headers and then no bytes at all."""
+    _, pub, base, port, _ = rig()
+    pub.web = "http://127.0.0.1:9"                           # nothing listens there: URLError on every call
+    pub.listeners.changed_every_s = 0
+    pub.listeners.opener = lambda req, timeout: Endless()
+    st, _, _ = call(base, "POST", "/api/presence", {"sid": "abcdefgh-away-1", "ev": "start", "t": "hls"},
+                    {"X-Forwarded-For": "198.51.100.40"})
+    assert st == 204
+    s = socket.create_connection(("127.0.0.1", port))
+    s.settimeout(3)
+    s.sendall(b"GET /live.mp3 HTTP/1.1\r\nHost: a\r\nX-Forwarded-For: 198.51.100.41\r\n\r\n")
+    got = b""
+    while len(got) < 100000:
+        d = s.recv(65536)
+        assert d, f"the stream ended after {len(got)} bytes"
+        got += d
+    s.close()
+    assert got.startswith(b"HTTP/1.1 200")
+
+
+def test_the_listeners_loop_outlives_web_api_and_sends_the_count_again():
+    """run() called recount() outside its try: one failed publish ended the thread for good; and a count that
+    didn't get there was never sent again."""
+    class Away(Exception):
+        pass
+
+    class Stop(BaseException):
+        pass
+
+    h = Host()
+    down = [True]
+    sent = h.publish
+
+    def publish(ev):
+        if down[0]:
+            raise Away("web-api away")
+        return sent(ev)
+    h.publish = publish
+    lis = L.Listeners(h, geo={}, asn={}, icecast_password="", changed_every_s=0, log=lambda m: None)
+    lis.poll_readers = lambda: None
+    assert lis.beat("198.51.100.50", {"sid": "abcdefgh-loop-1", "ev": "start", "t": "hls"}) == 204
+    ticks = []
+    lis.tick = lambda: ticks.append(1)
+
+    def sleep(s):
+        if len(ticks) >= 2:
+            raise Stop
+        down[0] = len(ticks) < 1                             # web-api is back after the first round
+    orig = L.time.sleep
+    L.time.sleep = sleep
+    try:
+        with pytest.raises(Stop):
+            lis.run()
+    finally:
+        L.time.sleep = orig
+    assert len(ticks) == 2 and [e["data"]["count"] for e in h.events] == [1]
+
+
+def test_publish_reports_instead_of_raising():
+    def call(base, method, path, body=None, headers=None, **k):
+        raise urllib.error.URLError("refused")
+    logs = []
+    pub = Public(vc.load_config({"public": {"data": "/nonexistent-needlestack"}}), public_token=PUBLIC, call=call,
+                 log=logs.append)
+    ev = {"v": 1, "type": "listeners.changed", "source": "public", "data": {"count": 1, "where": []}}
+    assert pub.publish(ev) is False and pub.publish(ev) is False and len(logs) == 1     # once per outage

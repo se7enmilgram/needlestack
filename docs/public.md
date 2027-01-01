@@ -86,6 +86,8 @@ default. The bundle itself is only read, and dot-files in it (`.git`) are never 
   network (503 beyond); a probe (`Range: bytes=0-N`, N < 64 KiB) is answered from the last probe's bytes for 30 s.
 - **Presence**: at most 1000 heartbeat ids counted at once and 20 from one network; more are answered 204 and not
   counted. `listeners.changed` goes to web-api at most every 5 s; the count it ends on always follows.
+- **web-api away**: streams, presence and visits go on; a count that didn't reach web-api is sent again (every 10 s)
+  until it does, and the failure is logged once per outage.
 - **Requests and votes**: web-api's rules ([api.md](api.md), party.py): one vote per listener, at most 10 per
   network per request, rate limits per network.
 

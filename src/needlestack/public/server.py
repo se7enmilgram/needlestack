@@ -126,6 +126,7 @@ class Public:
         self._lock = threading.Lock()
         self._clients = set()
         self._dirty = threading.Event()
+        self._publish_down = False
         self.listeners = Listeners(self, log=log, **({"opener": opener} if opener else {}))
         self.geo_dl = None
         if cfg["public"]["geoip_download"]:                  # decision 91: places data kept current here
@@ -153,13 +154,24 @@ class Public:
             return {"listeners": n.get("listeners", 0), "where": n.get("where", [])}
 
     def publish(self, event):
-        """listeners.changed / listener.joined -> web-api (the public token; it accepts nothing else from us)."""
+        """listeners.changed / listener.joined -> web-api (the public token; it accepts nothing else from us). -> False
+        when it didn't get there (the count is sent again later), None when there is nowhere to send it. Never
+        raises: web-api being away must not break a stream or a heartbeat."""
         if not self.token:
             self.log("public: no NEEDLESTACK_PUBLIC_TOKEN: listener counts stay here")
-            return
-        st, out = self.call(self.web, "POST", "/events", event, {"Authorization": f"Bearer {self.token}"})
+            return None
+        try:
+            st, out = self.call(self.web, "POST", "/events", event, {"Authorization": f"Bearer {self.token}"})
+        except Exception as e:                       # web-api away (URLError, timeout)
+            if not self._publish_down:               # once per outage, not once per retry
+                self.log(f"public: {event['type']} not sent: {type(e).__name__}: {e}")
+            self._publish_down = True
+            return False
+        self._publish_down = False
         if st >= 300:
             self.log(f"public: {event['type']} refused: {st} {out}")
+            return False if st >= 500 else None      # a refusal isn't retried: sending it again won't help
+        return True
 
     # ---------- following web-api ----------
     def refresh(self):
