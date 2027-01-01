@@ -309,7 +309,7 @@ def _play(rig, pid, seq, starts, secs):
     evs.append(("play.ended", {"play_id": pid, "duration_s": secs, "quality": "clean"}))
     for k, (ty, data) in enumerate(evs):
         body = {"v": 1, "seq": seq + k, "ts": "2026-12-23T23:00:00Z", "type": ty, "source": "test", "data": data}
-        rig.svc.store.db.execute("INSERT INTO feed(seq, type, play_id, body) VALUES (?,?,?,?)", (seq + k, ty, pid, json.dumps(body)))
+        rig.svc.store.feed_put(body)
 
 
 def test_answering_side_b_with_a_local_record_adds_side_b_from_the_play(off):

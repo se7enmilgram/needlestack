@@ -325,3 +325,51 @@ def test_a_replayed_log_changes_nothing(tmp_path, ans):
     svc.flush()
     assert svc.plays() == plays and len(svc.store.feed_all()) == n_feed
     assert [e["type"] for e in out.log[n_out:]] == [] and len(svc.listQuestions()[1]["questions"]) == (0 if ans else 1)
+
+
+def _side(feed, pid, at):
+    """One labelled side of UP on a feed: started, ended, labelled (three events)."""
+    for i, (typ, data) in enumerate([("play.started", {"play_id": pid}),
+                                     ("play.ended", {"play_id": pid, "duration_s": 60.0, "quality": "clean",
+                                                     "status": "labelled"}),
+                                     ("play.labelled", {"play_id": pid, "record_id": UP, "side": "A", "how": "local"})]):
+        feed.publish({"v": 1, "ts": f"2026-12-{at}T20:00:0{i}Z", "type": typ, "source": "identifier", "data": data})
+
+
+def _up_plays(svc):
+    return svc.plays()["records"].get(UP, {}).get("plays", 0)
+
+
+def test_a_new_log_reusing_seqs_keeps_its_plays(tmp_path):
+    """web-api's database was replaced: the new log hands out seqs 1.. again, for other events. They count."""
+    svc, _, _ = make(tmp_path)
+    own(svc)
+    old = FakeFeed()
+    _side(old, 50, "11")
+    FeedFollower(svc, old.since, log=lambda m: None).step()
+    assert _up_plays(svc) == 1
+    new = FakeFeed()                                          # another log id, seqs 1..6
+    _side(new, 51, "12")
+    _side(new, 52, "13")
+    FeedFollower(svc, new.since, log=lambda m: None).step()
+    assert _up_plays(svc) == 3 and len(svc.store.feed_all()) == 9
+    assert [e["data"]["play_id"] for e in svc.store.feed_all()] == [50] * 3 + [51] * 3 + [52] * 3   # the order read
+
+
+def test_an_older_copy_of_the_log_reusing_seqs_keeps_its_plays(tmp_path):
+    """The same log restored without its high-water file: the follower moves back to its end, and the seqs handed
+    out after that (already used for events it read before) are new events. They count."""
+    svc, _, _ = make(tmp_path)
+    own(svc)
+    feed = FakeFeed()
+    _side(feed, 50, "11")
+    _side(feed, 51, "12")
+    FeedFollower(svc, feed.since, log=lambda m: None).step()
+    assert _up_plays(svc) == 2
+    feed.log, feed._seq = feed.log[:3], 3                   # the copy ends after the first side
+    f = FeedFollower(svc, feed.since, log=lambda m: None)
+    f.step()
+    assert svc.store.kv_get("feed_seq") == "3"
+    _side(feed, 52, "13")                                     # seqs 4..6 again
+    f.step()
+    assert _up_plays(svc) == 3 and svc.store.kv_get("feed_seq") == "6"

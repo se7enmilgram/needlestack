@@ -32,7 +32,7 @@ def play(rig, pid, songs, start, end, secs, album=None):
     for k, (ty, data, ts) in enumerate(evs):
         seq = pid * 100 + k
         body = {"v": 1, "seq": seq, "ts": ts, "type": ty, "source": "test", "data": data}
-        rig.svc.store.db.execute("INSERT INTO feed(seq, type, play_id, body) VALUES (?,?,?,?)", (seq, ty, pid, json.dumps(body)))
+        rig.svc.store.feed_put(body)
 
 
 def looked(rig, key):

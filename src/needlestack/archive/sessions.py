@@ -547,10 +547,13 @@ class SessionService:
 
     def _collect(self, m):
         a, b = _epoch(m["started"]) - LAG_S - WINDOW_S, _epoch(m["stopped"])
-        since, out = int(m["seq_start"]), []
+        since, out, again = int(m["seq_start"]), [], True
         for _ in range(10000):
             page = self.events(since)
             evs = page.get("events", page) if isinstance(page, dict) else page
+            if again and not evs and isinstance(page, dict) and (page.get("last_seq") or 0) < since:
+                since, again = 0, False     # web-api's log was replaced during the session: read the new one (by time)
+                continue
             if not evs:
                 break
             out += [e for e in evs if a <= _epoch(e["ts"]) <= b]

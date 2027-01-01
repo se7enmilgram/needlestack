@@ -700,7 +700,7 @@ class CatalogService:
     RECENT_SCAN = 2000      # the newest identifications looked at: plenty for the 50 shown after collapsing repeats
 
     def recent_tracks(self, limit=50):
-        rows = self.store.db.execute("SELECT body FROM feed WHERE type = 'track.identified' ORDER BY seq DESC LIMIT ?",
+        rows = self.store.db.execute("SELECT body FROM feed WHERE type = 'track.identified' ORDER BY n DESC LIMIT ?",
                                      (self.RECENT_SCAN,)).fetchall()
         tracks = feeds.recent_tracks([json.loads(r["body"]) for r in reversed(rows)], limit=limit)
         version = hashlib.sha1(json.dumps(tracks, sort_keys=True).encode()).hexdigest()[:16]

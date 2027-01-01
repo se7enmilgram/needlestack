@@ -6,6 +6,7 @@ invalid (bad kind, duplicate track position, ...) is refused with a ContractErro
 from __future__ import annotations
 
 import functools
+import hashlib
 import json
 import sqlite3
 import threading
@@ -59,7 +60,8 @@ MIGRATIONS = [
     # 3: following web-api's feed (cursor, play events kept past web-api's retention), questions, label calls
     """
     CREATE TABLE kv (k TEXT PRIMARY KEY, v TEXT NOT NULL);
-    CREATE TABLE feed (seq INTEGER PRIMARY KEY, type TEXT NOT NULL, play_id INTEGER, body TEXT NOT NULL);
+    CREATE TABLE feed (n INTEGER PRIMARY KEY, ident TEXT NOT NULL UNIQUE, seq INTEGER NOT NULL, type TEXT NOT NULL,
+                       play_id INTEGER, body TEXT NOT NULL);       -- n: the order read, ident: what it says (feed_key)
     CREATE INDEX feed_play ON feed(play_id);
     CREATE TABLE questions (
       id      TEXT PRIMARY KEY,
@@ -313,23 +315,27 @@ class CatalogStore:
         self.db.execute("DELETE FROM kv WHERE k = ?", (k,))
 
     def feed_put(self, ev):
-        self.db.execute("INSERT OR IGNORE INTO feed(seq, type, play_id, body) VALUES (?,?,?,?)",
-                        (ev["seq"], ev["type"], ev["data"].get("play_id"), json.dumps(ev)))
+        """Keep an event, in the order read. An event is known by what it says (ts, type, source, data), not by its
+        seq: a replayed event is kept once, while a new log (or an older copy of web-api's) hands out seqs already
+        used for other events, and those are kept too. -> True if it was new."""
+        return self.db.execute("INSERT OR IGNORE INTO feed(ident, seq, type, play_id, body) VALUES (?,?,?,?,?)",
+                               (feed_key(ev), ev["seq"], ev["type"], ev["data"].get("play_id"),
+                                json.dumps(ev))).rowcount == 1
 
     def feed_all(self):
-        return [json.loads(r["body"]) for r in self.db.execute("SELECT body FROM feed ORDER BY seq")]
+        return [json.loads(r["body"]) for r in self.db.execute("SELECT body FROM feed ORDER BY n")]
 
     def prev_play(self, play_id):
         """The play that ended last before this one started (None if none)."""
-        r = self.db.execute("SELECT play_id FROM feed WHERE type = 'play.ended' AND play_id != ? AND seq < "
-                            "(SELECT MIN(seq) FROM feed WHERE play_id = ?) ORDER BY seq DESC LIMIT 1",
+        r = self.db.execute("SELECT play_id FROM feed WHERE type = 'play.ended' AND play_id != ? AND n < "
+                            "(SELECT MIN(n) FROM feed WHERE play_id = ?) ORDER BY n DESC LIMIT 1",
                             (play_id, play_id)).fetchone()
         return r["play_id"] if r else None
 
     def next_play(self, play_id):
         """The play that started first after this one ended (None if none)."""
-        r = self.db.execute("SELECT play_id FROM feed WHERE type = 'play.started' AND play_id != ? AND seq > "
-                            "(SELECT MAX(seq) FROM feed WHERE play_id = ?) ORDER BY seq LIMIT 1",
+        r = self.db.execute("SELECT play_id FROM feed WHERE type = 'play.started' AND play_id != ? AND n > "
+                            "(SELECT MAX(n) FROM feed WHERE play_id = ?) ORDER BY n LIMIT 1",
                             (play_id, play_id)).fetchone()
         return r["play_id"] if r else None
 
@@ -338,11 +344,11 @@ class CatalogStore:
         if not ts:
             return None
         r = self.db.execute("SELECT play_id FROM feed WHERE play_id IS NOT NULL AND json_extract(body, '$.ts') = ? "
-                            "ORDER BY seq LIMIT 1", (ts,)).fetchone()
+                            "ORDER BY n LIMIT 1", (ts,)).fetchone()
         return r[0] if r else None
 
     def feed_play(self, play_id):
-        return [json.loads(r["body"]) for r in self.db.execute("SELECT body FROM feed WHERE play_id = ? ORDER BY seq", (play_id,))]
+        return [json.loads(r["body"]) for r in self.db.execute("SELECT body FROM feed WHERE play_id = ? ORDER BY n", (play_id,))]
 
     # ---------- questions ----------
     def question_add(self, kind, prompt, play_id=None, record_id=None):
@@ -415,6 +421,12 @@ class CatalogStore:
 
     def cache_put(self, url, body):
         self.db.execute("INSERT OR REPLACE INTO cache(url, body, fetched) VALUES (?,?,?)", (url, body, _iso(self.clock())))
+
+
+def feed_key(ev):
+    """An event's identity in the catalog's feed: a hash of what it says, seq and v left out."""
+    what = {k: ev.get(k) for k in ("ts", "type", "source", "data")}
+    return hashlib.sha256(json.dumps(what, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
 def album_doc(r, play=None):
