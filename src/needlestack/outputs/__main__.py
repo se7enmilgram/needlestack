@@ -52,12 +52,17 @@ def component(follower, clock=time.time, name="outputs"):
         for s in follower.sinks:
             st = s.status()
             det.append((s.name, f"{st['need']}: {st['sent']} sent, {st['failed']} given up"
-                        + (f", {st['stale']} too old" if st["stale"] else "") + (f"; {st['error']}" if st["error"] else ""),
+                        + (f", {st['stale']} too old" if st["stale"] else "")
+                        + (f", {st['waiting']} waiting" if st.get("waiting") else "")
+                        + (f"; {st['error']}" if st["error"] else ""),
                         "yellow" if st["error"] else "green"))
             if st["error"]:
                 bad.append(s.name)
         if follower.error:
             return "red", f"the feed can't be read ({follower.error})", det
+        if getattr(follower, "held", None) is not None:
+            return "yellow", (f"{follower.held.name} has {follower.held.max_queue} events waiting: the feed isn't read "
+                              f"until it catches up"), det
         if bad:
             return "yellow", f"failing: {', '.join(bad)}", det
         if gap_reason:

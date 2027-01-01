@@ -4,6 +4,8 @@
 install). Both raise ``Unavailable`` when the store can't answer now (unreachable, 5xx: try later) and ``Rejected``
 for a 4xx. ``Building`` is one play being stored: prints go out in numbered batches from a sender thread (so a slow
 store never holds up the audio), retried until stored; a batch already stored is acknowledged, never added twice.
+``stop(timeout)`` gives up after ``timeout`` and hands back what the store never took (``left()``), for the caller
+to keep (the identifier's spool, or its resume file) and send later with ``requeue``.
 ``StagingBuilding`` keeps a play's recent prints for lookups and stores nothing (``[identifier] mode = "staging"``).
 """
 from __future__ import annotations
@@ -148,8 +150,9 @@ class LocalPrints:
 
 
 class Building:
-    """A play being stored. add() every chunk's prints (any thread may read recent()); flush(wait) pushes what's
-    queued; the sender retries a batch until the store takes it (a store restart loses nothing)."""
+    """A play being stored. add() every chunk's prints (any thread may read recent()); flush(wait, timeout) pushes
+    what's queued; the sender retries a batch until the store takes it (a store restart loses nothing) or until
+    stop() gives up; what was never taken is left()."""
 
     def __init__(self, client, play_id, step_s, next_seq=0, sync=False, log=print, retry_s=5.0):
         self.client, self.id, self.step_s, self.log = client, play_id, step_s, log
@@ -159,6 +162,9 @@ class Building:
         self.sync, self.retry_s = sync, retry_s
         self.q = None if sync else queue.Queue()
         self.failed = None            # the last delivery error (shown in status)
+        self.unsent = {}              # seq -> batch queued and not yet taken by the store
+        self._ulock = threading.Lock()
+        self._quit = threading.Event()
         if not sync:
             threading.Thread(target=self._sender, daemon=True, name=f"prints-{play_id}").start()
 
@@ -182,6 +188,8 @@ class Building:
         while self.pending:
             batch, self.pending = self.pending[:BATCH], self.pending[BATCH:]
             item = (self.seq, batch)
+            with self._ulock:
+                self.unsent[self.seq] = batch
             self.seq += 1
             if self.sync:
                 self._send(item)
@@ -190,20 +198,43 @@ class Building:
 
     def _send(self, item):
         seq, batch = item
-        while True:
+        while not self._quit.is_set():
             try:
                 self.client.add_prints(self.id, seq, batch)
                 self.failed = None
+                self._taken(seq)
                 return True
             except Unavailable as e:
                 self.failed = str(e)
                 if self.sync:
                     raise
-                time.sleep(self.retry_s)
+                self._quit.wait(self.retry_s)
             except Rejected as e:                       # 404/409: the play is gone or closed: nothing to retry
                 self.failed = str(e)
                 self.log(f"identifier: play {self.id}: batch {seq} refused ({e}); dropped")
+                self._taken(seq)
                 return False
+        return False                                    # stop() gave up: it stays in unsent
+
+    def _taken(self, seq):
+        with self._ulock:
+            self.unsent.pop(seq, None)
+
+    def left(self):
+        """-> [(seq, batch)] queued and never taken by the store, in order."""
+        with self._ulock:
+            return sorted(self.unsent.items())
+
+    def requeue(self, items):
+        """Batches a previous run never got stored (its resume file), sent before anything new."""
+        for seq, batch in items:
+            with self._ulock:
+                self.unsent[seq] = batch
+            self.seq = max(self.seq, seq + 1)
+            if self.sync:
+                self._send((seq, batch))
+            else:
+                self.q.put((seq, batch))
 
     def _sender(self):
         while True:
@@ -216,15 +247,29 @@ class Building:
             finally:
                 self.q.task_done()
 
-    def flush(self, wait=True):
+    def flush(self, wait=True, timeout=None):
+        """Queue what's pending; with wait, until the store has taken it all, at most timeout s. -> True when it has."""
         self._queue()
-        if wait and self.q is not None:
-            self.q.join()
+        if not wait or self.q is None:
+            return not self.unsent
+        end = None if timeout is None else time.monotonic() + timeout
+        with self.q.all_tasks_done:
+            while self.q.unfinished_tasks:
+                rem = None if end is None else end - time.monotonic()
+                if rem is not None and rem <= 0:
+                    return False
+                self.q.all_tasks_done.wait(rem)
+        return not self.unsent
 
-    def stop(self):
-        self.flush(wait=True)
-        if self.q is not None:
-            self.q.put(None)
+    def stop(self, timeout=None):
+        """Flush (at most timeout s), then end the sender. -> left(): what the store never took."""
+        try:
+            if not self.flush(wait=True, timeout=timeout):
+                self._quit.set()
+        finally:
+            if self.q is not None:
+                self.q.put(None)
+        return self.left()
 
 
 class StagingBuilding(Building):
@@ -236,8 +281,10 @@ class StagingBuilding(Building):
     def _queue(self):
         self.pending = []
 
-    def flush(self, wait=True):
+    def flush(self, wait=True, timeout=None):
         self.pending = []
+        return True
 
-    def stop(self):
+    def stop(self, timeout=None):
         self.pending = []
+        return []

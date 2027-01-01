@@ -191,8 +191,8 @@ def parser():
                    help="unfile (a filed take isn't that record): then leave it for Review, keep it as a session, or delete it")
     p = sub.add_parser("unfiled", help="recordings the archive hasn't filed under a record side, and why (decision 81)")
     g = p.add_mutually_exclusive_group()
-    g.add_argument("--accept", action="store_true", help="accept every one labelled with a record and side (bring a "
-                   "set-aside play back, file a too-long one anyway)")
+    g.add_argument("--accept", action="store_true", help="accept every one labelled with a record and side: bring "
+                   "a set-aside play back (as Review's Accept all; too-long ones are decided one at a time)")
     g.add_argument("--flush", action="store_true", help="delete every one nothing identified (no song heard, no record "
                    "named, not next to other recordings)")
     g.add_argument("--incomplete", action="store_true", help="delete every split side that didn't come out whole "
@@ -426,14 +426,17 @@ def recordings(a, base, tok, out, show):
             from needlestack.identifier import joins
             prints = getattr(a, "prints_base", None) or base
             if a.accept:
-                from needlestack.archive.keeper import side_limits
                 try:
-                    _, cat = call(getattr(a, "catalog_base", None) or base, "GET", "/catalog.json")
+                    cc, cat = call(getattr(a, "catalog_base", None) or base, "GET", "/catalog.json")
                 except Unreachable:
-                    cat = None
-                limit = side_limits(cat if isinstance(cat, dict) and "albums" in cat else {"albums": []})
-                todo = [(prints, "POST", f"/plays/{t['take']}/restore") if joins.acceptable(t, limit) == "restore"
-                        else (base, "POST", f"/takes/{t['take']}/file") for t in b["takes"] if joins.acceptable(t, limit)]
+                    cc, cat = 0, None
+                albums = cat["albums"] if cc == 200 and isinstance(cat, dict) and "albums" in cat else None
+                try:
+                    picked = joins.accept_all(b["takes"], albums)
+                except joins.CatalogUnknown as e:
+                    out.write(f"{e}\n")
+                    return 1
+                todo = [(prints, "POST", f"/plays/{t['take']}/restore", {}) for t in picked]
             else:
                 if a.incomplete:
                     picked = joins.incomplete(b["takes"])
@@ -447,10 +450,10 @@ def recordings(a, base, tok, out, show):
                         return 1
                     items = rv.get("items", []) if isinstance(rv, dict) else rv
                     picked = joins.flushable(b["takes"], {i["play_id"] for i in items if i.get("play_id") is not None})
-                todo = [(base, "DELETE", f"/takes/{t['take']}") for t in picked]
+                todo = [(base, "DELETE", f"/takes/{t['take']}", None) for t in picked]
             ok = bad = 0
-            for where, method, path in todo:
-                code, r = call(where, method, path, {} if method == "POST" else None, tok)
+            for where, method, path, body in todo:
+                code, r = call(where, method, path, body, tok)
                 if code in (200, 202):
                     ok += 1
                 else:

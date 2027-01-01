@@ -93,7 +93,7 @@ recording of … / deleted) instead of its buttons until the keeper makes it so,
 
 Two things at the top of Review do many at once (CLI `needlestack unfiled --accept` / `--flush`), each only on the recordings the page listed that still qualify, one operation each:
 
-- **Accept all** labelled recordings: a set-aside play with a record and side is brought back (`restorePlay`), unless it holds more music than that side can (the keeper's limit: a set that ended on that record isn't that side); too-long ones are left out (decision 88: decide each on its own card). Each such card also has its own Accept.
+- **Accept all** labelled recordings: a set-aside play with a record and side is brought back (`restorePlay`), unless it holds more music than that side can (the keeper's limit: a set that ended on that record isn't that side); too-long ones are left out (decision 88: decide each on its own card). Each such card also has its own Accept. The console and the CLI share one rule (`joins.accept_all`); when the catalog can't be read, neither accepts anything (the side lengths can't be checked) and each says so.
 - **Move to the trash** the recordings nothing identified: no song heard, no record named, not set aside by hand, not back to back with another recording (a silent piece between parts of one side is joined, not deleted), and no question about its play waiting in Review (decision 98: music no recognizer knows, a record that isn't on Discogs, is a person's to name). The confirmation says how many exist nowhere else and lists the takes with when and how long.
 The archive component needs `[sessions] dir` and `[site] timezone` (session ids are local time) besides `[archive]`.
 
@@ -193,7 +193,10 @@ The audio comes from the capture host's session tap, not from the stream, so a s
   more than 30 s in, the time before it gets its own chapter.
 - **Robust:** a dropped tap is retried every 2 s (`dropouts` counts them), and audio while it was down is simply
   absent. A restart of the sessions service resumes the session in a new part, and the parts are joined without
-  re-encoding. A session left running stops itself after `max_hours` (12).
+  re-encoding. A session left running stops itself after `max_hours` (12). The encoder dying (the sessions share
+  full or unmounted) is not a dropout: a new part is started after a backoff (2, 4, 8, 16 s); five deaths running (a
+  part that took a minute of audio resets the count) stop the session with the reason in `stopped_by`, what was
+  recorded is finished as usual, and the component is red until the next session starts.
 - **Separate:** takes, the keeper and the library export never read `sessions/`, and a session doesn't change
   what they record.
 
@@ -228,6 +231,12 @@ chunk length:
 - If the share is away, the mover retries every pass and says so once. The recorder never waits on it. A power cut
   loses only audio not yet shipped: at most the chunk being written and anything queued behind it.
 - Chunks with no manifest, from a discarded take or a crash mid-take, are swept from `incoming` after 6 hours.
+- **A recorder restart mid-take** leaves the file it was writing as a `.part`. At start the recorder finishes each
+  one it finds in the spool under a chunk name instead of writing over it: the chunk number it had (chunk mode; the
+  take's new chunks number on after it and after any of its chunks still in the spool), or a numbered partial
+  `take-T.c9NN.flac` (one FLAC per take). The take carries on in new files; its manifest names only those. Nothing
+  claims the earlier audio, so the mover ships it (a manifest never waits for it) and the keeper moves it to the
+  archive's trash as an orphan chunk after 6 hours, where it can still be fetched back. The log says which file.
 
 ### <a id="keeping-decision-104"></a>Keeping (decision 104)
 

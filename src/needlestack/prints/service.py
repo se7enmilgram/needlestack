@@ -35,7 +35,8 @@ class PrintsService:
         if store is None:
             Path(p["data"]).mkdir(parents=True, exist_ok=True)
             store = PrintStore(Path(p["data"]) / "prints.sqlite3", engine=p["engine"], keep=p["keep_per_side"],
-                               retain_days=p["retain_days"], pending_days=p["pending_days"], clock=clock,
+                               retain_days=p["retain_days"], pending_days=p["pending_days"],
+                               id_log_days=p["id_log_days"], clock=clock,
                                events=p["events"], speed_prior=p["speed_prior"], speed_prior_min=p["speed_prior_min"],
                                speed_prior_share=p["speed_prior_share"], segment_s=p["segment_s"])
         self.store = store

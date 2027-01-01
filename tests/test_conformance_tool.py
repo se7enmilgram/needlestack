@@ -77,3 +77,41 @@ def _targets(tmp_path, url):
     t = tmp_path / "targets.toml"
     t.write_text(f'[[check]]\nname = "stream"\nkind = "status"\nurl = "{url}"\ncontent_type = "audio/"\n')
     return t
+
+
+def test_an_sse_stream_that_only_pings_passes(tmp_path):
+    """A quiet install: no events in the backlog, so the first line web-api sends is a ping comment."""
+    import http.server
+    import threading
+
+    class Quiet(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            try:
+                self.wfile.write(b": ping\n\n")
+                self.wfile.flush()
+                threading.Event().wait(5)
+            except OSError:
+                pass
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Quiet)
+    srv.daemon_threads = True
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        url = f"http://127.0.0.1:{srv.server_address[1]}/events/stream"
+        r = run(tmp_path, f'[[check]]\nname = "sse"\nkind = "sse"\nurl = "{url}"\n')
+        assert r.returncode == 0 and "alive" in r.stdout, r.stdout + r.stderr
+    finally:
+        srv.shutdown()
+
+
+def test_the_sse_default_timeout_outlasts_web_apis_ping():
+    sys.path.insert(0, str(ROOT / "tools"))
+    import conformance
+    from needlestack.webapi.server import PING_S
+    assert conformance.SSE_TIMEOUT_S > PING_S

@@ -18,6 +18,8 @@
   position past the log's ``last_seq`` under the same log (a restored copy without its high-water file) moves back
   to ``last_seq``: what the copy holds up to there was already read. Consumers must take a replayed event
   calmly (the catalog stores events by seq; outputs' ``fresh(N)`` drops old news).
+- **Back-pressure**: a consumer with ``ready()`` answering False (its queue is full) stops the step before the next
+  event is offered to anyone; the follower reads on from there next step, so nothing is dropped. ``held`` says so.
 - Events are read tolerantly (``needlestack.contracts.receive_event``): unknown types are skipped; a broken one is
   logged and skipped. Both still advance the position.
 """
@@ -132,6 +134,7 @@ class Follower:
         self.first, self.raise_errors = first, raise_errors
         self.since = self.position.since()
         self.error, self.last_ok = None, None
+        self.held = None             # the consumer whose full queue stopped the last step, if one did
 
     @property
     def sinks(self):                 # the outputs' name for its consumers
@@ -148,7 +151,7 @@ class Follower:
 
     def step(self, max_pages=20):
         """Read what's new; -> events read. A feed error is kept in .error (raised too with raise_errors)."""
-        n = 0
+        n, held = 0, None
         try:
             if self.since is None:
                 self._start()
@@ -165,6 +168,9 @@ class Follower:
                     self.log(f"{self.name}: events {gap['from']}..{gap['to']} ({gap['n']}) were purged by web-api "
                              f"before they were read; carrying on after them")
                 for raw in evs:
+                    held = next((c for c in self.consumers if not getattr(c, "ready", lambda: True)()), None)
+                    if held is not None:
+                        break
                     try:
                         ev = vc.receive_event(raw)
                     except vc.ContractError as e:
@@ -177,8 +183,12 @@ class Follower:
                     self.position.save(since=self.since)
                     n += 1
                 last = page.get("last_seq")
-                if not evs or evs[-1]["seq"] >= int(last):
+                if held is not None or not evs or evs[-1]["seq"] >= int(last):
                     break
+            if held is not None and self.held is None:
+                self.log(f"{self.name}: {getattr(held, 'name', 'a consumer')} has a full queue; "
+                         f"reading the feed again when it catches up")
+            self.held = held
             self.error, self.last_ok = None, self.clock()
         except Exception as e:
             self.error = f"{type(e).__name__}: {e}"[:200]

@@ -3,12 +3,19 @@
 The identifier announces takes in a small state file (side.json: {"take", "state": building|closed, "status",
 "started", "record_id", "side", "replay"}); the identifier hears audio later than the raw input (it listens to the
 stream), so a take starts `pre_s` before its announcement (ring buffer) and ends `post_s` after it closes. Exact
-start/end come later from the loudness envelope (levels.trim)."""
+start/end come later from the loudness envelope (levels.trim).
+
+A recorder that stops mid-take (a restart, a crash) leaves its file as a ``.part``. At start, each one left in the
+spool is finished under a chunk name (``take-T.cNNN.flac``: in chunk mode the number it had, otherwise a numbered
+partial ``c9NN``) rather than overwritten, and in chunk mode the take's next chunks number on after it. No manifest
+ever claims it, so the mover ships it and the keeper moves it to the trash as an orphan chunk after ORPHAN_S: the
+audio from before the restart is kept there, not lost."""
 from __future__ import annotations
 
 import collections
 import json
 import os
+import re
 import subprocess
 import time
 from pathlib import Path
@@ -49,6 +56,33 @@ class Recorder:
         self.last = None                                   # {"take", "what", "at"}: the last take closed (status)
         self.device = None                                 # the input's name, for status
         self.finished = set()                              # takes already written (don't restart on a stale file)
+        self.resume_at = {}                                # take -> the chunk number its next chunk takes (after a restart)
+        self._recover()
+
+    def _recover(self):
+        """A .part in the spool at start is from a recorder that stopped mid-take: finish it under a chunk name (see
+        the module doc) so this run never overwrites it."""
+        for f in sorted(self.spool.glob("take-*.flac.part")):
+            m = re.fullmatch(r"take-(.+?)(?:\.c(\d{3}))?\.flac\.part", f.name)
+            if not m:
+                continue
+            take = m.group(1)
+            if m.group(2):
+                n = int(m.group(2))
+            else:
+                n = next((k for k in range(900 + int(self.clock()) % 100, 1000)
+                          if not (self.spool / self._name(take, k)).exists()), 999)
+            used = [int(x.group(1)) for x in (re.fullmatch(rf"take-{re.escape(take)}\.c(\d{{3}})\.flac(?:\.part)?", g.name)
+                                             for g in self.spool.glob(f"take-{take}.c*.flac*")) if x]
+            os.replace(f, self.spool / self._name(take, n))
+            if self.chunk_bytes and n < 900:
+                self.resume_at[take] = max([n, *used]) + 1
+            self.log(f"archive: take {take}: a recording was cut short (a restart?); its audio so far is kept as "
+                     f"{self._name(take, n)} (an orphan chunk: it goes to the archive's trash after a while)")
+
+    @staticmethod
+    def _name(take, n):
+        return f"take-{take}.c{n:03d}.flac"
 
     # ---------- the loop ----------
     def feed(self, pcm, state):
@@ -76,13 +110,13 @@ class Recorder:
         while self.pre and self.pre_bytes - len(self.pre[0]) >= self.pre_max:
             self.pre_bytes -= len(self.pre.popleft())
 
-    def _chunk_name(self, c, n):
-        return f"take-{c['take']}.c{n:03d}.flac"
-
     def _start_file(self, c):
         """Open the take's FLAC (or its next chunk) as a .part: the mover never touches a .part."""
         if self.chunk_bytes:
-            c["chunks"].append(self._chunk_name(c, len(c["chunks"]) + 1))
+            n = int(c["chunks"][-1][-8:-5]) + 1 if c["chunks"] else self.resume_at.get(c["take"], 1)
+            while (self.spool / self._name(c["take"], n)).exists() and n < 899:
+                n += 1                                 # a chunk of this take from before a restart: never over it
+            c["chunks"].append(self._name(c["take"], n))
             c["part"] = self.spool / (c["chunks"][-1] + ".part")
         else:
             c["part"] = self.spool / f"take-{c['take']}.flac.part"

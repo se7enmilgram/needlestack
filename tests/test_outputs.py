@@ -322,3 +322,76 @@ def test_a_side_played_twice_titles_the_stream_track_by_track(tmp_path):
 def vc_ts(e):
     from datetime import datetime
     return datetime.fromisoformat(e["ts"].replace("Z", "+00:00")).timestamp()
+
+
+# ---------- nothing queued is lost on a restart ----------
+def _wait(cond, n=200):
+    import time
+    for _ in range(n):
+        if cond():
+            return True
+        time.sleep(0.01)
+    return cond()
+
+
+class Gate(Sink):
+    """An async sink whose target is down until the gate opens."""
+    name = "gated"
+    retries = 0
+
+    def __init__(self, **kw):
+        self.got, self.gate = [], threading.Event()
+        super().__init__(log=lambda *a: None, **kw)
+
+    def handle(self, ev):
+        if not self.gate.wait(2):
+            raise OSError("down")
+        self.got.append(ev["seq"])
+
+
+def test_events_waiting_in_a_sink_are_delivered_after_a_restart_once_each(tmp_path):
+    feed = Feed([identified(1)])
+    (tmp_path / "cursor.json").write_text(json.dumps({"since": 1}))
+    slow, fast = Gate(), Collect()
+    f = Follower(feed, [slow, fast], data_dir=tmp_path, log=lambda *a: None)
+    feed.events += [identified(2), identified(3), identified(4)]
+    f.step()
+    assert [e["seq"] for e in fast.got] == [2, 3, 4] and f.since == 4
+    doc = json.loads((tmp_path / "cursor.json").read_text())
+    assert doc["since"] == 1 and doc["delivered"] == {"collect": 4}       # held at what the slow sink still has
+    # the runner stops here; the slow sink's events never went out
+    slow2, fast2 = Gate(), Collect()
+    slow2.gate.set()
+    f2 = Follower(feed, [slow2, fast2], data_dir=tmp_path, log=lambda *a: None)
+    f2.step()
+    assert fast2.got == []                                                 # it had them already
+    assert _wait(lambda: slow2.got == [2, 3, 4])
+    assert _wait(lambda: json.loads((tmp_path / "cursor.json").read_text()) == {"since": 4})
+
+
+def test_a_sink_that_gave_up_doesnt_hold_the_position(tmp_path):
+    feed = Feed([identified(1)])
+    (tmp_path / "cursor.json").write_text(json.dumps({"since": 0}))
+    s = Gate()
+    s.handle = lambda ev: (_ for _ in ()).throw(OSError("down"))
+    f = Follower(feed, [s], data_dir=tmp_path, log=lambda *a: None)
+    f.step()
+    assert _wait(lambda: s.failed == 1)
+    assert _wait(lambda: json.loads((tmp_path / "cursor.json").read_text())["since"] == 1)
+
+
+def test_a_full_sink_stops_the_follower_reading_instead_of_dropping(tmp_path):
+    feed = Feed([])
+    (tmp_path / "cursor.json").write_text(json.dumps({"since": 0}))
+    s = Gate()
+    s.max_queue = 2
+    logs = []
+    f = Follower(feed, [s], data_dir=tmp_path, log=logs.append)
+    feed.events = [identified(i) for i in range(1, 6)]
+    f.step()
+    assert f.since == 2 and f.held is s and "full queue" in logs[-1]
+    assert component(f).status()["active"]["state"] == "yellow"
+    s.gate.set()
+    assert _wait(lambda: s.waiting() == 0)
+    f.step()
+    assert _wait(lambda: s.got == [1, 2, 3, 4, 5]) and f.held is None

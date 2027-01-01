@@ -520,6 +520,12 @@
           "default": 365,
           "description": "Keep unlabelled plays this long."
         },
+        "id_log_days": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 90,
+          "description": "Keep the lookup log (id_log: every query and its answer) this long."
+        },
         "backup_dir": {
           "type": "string",
           "default": "",

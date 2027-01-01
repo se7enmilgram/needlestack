@@ -390,8 +390,12 @@ decision core above on live audio; these are the parts the sections above don't 
   clock never get each other's play. A key the store already knows is only reused by a resume.
 - **The store down when a side starts.** Prints and events wait (the store is asked every 5 s); when it answers, the
   events go out in order with the play's id. After a minute the play is identified but not stored.
-- **Closing** runs off the audio thread, retried for 15 minutes while the store is unreachable; `play.ended` carries
-  the status and quality the store decided. Plays under `retain_min_s` are rejected at once.
+- **Closing** runs off the audio thread, retried for 15 minutes while the store is unreachable (sending the play's
+  last prints included); `play.ended` carries the status and quality the store decided. Plays under `retain_min_s`
+  are rejected at once. Past the 15 minutes the prints the store never took and the close itself are kept in
+  `<data>/prints-spool/<play>.json` (`play.ended` says `pending`); the background loop sends them, then the close,
+  when the store answers (a split already done is never repeated). The store rejects a play left building an hour
+  (`abandon_stale`), so a store down longer than that loses the play: the spool file is dropped with a log line.
 - **Workers.** Lookups and recognizer calls run one at a time on a worker; the audio never waits for them. Events
   wait in the outbox (`<data>/outbox.sqlite3`; beyond `outbox_max` the oldest go).
 - **Guesses.** When every recognizer try failed and the record is known: `track.identified` with `method: guess`,
@@ -401,7 +405,9 @@ decision core above on live audio; these are the parts the sections above don't 
 - **Side state** (`[identifier] side_state`): the file the archive recorder follows (format from the earlier system:
   `take`, `state` building/closed, `status`, `record_id`, `side`, `quality`, `marks`).
 - **Restarts.** SIGTERM saves `<data>/resume.json`; a restart within `resume_max_gap` reopens the same play by its
-  key and moves its clock on by the audio missed.
+  key and moves its clock on by the audio missed. Prints still queued get 20 s to reach the store (sent with the
+  live loop's lock free); any the store didn't take are saved in the resume file (`unsent`) and sent first when the
+  play resumes.
 - **Recognizer plugins** declare `name`, `clip_s` (how much audio) and `offsets` (whether they say where in the song
   the clip starts: that enables the length schedule), and implement `identify(pcm, rate)`. `shazam` needs the
   `shazam` extra.

@@ -27,10 +27,13 @@ All are off by default ([config.md](config.md), `[outputs]`). With none enabled 
   [events.md](events.md)).
 - **One thread per sink.** `offer()` never blocks. A failed delivery is retried twice with a backoff, then dropped and
   counted; the sink goes on with the next event. A sink can be `latest_only` (only its newest waiting event
-  matters: the stream title).
-- Delivery is **at most once** across a restart: events already handed to a sink's queue but not yet delivered are
-  lost if the runner stops. Fine for titles, lights and notifications; an output that must not miss anything reads
-  the feed itself.
+  matters: the stream title). A sink's queue holds at most `max_queue` events (1000): when one is full the follower
+  stops reading the feed until it drains (status yellow, "… events waiting"), so nothing is dropped.
+- **Nothing queued is lost on a restart.** The position saved in `cursor.json` is held back to the oldest event a
+  sink still has waiting, and each sink's last finished seq is kept beside it (`delivered`, only while it is ahead
+  of the position). A restart reads from the held position again and hands each sink only what it hadn't finished.
+  Delivery is **exactly once** per sink except the one event a sink was delivering when the runner died, which it
+  may get twice (at least once for that one event). An event a sink gave up on counts as finished.
 
 ## Built in
 

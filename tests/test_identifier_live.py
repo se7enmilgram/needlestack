@@ -261,6 +261,96 @@ def test_a_store_that_is_down_when_a_play_starts_loses_nothing(tmp_path):
     assert fp > 0
 
 
+class SwitchPrints(LocalPrints):
+    """A store that goes away (add_prints / close_play / split_play Unavailable) while .down is set."""
+
+    def __init__(self, svc, live=None):
+        super().__init__(svc)
+        self.down, self.live, self.lock_free = False, live, []
+
+    def _check(self):
+        if self.live is not None:                           # is the live loop's lock free while we talk to the store?
+            import threading
+            got = []
+
+            def probe():
+                got.append(self.live.lock.acquire(timeout=0.5))
+                if got[0]:
+                    self.live.lock.release()
+            t = threading.Thread(target=probe)
+            t.start()
+            t.join()
+            self.lock_free.append(got[0])
+        if self.down:
+            raise Unavailable("prints unreachable: connection refused")
+
+    def add_prints(self, *a):
+        self._check()
+        return super().add_prints(*a)
+
+    def close_play(self, *a):
+        self._check()
+        return super().close_play(*a)
+
+    def split_play(self, *a):
+        self._check()
+        return super().split_play(*a)
+
+
+@pytest.mark.parametrize("sync", [True, False])
+def test_a_close_the_store_never_answers_is_spooled_and_sent_later(tmp_path, monkeypatch, sync):
+    from needlestack.identifier import live as live_mod
+    monkeypatch.setattr(live_mod, "CLOSE_GIVE_UP_S", 0.5)  # the budget, shortened: a sender thread gives up too
+    first = labelled_first_play(tmp_path)
+    prints = SwitchPrints(first.svc)
+    r = Rig(tmp_path, svc=first.svc, prints=prints, data=tmp_path / "id")
+    r.live.sync_prints = sync
+    b, _ = r.pcm(SEEDS[UP], 2)
+
+    def closer(fn):
+        prints.down = True                                  # the store goes away as the side ends
+        fn()
+    r.live.closer = closer
+    r.feed_bytes(b)
+    (end,) = r.ev("play.ended")
+    assert end["status"] == "pending"
+    spooled = list((tmp_path / "id" / "prints-spool").glob("*.json"))
+    assert len(spooled) == 1 and json.loads(spooled[0].read_text())["batches"]
+    pid = end["play_id"]
+    assert first.svc.store.one("SELECT status FROM plays WHERE id = ?", (pid,))[0] == "building"
+    assert r.live.send_spool() == 0 and spooled[0].exists()          # still down: kept
+    prints.down = False
+    assert r.live.send_spool() == 1 and not spooled[0].exists()
+    st, fp = first.svc.store.one("SELECT status, fp_count FROM plays WHERE id = ?", (pid,))
+    assert st == "labelled" and fp > 0
+    assert any("stored late from the spool" in x for x in r.logs)
+
+
+def test_suspend_sends_prints_outside_the_lock_and_keeps_what_the_store_missed(tmp_path):
+    first = labelled_first_play(tmp_path)
+    prints = SwitchPrints(first.svc)
+    r = Rig(tmp_path, svc=first.svc, prints=prints, data=tmp_path)
+    prints.live = r.live
+    b, _ = r.pcm(SEEDS[UP], 2)
+    n = int(RATE * WIN) * 2
+    cut = int(100 * RATE) * 2 // n * n
+    r.feed_bytes(b[:cut])
+    pid = r.ev("play.started")[0]["play_id"]
+    prints.down = True
+    prints.lock_free.clear()
+    assert r.live.play.building.pending                   # prints heard but not yet in a batch
+    r.live.suspend()
+    assert prints.lock_free and all(prints.lock_free)     # the store was called with live.lock free
+    saved = json.loads((tmp_path / "resume.json").read_text())
+    assert saved["unsent"] and saved["play_id"] == pid
+    before = first.svc.store.one("SELECT fp_count FROM plays WHERE id = ?", (pid,))[0]
+    prints.down, prints.live = False, None
+    r2 = Rig(tmp_path, svc=first.svc, prints=prints, data=tmp_path, now=r.now[0] + 5)
+    assert "RESUMED" in " ".join(r2.logs)
+    after = first.svc.store.one("SELECT fp_count FROM plays WHERE id = ?", (pid,))[0]
+    assert after > before                                  # the batch kept at shutdown went first
+
+
 class FakeShazam:
     """Answers from the side's ground truth: what's playing at the end of the clip, and the clip's offset."""
     name = "shazam"

@@ -279,6 +279,56 @@ def test_a_tap_that_never_answers_fails_the_session_honestly(tmp_path):
     assert "no audio" in r.svc.getSession(r.sid)[1]["error"]
 
 
+def _dying_encoder(rig, dies):
+    """An encoder whose ffmpeg dies (BrokenPipe on write) the first `dies` times it is started."""
+    started = []
+
+    def encoder(path):
+        started.append(path.name)
+        f = open(path, "wb")
+        dead = len(started) <= dies
+
+        class E:
+            def write(self, b):
+                if dead:
+                    raise BrokenPipeError(32, "Broken pipe")
+                f.write(b[:100])
+
+            def close(self):
+                f.close()
+        return E()
+    rig.svc.encoder = encoder
+    return started
+
+
+def test_an_encoder_that_dies_is_restarted_in_a_new_part_not_taken_for_a_dropout(tmp_path):
+    r = Rig(tmp_path, chunks=(2, 4))
+    started = _dying_encoder(r, dies=1)
+    r.start()
+    assert r.wait(lambda: r.svc.cur["audio_s"] >= 1.0 and r.svc.cur["connected"])
+    assert started == ["part-1.mp3", "part-2.mp3"] and r.svc.cur["dropouts"] == 0
+    r.svc.stopSession()
+    r.release.set()
+    assert r.wait(lambda: r.status() == "done")
+    assert r.muxed[0] == ["part-2.mp3"]                     # part 1 got nothing; part 2 carries on the session
+
+
+def test_an_encoder_that_keeps_dying_stops_the_session_red_with_the_reason(tmp_path):
+    r = Rig(tmp_path, chunks=(2, 2, 2, 2, 2, 2))
+    started = _dying_encoder(r, dies=99)
+    r.start()
+    assert r.wait(lambda: r.svc.cur is None and r.status() in ("done", "failed"))
+    assert len(started) == S.ENCODER_TRIES
+    m = r.svc.getSession(r.sid)[1]
+    assert "encoder failed 5 times" in m["stopped_by"] and "Broken pipe" in m["stopped_by"]
+    st = S.component(r.svc, tap=lambda: True).status()["active"]
+    assert st["state"] == "red" and "encoder failed" in st["reason"]
+    r.svc.clock = lambda: time.time() + 5                  # not the same second as the first
+    assert r.svc.startSession({})[0] == 201 and r.svc.failed is None       # a new session clears it
+    r.svc.stopSession()
+    r.release.set()
+
+
 def test_no_event_feed_means_no_session(tmp_path):
     def down():
         raise OSError("refused")

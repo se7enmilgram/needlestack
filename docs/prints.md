@@ -130,6 +130,7 @@ is used.
 | `keep_per_side` | 3 | labelled plays kept per side |
 | `retain_days` | 180 | rejected plays keep their prints this long (restorable) |
 | `pending_days` | 365 | unlabelled plays are kept this long |
+| `id_log_days` | 90 | the lookup log (`id_log`, every query and its answer) keeps this long; older rows go with the daily purge |
 | `backup_dir` / `backup_keep` | `<data>/backup` / 3 | daily backups |
 | `events` | true | announce plays on the feed; false for a second store holding a copy of a library, e.g. for a comparison identifier |
 | `MIN_SCORE` / `MIN_RATIO` | 15 / 4 | a confident match |

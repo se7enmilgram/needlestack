@@ -315,7 +315,6 @@ def cuts(m, tracks, loud):
     `loud` = loudness() of the take's FLAC. "cut" says how the song's START was found ("trim" for the first song).
     Boundaries are found left to right; each prediction is re-anchored on the last gap found, so a side ratio that is
     slightly off doesn't add up along the side."""
-    import numpy as np
     if not m.get("trim"):
         return {"why": "no music found in the take"}
     a, b, music_db, s = span(m, loud)
@@ -360,9 +359,8 @@ def split_side(flac, m, tracks):
     """cuts() for one take. Sides that can't be split still get their `span` (needle drop and run-out trimmed)."""
     if not m.get("trim"):
         return {"why": "no music found in the take"}
-    try:
-        import numpy  # noqa: F401
-    except ImportError:
+    import importlib.util
+    if importlib.util.find_spec("numpy") is None:
         return {"why": "numpy not installed (pip install needlestack[archive])"}
     return cuts(m, tracks, loudness(flac))
 
