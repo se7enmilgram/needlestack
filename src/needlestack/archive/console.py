@@ -66,11 +66,9 @@ def coming(c, names, by_take, tz):
 
 def bulk(live, csrf, albums, names, asked=(), tz="UTC"):
     """Review's bulk cards: accept every labelled set-aside recording, trash the incomplete / unidentified ones."""
-    from needlestack.archive.keeper import side_limits
     from needlestack.identifier import joins
-    limit = side_limits({"albums": albums or []})
     names_of = lambda t: f'{names.get(t["record_id"]) or t["record_id"]} side {t["side"]}'   # noqa: E731
-    ok = [t for t in live if joins.acceptable(t, limit) == "restore"]         # too-long ones: one at a time
+    ok = joins.accept_all(live, albums) if albums is not None else []         # no catalog: no Accept all
     gone, cut, out = joins.flushable(live, asked), joins.incomplete(live), []
 
     def bulk(action, label, items, confirm):
@@ -287,8 +285,9 @@ NAV = []                                                  # no page of its own: 
 
 
 def review_bulk(h, m, f):
-    """Accept every labelled recording, or delete every one nothing identified: only those the page listed
-    (`takes`) that still qualify now, one operation each (restorePlay / fileTake, deleteTake)."""
+    """Accept every labelled recording (joins.accept_all, the CLI's rule too), or delete every one nothing
+    identified: only those the page listed (`takes`) that still qualify now, one operation each (restorePlay,
+    deleteTake)."""
     from needlestack.identifier import joins
     con, what = h.con, m["what"]
     listed = {x for x in f.get("takes", "").split(",") if re.fullmatch(r"[A-Za-z0-9_-]{1,64}", x)}
@@ -298,11 +297,10 @@ def review_bulk(h, m, f):
     except Exception as ex:
         return h.go("/review?err=1&msg=" + urllib.parse.quote(f"The archive didn't answer: {ex}"))
     if what == "accept":
-        from needlestack.archive.keeper import side_limits
-        limit = side_limits({"albums": con.albums() or []})
-        todo = [(t, "restore") for t in takes if t["take"] in listed and joins.acceptable(t, limit) == "restore"]
-        calls = [("restorePlay", {"id": t["take"]}) if how == "restore" else ("fileTake", {"take": t["take"]})
-                 for t, how in todo]
+        try:
+            calls = [("restorePlay", {"id": t["take"]}) for t in joins.accept_all(takes, con.albums(), listed)]
+        except joins.CatalogUnknown as ex:
+            return h.go("/review?err=1&msg=" + urllib.parse.quote(f"Nothing accepted: {ex}."))
     else:
         pick = joins.incomplete if what == "trash-incomplete" else joins.flushable
         calls = [("deleteTake", {"take": t["take"]}) for t in pick(takes) if t["take"] in listed]

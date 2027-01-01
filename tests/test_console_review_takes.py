@@ -218,9 +218,8 @@ def test_the_cli_accepts_and_flushes_like_the_console(monkeypatch):
     monkeypatch.setattr(cli, "call", call)
     monkeypatch.setenv("NEEDLESTACK_ADMIN_TOKEN", "t")
     out = io.StringIO()
-    assert cli.main(["unfiled", "--accept"], out=out) == 0 and "accepted 2 of 2" in out.getvalue()
-    assert [(m, p) for _, m, p in sent] == [("POST", "/plays/1/restore"), ("POST", "/takes/2/file")]
-    assert sent[0][0] != sent[1][0]                     # restore goes to the prints store, file to the archive
+    assert cli.main(["unfiled", "--accept"], out=out) == 0 and "accepted 1 of 1" in out.getvalue()
+    assert [(m, p) for _, m, p in sent] == [("POST", "/plays/1/restore")]   # as the console: 2 (too long) by hand
     sent.clear()
     out = io.StringIO()
     assert cli.main(["unfiled", "--flush"], out=out) == 0 and "deleted 2 of 2" in out.getvalue()
@@ -269,3 +268,30 @@ def test_incomplete_sides_can_all_be_deleted(console):  # noqa: F811
     st, h, _ = console.req("POST", "/review/trash-incomplete", {"csrf": console.csrf(), "takes": "8,3"})
     assert st == 303 and "Moved%201" in h["Location"]
     assert [c[:2] for c in console.fake.calls[n:] if c[0] == "DELETE"] == [("DELETE", "/takes/8")]
+
+
+def test_accept_all_refuses_without_the_catalog_in_the_cli_and_the_console(monkeypatch, console):  # noqa: F811
+    import io
+    from needlestack import cli
+    sent = []
+
+    def call(base, method, path, body=None, token=None, timeout=900):
+        if path == "/incoming":
+            return 200, {"takes": MIX}
+        if path == "/catalog.json":
+            raise cli.Unreachable("catalog: connection refused")
+        sent.append((method, path))
+        return 200, {}
+    monkeypatch.setattr(cli, "call", call)
+    monkeypatch.setenv("NEEDLESTACK_ADMIN_TOKEN", "t")
+    out = io.StringIO()
+    assert cli.main(["unfiled", "--accept"], out=out) == 1
+    assert "the catalog didn't answer" in out.getvalue() and sent == []
+    import time as _t
+    console.fake.incoming = {"takes": MIX}
+    console.con._catalog = (_t.time(), None)              # the catalog can't be read
+    console.login()
+    n = len(console.fake.calls)
+    st, h, _ = console.req("POST", "/review/accept", {"csrf": console.csrf(), "takes": "1"})
+    assert st == 303 and "Nothing%20accepted" in h["Location"]
+    assert not [c for c in console.fake.calls[n:] if c[0] == "POST"]

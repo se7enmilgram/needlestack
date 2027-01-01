@@ -104,6 +104,24 @@ def acceptable(t, limit=None):
     return None
 
 
+class CatalogUnknown(Exception):
+    """The catalog couldn't be read: the side lengths a bulk accept checks against are unknown."""
+
+
+def accept_all(takes, albums, listed=None):
+    """"Accept all" (Review's bulk card and `needlestack unfiled --accept`, one rule): the set-aside takes labelled
+    with a record and side whose music fits that side, to be brought back (restorePlay). Too-long takes are never in
+    it (decide each on its own card, decision 88). albums = the catalog's records; None (the catalog didn't answer)
+    raises CatalogUnknown: without the side lengths a set that ended on a record would be accepted as that side.
+    listed = only these take ids (what the page showed)."""
+    if albums is None:
+        raise CatalogUnknown("the catalog didn't answer: each take's length can't be checked against its side, "
+                             "so nothing was accepted")
+    from needlestack.archive.keeper import side_limits
+    limit = side_limits({"albums": albums})
+    return [t for t in takes if (listed is None or t["take"] in listed) and acceptable(t, limit) == "restore"]
+
+
 def flushable(takes, asked=()):
     """Takes nothing identified (no song heard, no record named, not set aside by hand) that aren't back to back with
     other takes (a silent piece between parts of one side is joined, not deleted). asked = plays Review has a question

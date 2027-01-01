@@ -93,7 +93,7 @@ recording of … / deleted) instead of its buttons until the keeper makes it so,
 
 Two things at the top of Review do many at once (CLI `needlestack unfiled --accept` / `--flush`), each only on the recordings the page listed that still qualify, one operation each:
 
-- **Accept all** labelled recordings: a set-aside play with a record and side is brought back (`restorePlay`), unless it holds more music than that side can (the keeper's limit: a set that ended on that record isn't that side); too-long ones are left out (decision 88: decide each on its own card). Each such card also has its own Accept.
+- **Accept all** labelled recordings: a set-aside play with a record and side is brought back (`restorePlay`), unless it holds more music than that side can (the keeper's limit: a set that ended on that record isn't that side); too-long ones are left out (decision 88: decide each on its own card). Each such card also has its own Accept. The console and the CLI share one rule (`joins.accept_all`); when the catalog can't be read, neither accepts anything (the side lengths can't be checked) and each says so.
 - **Move to the trash** the recordings nothing identified: no song heard, no record named, not set aside by hand, not back to back with another recording (a silent piece between parts of one side is joined, not deleted), and no question about its play waiting in Review (decision 98: music no recognizer knows, a record that isn't on Discogs, is a person's to name). The confirmation says how many exist nowhere else and lists the takes with when and how long.
 The archive component needs `[sessions] dir` and `[site] timezone` (session ids are local time) besides `[archive]`.
 
