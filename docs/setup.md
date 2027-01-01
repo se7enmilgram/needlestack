@@ -18,6 +18,11 @@ After the first run, `needlestack setup ...` does the same as `./setup.sh ...`.
 - `--answers FILE` answers by id, from a TOML or JSON table (see below).
 - `--dry-run` changes nothing outside the config directory. It writes the units to `~/.config/needlestack/units/`
   and prints the sudo, systemd and pip steps.
+- `--offline`, `--wheels DIR` and `--olaf-src DIR` install without the internet: no check calls out, pip uses only the
+  wheels in DIR, and Olaf is built from a local copy of its repository ([minimal.md](minimal.md)).
+
+A minimal, fully offline install on one Raspberry Pi (local prints only, manual cataloguing, no stream, no archive)
+is one answers file: `./setup.sh --answers examples/minimal-offline.answers.toml` ([minimal.md](minimal.md)).
 
 ## Roles
 
@@ -65,13 +70,18 @@ not started (and stopped, if an earlier run started it), and setup lists what's 
       ! identifier not started: it needs Olaf. Run `needlestack setup identifier` and answer yes to the build ...
 
 The identifier needs Olaf (`[identifier] olaf_dir`), which setup builds when you say yes; the build tools (git,
-make, gcc, python3-dev) are offered through apt first.
+make, gcc, python3-dev) are offered through apt first. It builds the pinned commit (the full 40-character id) and
+checks `git rev-parse HEAD` against it; offline, from `--olaf-src DIR` or a clone already in `<data>/src/Olaf`.
+
+Capture's MP3 encoder (`[capture] encode`) is asked too: yes by default when the stream runs here or the install
+has other machines, no on a single machine without it. The identifier's `audio` defaults to `device` there as well,
+and then it isn't asked where a stream is. A stream added later with no encoder to read waits, and says so.
 
 ## What it writes
 
 | File | What |
 |---|---|
-| `~/.config/needlestack/needlestack.toml` | **edited in place**: only the keys asked about change, and a value equal to its default isn't written. Your comments and edits stay. An invalid file stops setup before any question. |
+| `~/.config/needlestack/needlestack.toml` | **edited in place**: only the keys asked about change, and a value equal to its default isn't written. Your comments and edits stay. An invalid file stops setup before any question. Where the console runs, `[console] components` is written each run: what runs here, and the other machine's components at the addresses you gave (not a stream elsewhere: it may be an Icecast mount) |
 | `~/.config/needlestack/secrets.env` | credentials (mode 600). The config names them as `env:NAME`. An admin token (and, where public runs, a public token) is made on the first run. |
 | `~/.config/needlestack/setup.state` | the role and the components on this machine |
 | `/etc/systemd/system/needlestack-<name>.service` | one unit per component, made from its manifest's `run` (`realtime`: fifo priority, for capture's encoder) |
@@ -118,14 +128,18 @@ Other component fields:
 - `enable`: a boolean key set to true while the component runs here.
 - `follows`: another component; "run it here?" defaults to yes when that one runs here (the publisher follows
   public).
+- `needs_when`: [urls] key = a `when` expression, for a need that depends on an answer; asked after the component's
+  questions (the identifier needs the stream only with `identifier.audio = "stream"`).
 - `extras`: pip extras the component needs; `extras_when`: extra = a `when` expression (the identifier's `shazam`).
 - `commands`: programs it needs, each with its apt package (`python3-config = "python3-dev"` for Python's headers).
 - `places`: keys whose default is a Compose mount outside `/data` (`/hls`): under setup, `<data>/<name>`.
 - `links`: another component's key set from one of this one's when both run here (`public.hls_dir = hls.dir`).
 - `shared_secrets`: tokens every machine shares, like the admin token (public's `NEEDLESTACK_PUBLIC_TOKEN`).
 - `ready`: `fn(ctx)` -> None, or what's left (`"not started: ..."`): the unit is written but not started until it's
-  ready, and setup says so at the end (the identifier without Olaf).
+  ready, and setup says so at the end (the identifier without Olaf, the stream without an encoder to read).
 - `notes`: printed before the questions.
+- An ask's `suggest` may return `False` (capture's encoder on a single machine without a stream); `None` or `""`
+  offers nothing. A check, menu, suggestion or test sees `ctx.role` and `ctx.here` (the components on this machine).
 - `run.args`: may use `{data}`, `{port}` and `{cfg:section.key}`.
 - `run.url_port`: when its status port isn't its main port.
 - `[[component.test]]`: an action offered after the questions, such as the level test.
@@ -162,9 +176,10 @@ The contract tests ([`tests/test_setup.py`](../tests/test_setup.py)) check that:
 
 ## Answers files
 
-Ids: a config key (`site.title`; a table-list takes the whole list), a secret's env name (`NEEDLESTACK_DISCOGS_TOKEN`; a list for a secret-list
-prefix such as `NEEDLESTACK_WEBHOOK_`), `role`, `component:NAME` (true/false), `url:NAME`, `test:NAME.ID`, and
-`apt`.
+[`examples/minimal-offline.answers.toml`](../examples/minimal-offline.answers.toml) is a whole install's worth
+([minimal.md](minimal.md)). Ids: a config key (`site.title`; a table-list takes the whole list), a secret's env name (`NEEDLESTACK_DISCOGS_TOKEN`; a list for a secret-list
+prefix such as `NEEDLESTACK_WEBHOOK_`), `role`, `component:NAME` (true/false), `url:NAME`, `test:NAME.ID`,
+`apt`, and a check's own yes/no such as `identifier.olaf_dir:build` (build Olaf without asking).
 
 ```toml
 role = "turntable"

@@ -1,0 +1,55 @@
+# What `./setup.sh --answers examples/minimal-offline.answers.toml` writes (docs/minimal.md), for a user `pi` who
+# named the site "Our Records", is in America/Denver and picked a USB sound card as the input. Everything not here is
+# its default (docs/config.md). Secrets (the admin token, the console passphrase) are in secrets.env, not here.
+# A test checks that setup still writes exactly this (tests/test_setup.py).
+
+# Every component is on this machine. No stream, public, hls, recorder, archive or sessions entry: none runs.
+[urls]
+web_api = "http://127.0.0.1:8080"
+catalog = "http://127.0.0.1:8081"
+prints = "http://127.0.0.1:8087"
+capture = "http://127.0.0.1:8084"
+identifier = "http://127.0.0.1:8082"
+intake = "http://127.0.0.1:8085"
+
+[site]
+title = "Our Records"
+timezone = "America/Denver"
+
+[web_api]
+db = "/home/pi/.local/share/needlestack/events.sqlite3"
+
+[catalog]
+db = "/home/pi/.local/share/needlestack/catalog.sqlite3"
+covers = "/home/pi/.local/share/needlestack/covers"
+lookups = []          # no MusicBrainz, Discogs, Apple or Wikipedia: you type the details
+artwork = []          # and add covers from your own photos
+
+[prints]
+data = "/home/pi/.local/share/needlestack/prints"
+
+[capture]
+device = "turntable"  # the card, shared through dsnoop in /etc/asound.conf (decision 108)
+encode = false        # no MP3 encoder: nothing reads /encoded.mp3 without a stream
+
+[identifier]
+data = "/home/pi/.local/share/needlestack/identifier"
+audio = "device"      # listens to [capture] device itself, not a stream
+olaf_dir = "/home/pi/.local/share/needlestack/olaf"
+# recognizers = [] (the default): only your own prints name a song
+
+[intake]
+data = "/home/pi/.local/share/needlestack/intake"
+# [intake.reader] kind = "manual" (the default): you type what the label says
+
+[console]
+plan_file = "/home/pi/.local/share/needlestack/console/plan.json"
+
+# What the console's Components page shows: what runs here (setup writes it each run).
+[console.components]
+capture = "http://127.0.0.1:8084"
+catalog = "http://127.0.0.1:8081"
+identifier = "http://127.0.0.1:8082"
+intake = "http://127.0.0.1:8085"
+prints = "http://127.0.0.1:8087"
+web-api = "http://127.0.0.1:8080"

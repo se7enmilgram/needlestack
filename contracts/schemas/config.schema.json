@@ -571,7 +571,6 @@
         "lookups": {
           "type": "array",
           "uniqueItems": true,
-          "minItems": 1,
           "default": [
             "musicbrainz"
           ],
@@ -584,12 +583,11 @@
               "wikipedia"
             ]
           },
-          "description": "Where record details (tracklist, lengths, year, genre) come from, in order of preference: for each field the first source that has it wins. MusicBrainz is the default and the fallback."
+          "description": "Where record details (tracklist, lengths, year, genre) come from, in order of preference: for each field the first source that has it wins. MusicBrainz is the default. [] = offline: no source is ever asked anything (no names, links, details or covers), the catalog makes no outbound calls, and records are added by hand (addRecord with sides, or intake filed as printed)."
         },
         "artwork": {
           "type": "array",
           "uniqueItems": true,
-          "minItems": 1,
           "default": [
             "musicbrainz"
           ],
@@ -602,7 +600,7 @@
               "wikipedia"
             ]
           },
-          "description": "Cover art sources in order of preference (musicbrainz = Cover Art Archive; wikipedia = the article's lead image)."
+          "description": "Cover art sources in order of preference (musicbrainz = Cover Art Archive; wikipedia = the article's lead image). [] = no covers are fetched (your intake photo can still be the cover)."
         },
         "contact": {
           "type": "string",

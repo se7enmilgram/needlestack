@@ -10,6 +10,7 @@ default_on = true
 url = "stream"
 needs = ["capture"]
 notes = ["Readers (the identifier, public, hls, the relay) use [urls] stream = this component's /stream.mp3."]
+ready = "needlestack.stream.setup_checks:ready"   # capture here must encode, unless there's another upstream
 run = { module = "needlestack.stream.server", port = 8092 }
 
 [[component.ask]]

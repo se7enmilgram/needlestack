@@ -100,6 +100,125 @@
         }
       }
     },
+    "manual_track": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "title"
+      ],
+      "description": "One track typed by hand.",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "n": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16,
+          "description": "Its position as printed (A1, B, 7). Absent: the side letter and its number on the side (A1, A2), or just the letter for a 7\"/10\" side with one track."
+        },
+        "length_s": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 10800,
+          "description": "Seconds; optional."
+        }
+      }
+    },
+    "manual_side": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "One side's tracks, typed by hand: a list, or text with one track per line (an optional position in front, \"A1.\" or \"3)\", and an optional length at the end, \"3:45\"). The text form is what a form's textarea sends.",
+      "properties": {
+        "side": {
+          "type": "string",
+          "pattern": "^[A-H]$",
+          "description": "Absent: A, B, C, ... in order."
+        },
+        "tracks": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 40,
+          "items": {
+            "$ref": "#/$defs/manual_track"
+          }
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8000
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "tracks"
+          ]
+        },
+        {
+          "required": [
+            "text"
+          ]
+        }
+      ]
+    },
+    "manual_record": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "artist",
+        "title",
+        "sides"
+      ],
+      "description": "A record typed by hand: made as typed (a local:N record), never looked up. Flat fields, so a form can send it.",
+      "properties": {
+        "artist": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "kind": {
+          "enum": [
+            "7\"",
+            "10\"",
+            "12\"",
+            "LP"
+          ],
+          "description": "Default LP."
+        },
+        "year": {
+          "type": "string",
+          "pattern": "^[0-9]{4}$"
+        },
+        "rpm": {
+          "enum": [
+            33,
+            45,
+            78
+          ],
+          "description": "Default 45 for a 7\", else 33."
+        },
+        "shelf": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "sides": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "$ref": "#/$defs/manual_side"
+          }
+        }
+      }
+    },
     "record_choice": {
       "description": "Which record: an id from the catalog, or artist+title (added to the catalog if new - the zero-setup path). Or a source ref / link (rg:, mb:, discogs:, discogs-master:, or a MusicBrainz / Discogs URL): that record is added first (decision 61).",
       "oneOf": [
@@ -404,6 +523,9 @@
               "minimum": 1
             }
           }
+        },
+        {
+          "$ref": "#/$defs/manual_record"
         }
       ]
     },
@@ -590,7 +712,7 @@
       "type": "object",
       "minProperties": 1,
       "additionalProperties": false,
-      "description": "Change what you know about a record you own. release = choose a different pressing (re-reads its track list).",
+      "description": "Change what you know about a record you own. release = choose a different pressing (re-reads its track list); tracks = replace the track lists of the sides you send (the other sides stay).",
       "properties": {
         "shelf": {
           "type": [
@@ -642,6 +764,29 @@
             "type": "number",
             "minimum": 10,
             "maximum": 3600
+          }
+        },
+        "year": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9]{4}$"
+        },
+        "tracks": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "description": "Sides' track lists, typed: each side sent replaces that side's tracks (titles and lengths); a side the record doesn't have is added. Not with release.",
+          "items": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/manual_side"
+              }
+            ],
+            "required": [
+              "side"
+            ]
           }
         }
       }
@@ -1395,6 +1540,13 @@
         "review": {
           "type": "string",
           "description": "The Review item this photo was taken for."
+        },
+        "tracks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/manual_side"
+          },
+          "description": "Each side's tracks as typed (updateIntake tracks)."
         }
       }
     },
@@ -1487,7 +1639,7 @@
     "intake_update": {
       "type": "object",
       "additionalProperties": false,
-      "description": "What a record is (only what you send changes; null or empty clears). sides: per item, its side letter and song.",
+      "description": "What a record is (only what you send changes; null or empty clears). sides: per item, its side letter and song. tracks: each side's track list, typed.",
       "properties": {
         "artist": {
           "type": [
@@ -1569,6 +1721,24 @@
         "played_side": {
           "$ref": "event.schema.json#/$defs/side",
           "description": "fileIntake for a Review item: the side that was played."
+        },
+        "tracks": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "maxItems": 8,
+          "items": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/manual_side"
+              }
+            ],
+            "required": [
+              "side"
+            ]
+          },
+          "description": "Each side's tracks, typed (for an LP filed as printed); replaces what was typed before; null or [] clears."
         }
       }
     },
@@ -1691,6 +1861,15 @@
         "side": {
           "$ref": "event.schema.json#/$defs/side",
           "description": "The side played (with review)."
+        },
+        "tracks": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "$ref": "#/$defs/manual_side"
+          },
+          "description": "Each side's tracks as typed (an LP's sleeve lists them): a record made as printed gets these tracks."
         }
       },
       "anyOf": [
@@ -1714,6 +1893,12 @@
               "minItems": 1
             }
           }
+        },
+        {
+          "required": [
+            "artist",
+            "tracks"
+          ]
         }
       ]
     },

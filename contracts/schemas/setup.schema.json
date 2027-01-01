@@ -92,6 +92,13 @@
           },
           "description": "[urls] keys it talks to: asked unless a component on this machine provides them."
         },
+        "needs_when": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "[urls] keys it talks to only for some answers: key = a `when` expression, asked after its questions (the identifier needs the stream only with identifier.audio = stream)."
+        },
         "extras": {
           "type": "array",
           "items": {

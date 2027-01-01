@@ -577,12 +577,12 @@ class _OlafCtx:
         self.notes.append(s)
 
 
-def _fake_build(out, src, python=None, log=None):
+def _fake_build(out, src, python=None, log=None, **kw):
     out = Path(out)
     out.mkdir(parents=True)
     (out / "libolaf.so").write_text("")
     (out / "olaf_cffi.abi3.so").write_text("")
-    (out / "COMMIT").write_text("f6f7cbe\n")
+    (out / "COMMIT").write_text("f6f7cbefb50485953f71100c9d08c625f01780ba\n")
 
 
 def test_olaf_dir_offers_the_build(tmp_path, monkeypatch):
@@ -591,9 +591,9 @@ def test_olaf_dir_offers_the_build(tmp_path, monkeypatch):
     ctx = _OlafCtx(tmp_path)
     d = olaf.olaf_suggest(ctx)
     assert d == str(tmp_path / "data/olaf")
-    assert olaf.olaf_dir(d, ctx, build=_fake_build) == "Olaf f6f7cbe"
-    assert "f6f7cbe" in ctx.asked[0]
-    assert olaf.olaf_dir(d, ctx, build=_fake_build) == "Olaf f6f7cbe" and len(ctx.asked) == 1   # built: no second offer
+    assert olaf.olaf_dir(d, ctx, build=_fake_build) == "Olaf f6f7cbefb504"
+    assert "f6f7cbefb504" in ctx.asked[0]
+    assert olaf.olaf_dir(d, ctx, build=_fake_build) == "Olaf f6f7cbefb504" and len(ctx.asked) == 1   # built: no second offer
 
 
 def test_olaf_build_refusals(tmp_path, monkeypatch):
@@ -630,9 +630,14 @@ def test_olaf_build_steps(tmp_path):
             (src / "bin/libolaf.so").write_text("")
         if cmd[-1] == "python-wrapper/setup_needlestack.py":
             (src / "olaf_cffi.cpython-313.so").write_text("")
+        if cmd[-2:] == ["rev-parse", "HEAD"]:
+            return run.head + "\n"
         return "16000 128\n" if cmd[1:2] == ["-c"] else ""
+    run.head = ob.OLAF_COMMIT
 
-    ob.build(out, src, python="py", run=run, log=lambda s: None)
+    ob.build(out, src, python="py", run=run, log=lambda s: None, wheels="/media/usb/wheels")
+    assert ["py", "-m", "pip", "install", "-q", "--no-index", "--find-links", "/media/usb/wheels", "cffi", "setuptools"] in \
+        [c for c, _ in cmds]                                   # offline: the wheelhouse only
     mk = (src / "Makefile.needlestack").read_text()
     assert "-std=c11 -D_DEFAULT_SOURCE" in mk and "-std=gnu11 -D_DEFAULT_SOURCE" in mk
     assert ob.RPATH_TO in (src / "python-wrapper/setup_needlestack.py").read_text()
@@ -643,6 +648,57 @@ def test_olaf_build_steps(tmp_path):
     (src / "python-wrapper/setup.py").write_text("something else\n")
     with pytest.raises(ob.BuildFailed, match="rpath"):
         ob.build(out, src, python="py", run=run, log=lambda s: None)
+    run.head = "f6f7cbe0000000000000000000000000000000ff"           # a commit that only starts the same
+    with pytest.raises(ob.BuildFailed, match="not building it"):
+        ob.build(out, src, python="py", run=run, log=lambda s: None)
+
+
+def _git(*args, cwd=None):
+    env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+           "GIT_COMMITTER_EMAIL": "t@t", "GIT_CONFIG_GLOBAL": os.devnull}
+    return subprocess.run(["git", *args], cwd=cwd, env=env, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def test_olaf_checkout_offline_from_a_local_copy(tmp_path, monkeypatch):
+    """Offline: clone a local copy of the repository (no GitHub), check out the pinned commit, verify HEAD."""
+    from needlestack.identifier import olaf_build as ob
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    copy = tmp_path / "usb/Olaf"
+    copy.mkdir(parents=True)
+    _git("init", "-q", cwd=copy)
+    (copy / "Makefile").write_text("lib:\n")
+    _git("add", ".", cwd=copy)
+    _git("commit", "-q", "-m", "pinned", cwd=copy)
+    pinned = _git("rev-parse", "HEAD", cwd=copy)
+    (copy / "later").write_text("")
+    _git("add", ".", cwd=copy)
+    _git("commit", "-q", "-m", "later", cwd=copy)
+    src = tmp_path / "data/src/Olaf"
+    with pytest.raises(ob.BuildFailed, match="isn't allowed offline"):
+        ob.checkout(src, ob.OLAF_REPO, offline=True, log=lambda s: None, commit=pinned)
+    ob.checkout(src, str(copy), offline=True, log=lambda s: None, commit=pinned)
+    assert _git("rev-parse", "HEAD", cwd=src) == pinned
+    ob.checkout(src, ob.OLAF_REPO, offline=True, log=lambda s: None, commit=pinned)      # a clone there already: as it is
+    with pytest.raises(ob.BuildFailed, match="doesn't have commit"):
+        ob.checkout(src, ob.OLAF_REPO, offline=True, log=lambda s: None, commit="0" * 40)
+
+
+def test_olaf_build_offline_needs_a_copy(tmp_path, monkeypatch):
+    from needlestack.identifier import olaf_build as ob
+    monkeypatch.setattr(ob, "missing", lambda: [])
+    d = str(tmp_path / "olaf")
+    with pytest.raises(S.SetupCheckFailed, match="--olaf-src"):
+        olaf.olaf_dir(d, _OlafCtx(tmp_path, offline=True), build=_fake_build)
+    ctx = _OlafCtx(tmp_path, offline=True)
+    ctx.paths.olaf_src, ctx.paths.wheels = tmp_path / "usb/Olaf", tmp_path / "usb/wheels"
+    seen = {}
+
+    def build(out, src, **kw):
+        seen.update(kw)
+        _fake_build(out, src)
+    assert olaf.olaf_dir(d, ctx, build=build).startswith("Olaf f6f7cbefb504")
+    assert seen["repo"] == tmp_path / "usb/Olaf" and seen["offline"] and seen["wheels"] == tmp_path / "usb/wheels"
+    assert f"from {tmp_path / 'usb/Olaf'}" in ctx.asked[0]
 
 
 def test_olaf_build_missing_tools(tmp_path):
@@ -655,7 +711,7 @@ def test_olaf_build_missing_tools(tmp_path):
 def test_olaf_pin_is_the_running_engine():
     """Changing the pin makes new prints another engine version than the store's: it must be a deliberate edit."""
     from needlestack.identifier import olaf_build as ob
-    assert ob.OLAF_COMMIT == "f6f7cbe"
+    assert ob.OLAF_COMMIT == "f6f7cbefb50485953f71100c9d08c625f01780ba"     # the full id (HEAD is checked against it)
 
 
 def test_share_keeps_an_existing_config_and_names_typed_by_hand(tmp_path):
@@ -832,3 +888,138 @@ def test_the_publisher_page_check(tmp_path):
     assert "no index.html" in pc.page(str(tmp_path), None)
     (tmp_path / "index.html").write_text("x")
     assert pc.page(str(tmp_path), None) is None
+
+
+# ---------- a minimal, offline install (docs/minimal.md) ----------
+
+MINIMAL = ROOT / "examples/minimal-offline.answers.toml"
+MINIMAL_RESULT = ROOT / "examples/minimal-offline.needlestack.toml"
+MINIMAL_HERE = {"web-api", "catalog", "prints", "capture", "identifier", "intake", "console"}
+# What only the owner knows, answered here as a person would at the prompts.
+MINIMAL_PROMPTS = {"site.title": "Our Records", "site.timezone": "America/Denver", "capture.device": "1",
+                   "test:capture.level": False}
+
+
+def _minimal(box, tmp_path, monkeypatch):
+    from needlestack.identifier import olaf_build as ob
+    import tomllib
+    monkeypatch.setattr(ob, "missing", lambda: [])
+    monkeypatch.setattr(ob, "build", _fake_build)
+    answers = {**tomllib.loads(MINIMAL.read_text()), **MINIMAL_PROMPTS}
+    return box("--olaf-src", str(tmp_path / "usb/Olaf"), "--wheels", str(tmp_path / "usb/wheels"), answers=answers)
+
+
+def test_the_minimal_offline_answers_make_exactly_the_minimal_install(box, tmp_path, monkeypatch):
+    assert _minimal(box, tmp_path, monkeypatch) == 0, box.out
+    cfg = box.cfg()
+    state = json.loads((box.conf / "setup.state").read_text())
+    assert set(state["components"]) == MINIMAL_HERE | {"site"}
+    units = {p.name.removeprefix("needlestack-").removesuffix(".service") for p in (box.conf / "units").iterdir()}
+    assert units == MINIMAL_HERE
+    for gone in ("stream", "public", "publisher", "hls", "relay", "recorder", "archive", "sessions", "outputs", "ha", "mqtt", "panel"):
+        assert f"needlestack-{gone}.service" not in box.out
+    assert cfg["capture"]["encode"] is False
+    assert cfg["identifier"]["audio"] == "device" and cfg["identifier"]["recognizers"] == []
+    assert cfg["identifier"]["olaf_dir"].endswith("/.local/share/needlestack/olaf")
+    assert cfg["intake"]["reader"]["kind"] == "manual"
+    assert cfg["catalog"]["lookups"] == [] and cfg["catalog"]["artwork"] == []
+    assert set(cfg["console"]["components"]) == MINIMAL_HERE - {"console"}
+    assert cfg["console"]["components"]["web-api"] == "http://127.0.0.1:8080"
+    assert "stream" not in cfg["urls"] or cfg["urls"]["stream"] == vc.load_config({})["urls"]["stream"]
+    assert "Where is" not in box.out                                          # nothing is needed from elsewhere
+    assert "Done\n" in box.out and "not everything" not in box.out            # Olaf built from the local copy
+    assert "Olaf f6f7cbefb504" in box.out
+
+
+def test_extras_come_from_the_wheelhouse(tmp_path):
+    paths = W.Paths(env={"HOME": str(tmp_path), "NEEDLESTACK_REPO": "/opt/needlestack", "NEEDLESTACK_WHEELS": "/media/usb/wheels",
+                         "NEEDLESTACK_VENV": "/opt/venv"})
+    lines = []
+
+    class Out:
+        def note(self, s):
+            lines.append(s)
+    W.install_extras(MANIFESTS, {"intake"}, paths, Out(), dry=True)
+    assert lines == ["[dry-run] /opt/venv/bin/python -m pip install -q --no-index --find-links /media/usb/wheels -e "
+                     "'/opt/needlestack[intake]'"]
+
+
+def test_the_minimal_example_config_is_what_setup_writes(box, tmp_path, monkeypatch):
+    """examples/minimal-offline.needlestack.toml shows the result: it must stay true (paths under /home/pi)."""
+    import tomllib
+    assert _minimal(box, tmp_path, monkeypatch) == 0, box.out
+    home = str(box.conf.parent.parent)
+    made = tomllib.loads(box.toml.read_text().replace(home, "/home/pi"))
+    assert tomllib.loads(MINIMAL_RESULT.read_text()) == made
+    vc.load_config(tomllib.loads(MINIMAL_RESULT.read_text()))
+
+
+def test_capture_encodes_only_when_a_stream_may_read_it(box):
+    assert box(answers={"role": "single", "component:stream": False, "component:public": False, "capture.device": "1",
+                        "test:capture.level": False}) == 0
+    cfg = box.cfg()
+    assert cfg["capture"]["encode"] is False and cfg["identifier"]["audio"] == "device"     # suggested, Enter took them
+    assert "Where is the stream" not in box.out and "[n]: " in box.out
+    assert box("stream", answers={}) == 0                                   # a stream added later: its unit waits
+    assert "stream not started: capture doesn't encode" in box.out
+    assert box("capture", answers={"capture.encode": True, "test:capture.level": False}) == 0
+    assert box.cfg()["capture"]["encode"] is True and "stream not started" not in box.out
+
+
+def test_with_a_stream_capture_encodes_and_the_identifier_listens_to_it(box):
+    assert box(answers=SINGLE) == 0, box.out
+    cfg = box.cfg()
+    assert cfg["capture"]["encode"] is True and cfg["identifier"]["audio"] == "stream"
+    assert "stream" not in cfg["console"]["components"] or cfg["console"]["components"]["stream"] == "http://127.0.0.1:8092"
+
+
+def test_the_identifier_asks_for_a_stream_only_when_it_listens_to_one(box):
+    base = {"role": "turntable", "component:panel": False, "component:stream": False, "url:web_api": "http://server.lan:8080",
+            "url:catalog": "http://server.lan:8081", "capture.device": "1", "test:capture.level": False}
+    assert box(answers={**base, "identifier.audio": "device"}) == 0, box.out
+    assert "Where is the stream" not in box.out
+    assert box("identifier", answers={"identifier.audio": "stream", "url:stream": "http://server.lan:8092/stream.mp3"}) == 0
+    assert box.cfg()["urls"]["stream"] == "http://server.lan:8092/stream.mp3"                # asked (answered)
+
+
+def test_the_console_shows_this_machine_and_what_it_was_told_is_elsewhere(box):
+    code = box(answers={"role": "server", "component:stream": False, "component:public": False, "component:console": True,
+                        "url:prints": "http://turntable.lan:8087", "url:identifier": "http://turntable.lan:8082",
+                        "url:capture": "", "url:stream": "http://turntable.lan:8000/live.mp3"})
+    assert code == 0, box.out
+    comps = box.cfg()["console"]["components"]
+    assert comps["catalog"] == "http://127.0.0.1:8081" and comps["prints"] == "http://turntable.lan:8087"
+    assert comps["identifier"] == "http://turntable.lan:8082"
+    assert "capture" not in comps and "stream" not in comps and "console" not in comps   # unset; an Icecast mount
+    assert box("--role", "server", "--yes") == 0 and box.cfg()["console"]["components"] == comps      # stable
+    text = box.toml.read_text().replace("[urls]\n", '[urls]\npanel = "http://turntable.lan:8086"\n'
+                                        'stream = "http://turntable.lan:8092/stream.mp3"\n', 1)
+    box.toml.write_text(text.replace('stream = "http://turntable.lan:8000/live.mp3"\n', ""))
+    assert box("--yes") == 0, box.out                                       # addresses set by hand count too
+    comps = box.cfg()["console"]["components"]
+    assert comps["panel"] == "http://turntable.lan:8086" and comps["stream"] == "http://turntable.lan:8092"
+
+
+def test_needs_when_names_real_keys():
+    urls = set(S.key_schema("urls")["properties"])
+    for c in MANIFESTS:
+        for n, expr in (c.get("needs_when") or {}).items():
+            assert n in urls, c["name"]
+            for k in S.when_keys(expr):
+                S.key_schema(k)
+
+
+def test_setup_sh_installs_from_a_wheelhouse(tmp_path):
+    """--wheels: pip gets --no-index --find-links (and pip itself isn't upgraded from the internet)."""
+    venv = tmp_path / "venv"
+    (venv / "bin").mkdir(parents=True)
+    (venv / "bin/python").write_text(f"#!/bin/sh\nexec {sys.executable} \"$@\"\n")
+    (venv / "bin/pip").write_text(f"#!/bin/sh\necho \"$@\" >> {tmp_path}/pip.log\n")
+    for f in ("python", "pip"):
+        (venv / "bin" / f).chmod(0o755)
+    env = {**os.environ, "HOME": str(tmp_path), "NEEDLESTACK_VENV": str(venv), "PYTHONPATH": str(ROOT / "src")}
+    r = subprocess.run(["bash", str(ROOT / "setup.sh"), "--wheels", str(tmp_path / "wheels"), "--list"], env=env,
+                       capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stdout + r.stderr
+    log = (tmp_path / "pip.log").read_text().splitlines()
+    assert log == [f"install -q --no-index --find-links {tmp_path / 'wheels'} -e {ROOT}"]

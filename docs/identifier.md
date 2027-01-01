@@ -380,7 +380,8 @@ decision core above on live audio; these are the parts the sections above don't 
   pinned commit (`OLAF_COMMIT` in `needlestack.identifier.olaf_build`). `needlestack setup` offers to build it into
   `<data>/olaf` when `[identifier] olaf_dir` holds no build; by hand it is
   `python -m needlestack.identifier.olaf_build --out DIR` (run with the identifier's Python: the binding is built for
-  it and cffi installed into it). It needs git, make, gcc and python3-dev, fetches the commit from GitHub, adds
+  it and cffi installed into it). It needs git, make, gcc and python3-dev, fetches the commit from GitHub (or clones a local copy: `--from DIR
+  --offline`, [minimal.md](minimal.md)), checks that HEAD is exactly the pinned 40-character commit, adds
   `-D_DEFAULT_SOURCE` for GCC 14, links the binding to `libolaf.so` beside it (`$ORIGIN`), writes `COMMIT`, and loads
   the result to check it. The same commit gives the same prints on any CPU (checked: an x86 build and an ARM build
   agree print for print). Changing the pin is a new engine version: every play gets fingerprinted again. Prints go to the store in numbered batches from a sender thread; a batch the store

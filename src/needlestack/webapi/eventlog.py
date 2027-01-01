@@ -45,6 +45,8 @@ def epoch_of(ts):
 class EventLog:
     def __init__(self, path=":memory:", retention_days=14, clock=time.time):
         self.retention_days, self.clock = retention_days, clock
+        if str(path) != ":memory:":
+            Path(path).parent.mkdir(parents=True, exist_ok=True)   # web-api may start before anything made <data>
         self._db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.executescript(SCHEMA)

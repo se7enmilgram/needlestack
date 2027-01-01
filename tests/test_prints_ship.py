@@ -92,3 +92,27 @@ def test_a_staging_copy_says_nothing_on_the_feed(tmp_path):
     svc = PrintsService(cfg(tmp_path, events=False), catalog_fetch=lambda: {"albums": [REC]})
     stored_play(svc.store, "first")
     assert events(svc.store) == []
+
+
+def test_a_catalog_that_comes_up_clears_the_yellow_soon(tmp_path):
+    """A failed catalog read is retried on a short backoff (2, 5, 15, 30 s), not the 60 s TTL."""
+    t, up = [1_800_000_000.0], [False]
+
+    def fetch():
+        if not up[0]:
+            raise ConnectionRefusedError("catalog not up yet")
+        return {"albums": [REC]}
+    svc = PrintsService(cfg(tmp_path), catalog_fetch=fetch, clock=lambda: t[0])
+    comp = server.component(svc, clock=lambda: t[0])
+    assert svc.albums() == [] and svc._cat["fails"] == 1
+    assert comp.status()["active"]["state"] == "yellow"
+    t[0] += 1
+    svc.albums()
+    assert svc._cat["fails"] == 1                                           # not yet: 2 s
+    t[0] += 1
+    svc.albums()
+    assert svc._cat["fails"] == 2                                           # retried; next in 5 s
+    up[0] = True
+    t[0] += 5
+    assert svc.albums() == [REC] and svc._cat["error"] is None and svc._cat["fails"] == 0
+    assert comp.status()["active"]["state"] == "green"

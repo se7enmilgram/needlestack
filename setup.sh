@@ -10,6 +10,10 @@
 #
 #   --yes       accept the current/default answer to every question
 #   --dry-run   change nothing outside ~/.config/needlestack and the venv: print the sudo / systemd steps instead
+#   --answers FILE   answers by id, e.g. examples/minimal-offline.answers.toml (docs/minimal.md)
+#   --offline   reach nothing outside this machine (apt only from its cache; Olaf from --olaf-src)
+#   --wheels DIR     pip installs from these wheels only (pip download on a connected machine, docs/minimal.md)
+#   --olaf-src DIR   a copy of Olaf's git repository to build from instead of GitHub
 #
 # What it keeps (re-run safe): ~/.config/needlestack/{needlestack.toml, secrets.env, setup.state, units/}
 # and data in ~/.local/share/needlestack. needlestack.toml is edited in place: your own edits stay.
@@ -20,13 +24,25 @@ CONF=${NEEDLESTACK_CONF_DIR:-$HOME/.config/needlestack}
 VENV=${NEEDLESTACK_VENV:-$REPO/.venv}
 YES=0
 DRY=0
+OFFLINE=${NEEDLESTACK_SETUP_OFFLINE:-0}
+WHEELS=${NEEDLESTACK_WHEELS:-}
+prev=
 for arg in "$@"; do
+  case $prev in
+    --wheels) WHEELS=$arg ;;
+  esac
   case $arg in
     --yes|-y) YES=1 ;;
     --dry-run) DRY=1 ;;
-    -h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --offline) OFFLINE=1 ;;
+    --wheels=*) WHEELS=${arg#--wheels=} ;;
+    -h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
   esac
+  prev=$arg
 done
+[ -n "$WHEELS" ] && WHEELS=$(cd "$WHEELS" 2>/dev/null && pwd || echo "$WHEELS")
+PIP_INDEX=()
+[ -n "$WHEELS" ] && PIP_INDEX=(--no-index --find-links "$WHEELS")
 
 say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
 note() { printf '  %s\n' "$*"; }
@@ -49,6 +65,7 @@ note "$(uname -sm), $(. /etc/os-release 2>/dev/null && echo "$PRETTY_NAME"), $(p
 grep -qi raspberry /proc/device-tree/model 2>/dev/null && note "$(tr -d '\0' < /proc/device-tree/model)"
 if [ ${#missing[@]} -gt 0 ]; then
   note "needed: ${missing[*]}"
+  [ "$OFFLINE" = 1 ] && { warn "offline: install ${missing[*]} first (docs/minimal.md lists every package)"; exit 1; }
   a=y
   if [ $YES -eq 0 ]; then printf '  Install them with apt? (y/n) [y]: '; IFS= read -r a || true; a=${a:-y}; fi
   case $a in y|Y|yes) run_root apt-get update -q; run_root apt-get install -y -q "${missing[@]}" ;;
@@ -61,8 +78,8 @@ STAMP=$VENV/.needlestack-installed
 if [ "${NEEDLESTACK_SETUP_NO_INSTALL:-0}" != 1 ] && { [ ! -f "$STAMP" ] || [ "$REPO/pyproject.toml" -nt "$STAMP" ]; }; then
   say "Installing Needlestack into $VENV"
   [ -x "$VENV/bin/python" ] || python3 -m venv "$VENV"
-  "$VENV/bin/pip" install -q --upgrade pip >/dev/null 2>&1 || true
-  "$VENV/bin/pip" install -q -e "$REPO"
+  if [ -z "$WHEELS" ] && [ "$OFFLINE" != 1 ]; then "$VENV/bin/pip" install -q --upgrade pip >/dev/null 2>&1 || true; fi
+  "$VENV/bin/pip" install -q ${PIP_INDEX[@]+"${PIP_INDEX[@]}"} -e "$REPO"
   touch "$STAMP"
 fi
 
@@ -76,5 +93,7 @@ W
 chmod +x "$HOME/.local/bin/needlestack"
 case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) warn "add ~/.local/bin to your PATH (most shells do on next login)";; esac
 
+[ "$OFFLINE" = 1 ] && export NEEDLESTACK_SETUP_OFFLINE=1
+[ -n "$WHEELS" ] && export NEEDLESTACK_WHEELS="$WHEELS"
 NEEDLESTACK_REPO="$REPO" NEEDLESTACK_VENV="$VENV" NEEDLESTACK_CONF_DIR="$CONF" NEEDLESTACK_CONFIG="$CONF/needlestack.toml" \
   exec "$VENV/bin/python" -m needlestack.setup "$@"

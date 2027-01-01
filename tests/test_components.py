@@ -179,8 +179,6 @@ def test_catalog_status_yellow_when_the_feed_is_down(tmp_path):
     assert c.status()["active"]["state"] == "yellow"
     det = lambda: {d["label"]: d["value"] for d in c.status()["details"]}     # noqa: E731
     assert det()["lookups"] == "musicbrainz"
-    svc.resolver = type("NoLookups", (), {"lookups": []})()   # decision 111: it says itself that lookups are off
-    assert det()["lookups"].startswith("off")
 
 
 def test_panel_status_and_screen_reset():

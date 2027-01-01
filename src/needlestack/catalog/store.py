@@ -175,8 +175,8 @@ class CatalogStore:
     def _set_tracks(self, rid, tracks):
         self.db.execute("DELETE FROM tracks WHERE record_id = ?", (rid,))
         for i, t in enumerate(tracks):
-            self.db.execute("INSERT INTO tracks(record_id, idx, n, title, len) VALUES (?,?,?,?,?)",
-                            (rid, i, t["n"], t["title"], t.get("len")))
+            self.db.execute("INSERT INTO tracks(record_id, idx, n, title, len, measured) VALUES (?,?,?,?,?,?)",
+                            (rid, i, t["n"], t["title"], t.get("len"), int(bool(t.get("measured")))))
 
     def add(self, rec, status="confirmed"):
         """rec: {id, artist, title, tracks: [{n, title, len?}], ...optional FIELDS, added?}."""
