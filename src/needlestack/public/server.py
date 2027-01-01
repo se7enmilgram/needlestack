@@ -52,6 +52,7 @@ from .visits import Visits
 MAX_BODY = 16 * 1024
 PING_S = 15
 MAX_LIVE = 500         # /api/events followers: a thread each
+LIVE_PER_NET = 20      # of them from one network (an IPv6 /64): a party on one Wi-Fi, not a script taking them all
 PUBLIC = tuple(vc.schema("api")["$defs"]["public_now"]["propertyNames"]["enum"])   # /now's fields the internet sees
 PLAY_STATS = {"track.identified", "play.labelled", "play.rejected", "play.restored", "record.detached"}
 RECENT_DELAY_S = 5.0   # after an identification, ask the catalog this much later (it follows the feed every few s)
@@ -281,12 +282,12 @@ class Public:
         with self._lock:
             return json.loads(json.dumps(self.now)) if self.now is not None else None
 
-    def subscribe(self):
-        """A live follower's queue, or None when MAX_LIVE already follow."""
+    def subscribe(self, ip=None):
+        """A live follower's queue, or None when MAX_LIVE already follow, or LIVE_PER_NET from ip's network."""
         q = queue.Queue(maxsize=100)
-        q.dead = False
+        q.dead, q.net = False, httpio.net_key(ip)
         with self._lock:
-            if len(self._clients) >= MAX_LIVE:
+            if len(self._clients) >= MAX_LIVE or sum(c.net == q.net for c in self._clients) >= LIVE_PER_NET:
                 return None
             self._clients.add(q)
         return q
@@ -540,7 +541,7 @@ def make_handler(pub: Public):
                 self._cors()
                 self.end_headers()
                 return
-            q = pub.subscribe()
+            q = pub.subscribe(self._ip())
             if q is None:
                 return self._err(503, "too many following live: try again in a minute")
             httpio.streaming(self)

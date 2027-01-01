@@ -550,3 +550,45 @@ def test_publish_reports_instead_of_raising():
                  log=logs.append)
     ev = {"v": 1, "type": "listeners.changed", "source": "public", "data": {"count": 1, "where": []}}
     assert pub.publish(ev) is False and pub.publish(ev) is False and len(logs) == 1     # once per outage
+
+
+def test_one_network_cant_take_every_live_follower(rig, monkeypatch):
+    """MAX_LIVE was global only: one network could hold all 500 /api/events followers."""
+    import needlestack.public.server as PS
+    monkeypatch.setattr(PS, "LIVE_PER_NET", 2)
+    _, pub, base, *_ = rig()
+    opened = []
+    for i in range(2):
+        opened.append(urllib.request.urlopen(urllib.request.Request(
+            base + "/api/events", headers={"X-Forwarded-For": f"2001:db8:0:6::{i + 1:x}"}), timeout=5))
+    try:
+        assert all(r.status == 200 for r in opened)
+        assert call(base, "GET", "/api/events", headers={"X-Forwarded-For": "2001:db8:0:6::99"})[0] == 503
+        with urllib.request.urlopen(urllib.request.Request(
+                base + "/api/events", headers={"X-Forwarded-For": "198.51.100.60"}), timeout=5) as r:
+            assert r.status == 200                           # another network still follows
+    finally:
+        for r in opened:
+            r.close()
+
+
+def test_many_networks_never_reset_everyones_visit_limit():
+    """Past 5000 networks the whole table was cleared: one /48's many /64s reset every network's limit."""
+    import needlestack.public.visits as V
+    lines = []
+    v = Visits(vc.load_config({"public": {"visits": True}}), log=lines.append, clock=lambda: 1000.0)
+    for i in range(25):
+        v.visit("198.51.100.70", "ua", {"v": "x", "p": "/", "r": ""})
+    assert len(lines) == 20
+    for i in range(getattr(V, "MAX_NETS", 5000) + 100):     # one /48: thousands of /64s; the limited one tries on
+        v.visit(f"2001:db8:7:{i:x}::1", "ua", {"v": "x", "p": "/", "r": ""})
+        v.visit("198.51.100.70", "ua", {"v": "x", "p": "/", "r": ""})
+    assert sum('"198.51.100.70"' in ln for ln in lines) == 20 and len(v.recent) <= getattr(V, "MAX_NETS", 5000)
+
+
+def test_an_empty_upstream_probe_is_not_a_bad_content_range(rig):
+    """An upstream that answered nothing gave 206 with Content-Range: bytes 0--1/*."""
+    _, pub, base, *_ = rig()
+    pub.listeners.opener = lambda req, timeout: io.BytesIO(b"")
+    st, h, _ = call(base, "GET", "/live.mp3", headers={"Range": "bytes=0-1"})
+    assert st == 503 and "0--1" not in h.get("Content-Range", "")

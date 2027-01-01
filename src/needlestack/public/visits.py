@@ -15,6 +15,7 @@ from needlestack.httpio import net_key
 from .listeners import TAILNET, home
 
 PER_ADDRESS_PER_MIN = 20
+MAX_NETS = 5000                                           # networks remembered (the longest quiet is forgotten first)
 
 
 def tailnet(ip):
@@ -36,12 +37,13 @@ class Visits:
             return 404
         t, net = self.clock(), net_key(ip)
         with self.lock:
-            hits = [x for x in self.recent.get(net, []) if t - x < 60]
+            hits = [x for x in self.recent.pop(net, []) if t - x < 60]
             if len(hits) >= PER_ADDRESS_PER_MIN:
+                self.recent[net] = hits                    # still heard from: it stays remembered
                 return 204
-            self.recent[net] = hits + [t]
-            if len(self.recent) > 5000:
-                self.recent.clear()
+            self.recent[net] = hits + [t]                 # the newest last: a dict keeps insertion order
+            while len(self.recent) > MAX_NETS:             # forget the longest quiet, never everyone's count
+                del self.recent[next(iter(self.recent))]
         clip = lambda v, n: str(v or "")[:n]                  # noqa: E731
         self.log(json.dumps({"event": "visit", "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                              "ip": clip(ip, 64), "visitor": clip(body.get("v"), 64), "path": clip(body.get("p"), 200),

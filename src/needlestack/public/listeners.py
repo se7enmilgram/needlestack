@@ -433,6 +433,8 @@ class Listeners:
                 with self.lock:
                     self.probe = (self.clock(), data)
             data = data[:want]
+            if not data:                                 # nothing came: there are no bytes 0-N to answer with
+                return h.send_error(503, "Stream unavailable")
             h.send_response(206)
             h.send_header("Content-Type", "audio/mpeg")
             h.send_header("Content-Range", f"bytes 0-{len(data) - 1}/*")
