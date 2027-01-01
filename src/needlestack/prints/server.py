@@ -200,6 +200,8 @@ def main(argv=None):
         while True:
             try:
                 svc.flush()
+                if svc._cat["error"]:
+                    svc.albums()                         # on its backoff: a catalog that's up again clears the yellow
                 if time.time() - last_sweep >= 300:
                     last_sweep = time.time()
                     svc.store.abandon_stale()

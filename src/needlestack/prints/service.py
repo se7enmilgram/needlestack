@@ -13,6 +13,7 @@ from needlestack.identifier.titles import artist_key, key
 from .store import PrintStore, Refused
 
 CATALOG_TTL_S = 60
+CATALOG_RETRY_S = (2, 5, 15, 30)      # after a failed read: sooner than the TTL, so a catalog that just started clears it
 MISSING_FETCHES = 2          # a record gone from this many catalog fetches in a row is detached (not one: a hiccup)
 
 
@@ -41,17 +42,18 @@ class PrintsService:
         self.catalog_fetch = catalog_fetch or http_catalog(cfg["urls"]["catalog"])
         self.add_record = add_record          # body -> (status, record_ref): the catalog's addRecord
         self.outbox_send = outbox_send
-        self._cat = {"at": None, "albums": None, "error": None}
+        self._cat = {"at": None, "albums": None, "error": None, "fails": 0}
         self._missing = {}
 
     # ---------- the catalog ----------
     def albums(self, fresh=False):
         c = self._cat
-        if fresh or c["at"] is None or self.clock() - c["at"] >= CATALOG_TTL_S:
+        ttl = CATALOG_RETRY_S[min(c["fails"], len(CATALOG_RETRY_S)) - 1] if c["fails"] else CATALOG_TTL_S
+        if fresh or c["at"] is None or self.clock() - c["at"] >= ttl:
             try:
-                c["albums"], c["error"] = self.catalog_fetch()["albums"], None
-            except Exception as e:                       # keep the last good copy
-                c["error"] = f"{type(e).__name__}: {e}"[:200]
+                c["albums"], c["error"], c["fails"] = self.catalog_fetch()["albums"], None, 0
+            except Exception as e:                       # keep the last good copy; try again soon (backing off)
+                c["error"], c["fails"] = f"{type(e).__name__}: {e}"[:200], c["fails"] + 1
             c["at"] = self.clock()
         return c["albums"] or []
 

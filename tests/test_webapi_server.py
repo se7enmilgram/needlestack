@@ -126,3 +126,10 @@ def test_web_api_never_answers_a_browser_cross_origin(server):
     """LAN only (decision 77): browsers reach the public component; web-api sends no CORS headers at all."""
     _, base = server()
     assert "Access-Control-Allow-Origin" not in call(base, "/now", headers={"Origin": "https://example.github.io"})[1]
+
+
+def test_the_event_log_makes_its_folder(tmp_path):
+    """web-api may start before anything else has made the data directory."""
+    from needlestack.webapi.eventlog import EventLog
+    EventLog(tmp_path / "data/new/events.sqlite3")
+    assert (tmp_path / "data/new/events.sqlite3").is_file()
