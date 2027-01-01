@@ -10,7 +10,7 @@ url = "panel"
 needs = ["web_api", "catalog", "identifier"]
 extras = ["panel"]
 notes = ["The screen's firmware is in firmware/ (docs/panel.md)."]
-run = { module = "needlestack.panel", port = 8086, listen_arg = false, after = ["identifier"] }
+run = { module = "needlestack.panel", port = 8086, listen_arg = false, after = ["identifier"], writes = [] }
 
 [[component.ask]]
 key = "panel.port"

@@ -77,6 +77,37 @@ Capture's MP3 encoder (`[capture] encode`) is asked too: yes by default when the
 has other machines, no on a single machine without it. The identifier's `audio` defaults to `device` there as well,
 and then it isn't asked where a stream is. A stream added later with no encoder to read waits, and says so.
 
+## First run: is it working?
+
+1. `needlestack setup --status`: what runs on this machine, whether each one answers (`up` / `not answering`, with
+   its port), which secrets are set, and the tokens' fingerprints. Every component here should be `up`.
+2. `needlestack status`: every component of the install (this machine and the others, as `[console] components`
+   lists them), each with its heartbeat and its state: **green** doing what it was told (also "off", when told to
+   be off), **yellow** working but idle or partly, **red** needs you. `needlestack status NAME` shows one with its
+   details and actions. What a first run usually shows:
+   - **identifier not started** (setup's last lines): Olaf isn't built. `needlestack setup identifier`, answer yes to
+     the build. Red "no audio": it can't read its input (the stream, or the sound card with `audio = "device"`).
+   - **stream red**, "can't read the upstream": capture isn't encoding (`[capture] encode`, or capture isn't running:
+     see its own state), or `[stream] upstream` names a mount that isn't there. A stream setup wrote but didn't
+     start says so: "not started: capture doesn't encode".
+   - **capture red**: the encoder is down (the card is busy or gone: check `arecord -l` and `[capture] device`).
+   - **prints yellow**, "the catalog can't be read": `[urls] catalog` is wrong on this machine, or the catalog isn't
+     up yet; plays wait as pending until it answers. "events waiting for web-api": the same for `[urls] web_api`.
+   - **catalog / identifier yellow**, "waiting for web-api" or "can't read web-api's feed": web-api isn't reachable.
+   - **public red**, "web-api's feed can't be read": `[urls] web_api` on public's machine.
+   - **publisher red**: the catalog can't be read (10 minutes); yellow while a target is failing.
+   - A component that doesn't answer at all has no state: it isn't running (see its log).
+3. The console: `http://<this machine>:8090/` from a network in `[console] allow`. Log in with
+   `NEEDLESTACK_CONSOLE_PASSPHRASE`, or the admin token from `secrets.env`. Its Components page shows the same as
+   `needlestack status`.
+4. Logs: `journalctl -u needlestack-<name>` (`-f` to follow, `-b` since boot), e.g. `journalctl -u
+   needlestack-identifier -f` while a record plays. Under Compose: `docker compose logs <name>`.
+5. Play a side. The identifier follows it, and when it ends, `needlestack review` (or the console's Review) shows
+   what it heard and asks you to name what it couldn't. A new install knows no prints yet, so (without a recognizer)
+   you name the first play of each record, and from then on it names them itself.
+
+Ports: [ports.md](ports.md).
+
 ## What it writes
 
 | File | What |
@@ -84,8 +115,31 @@ and then it isn't asked where a stream is. A stream added later with no encoder 
 | `~/.config/needlestack/needlestack.toml` | **edited in place**: only the keys asked about change, and a value equal to its default isn't written. Your comments and edits stay. An invalid file stops setup before any question. Where the console runs, `[console] components` is written each run: what runs here, and the other machine's components at the addresses you gave (not a stream elsewhere: it may be an Icecast mount) |
 | `~/.config/needlestack/secrets.env` | credentials (mode 600). The config names them as `env:NAME`. An admin token (and, where public runs, a public token) is made on the first run. |
 | `~/.config/needlestack/setup.state` | the role and the components on this machine |
-| `/etc/systemd/system/needlestack-<name>.service` | one unit per component, made from its manifest's `run` (`realtime`: fifo priority, for capture's encoder) |
+| `/etc/systemd/system/needlestack-<name>.service` | one unit per component, made from its manifest's `run` (`realtime`: fifo priority, for capture's encoder), sandboxed (below) |
 | `/etc/asound.conf` | only when you pick a sound card for capture and say yes (decision 108): the card shared through `dsnoop` as `turntable`, so capture, the recorder and a session can read it at once. One that's there already is shown first, defaults to no, and is kept beside it (`.before-needlestack-<date>`) |
+
+### The units
+
+Each unit runs as you, with `NoNewPrivileges=yes` and `PrivateTmp=yes`. Where the manifest's `run.writes` names
+everything the component writes, the unit gets `ProtectSystem=strict` and `ReadWritePaths=` the data directory plus
+those paths as configured (a database's directory, `backup_dir`, the archive root and library, the recorder's spool
+and incoming share, a console's `plan_file` directory...; a path that doesn't exist yet is skipped, `-`), and
+`ProtectHome=read-only` when none of them is in a home directory. The publisher has no `run.writes` (a git target
+pushes with your own `~/.ssh` and `~/.gitconfig`), so it gets `ProtectSystem=full`. Capture, the recorder and the
+identifier open the sound card: `SupplementaryGroups=audio`, and no `PrivateDevices`. After moving data to another
+disk, run `needlestack setup --yes` so the units follow.
+
+**Which address.** Units listen on every address (`--listen 0.0.0.0:PORT`), which a machine on a LAN needs. To
+listen on one address only, set it in `needlestack.toml` and run setup again:
+
+```toml
+[setup]
+bind = "127.0.0.1"        # a one-machine install nothing else reaches; or this machine's LAN address
+```
+
+It replaces `0.0.0.0` in every unit (public's status port too), and this machine's `[urls]`, `[console]
+components` and `--status` use it in place of 127.0.0.1. An IPv4 address; empty = every address. The panel reads its
+own `[panel] listen`. Compose ignores it: there, `NEEDLESTACK_<NAME>_BIND` decides ([ports.md](ports.md)).
 
 A component's `/data/...` defaults (the Compose layout) become paths in `~/.local/share/needlestack/`, and so do the
 keys its manifest `places` (hls's `/hls` becomes `<data>/hls`, and public on the same machine serves it:
@@ -142,6 +196,8 @@ Other component fields:
   offers nothing. A check, menu, suggestion or test sees `ctx.role` and `ctx.here` (the components on this machine).
 - `run.args`: may use `{data}`, `{port}` and `{cfg:section.key}`.
 - `run.url_port`: when its status port isn't its main port.
+- `run.writes`: the config keys naming what it writes besides the data directory (`table.list[].field` for each
+  table of a list); absent = `ProtectSystem=full`. `run.audio`: it opens the sound card.
 - `[[component.test]]`: an action offered after the questions, such as the level test.
 
 Checks live in the component's own package (`<package>/setup_checks.py`), next to the code that knows the API.

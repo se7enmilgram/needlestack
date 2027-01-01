@@ -7,7 +7,7 @@ section = "catalog"
 roles = ["single", "server"]
 url = "catalog"
 needs = ["web_api", "prints"]                   # labels go to the fingerprint store (decision 65)
-run = { module = "needlestack.catalog.server", port = 8081, after = ["web-api"] }
+run = { module = "needlestack.catalog.server", port = 8081, after = ["web-api"], writes = ["catalog.db", "catalog.covers", "catalog.backup_dir"] }
 
 [[component.ask]]
 key = "catalog.lookups"

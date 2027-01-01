@@ -10,6 +10,8 @@ follows = "public"                     # it writes the site public serves
 enable = "publisher.enabled"
 needs = ["catalog"]
 commands = { git = "git" }
+# No run.writes: a git target pushes with your own git and ssh setup (~/.ssh, ~/.gitconfig), which setup can't see
+# from config, so the unit gets ProtectSystem=full rather than strict.
 run = { module = "needlestack.publisher", port = 8099 }
 
 [[component.ask]]

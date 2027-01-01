@@ -6,6 +6,24 @@ documented admin operation (also a `needlestack` CLI command), called through `c
 
 Run: `python -m needlestack.console.server [--listen 0.0.0.0:8090]`; configured in `[console]` ([config.md](config.md)).
 
+## Behind Docker
+
+`[console] allow` judges the address a connection comes from. Under Compose, with Docker's default **userland proxy**
+(`docker-proxy`), a connection to a published port reaches the container from the Docker network's gateway
+(`172.x.0.1`), not from the client: every client looks the same, and that address is in `private`. So:
+
+- **Don't put Docker's bridge range in `allow` or `trusted_proxies`** (by default inside 172.16/12, or what `docker network
+  inspect` shows; `private` contains it) unless the userland proxy is off. With it on, such an entry lets in everyone
+  who can reach the port, and in `trusted_proxies` lets anyone set their own address with `X-Forwarded-For`. The
+  same goes for `[web_api]` and `[public] trusted_proxies`.
+- With the proxy on, **the published address is the only gate**: keep `NEEDLESTACK_CONSOLE_BIND` at its default
+  (127.0.0.1: this host only) or an address only trusted networks reach, not one a guest Wi-Fi can.
+- To have `allow` tell clients apart, turn the proxy off (`"userland-proxy": false` in `/etc/docker/daemon.json`,
+  then restart Docker): IPv4 clients then keep their address. List your trusted networks explicitly, without the
+  bridge range, and keep `loopback` (the container's own healthcheck asks from 127.0.0.1).
+- **IPv6**: a port published on IPv6 on a network without IPv6 is still forwarded by `docker-proxy`, proxy setting or
+  not, so every IPv6 client looks like the gateway. Publish the console on an IPv4 address.
+
 ## The shell and the parts (decision 111)
 
 The console is a **shell** around **parts**. The shell (`needlestack/console/`) owns:

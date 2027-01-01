@@ -10,7 +10,7 @@ needs = ["stream"]
 commands = { ffmpeg = "ffmpeg" }
 notes = ["Ask the server's operator for a source user, password and mount made for you.",
          "Nothing is test-connected: a source connection would go on air on that mount."]
-run = { module = "needlestack.relay.server", port = 8098, args = ["--data", "{data}/relay"] }
+run = { module = "needlestack.relay.server", port = 8098, args = ["--data", "{data}/relay"], writes = [] }
 
 [[component.ask]]
 key = "relay.target"

@@ -12,7 +12,7 @@ needs = ["stream"]
 commands = { ffmpeg = "ffmpeg" }
 places = ["hls.dir"]                     # Compose mounts /hls; here it is <data>/hls
 links = { "public.hls_dir" = "hls.dir" }   # public on this machine serves it
-run = { module = "needlestack.hls.server", port = 8097 }
+run = { module = "needlestack.hls.server", port = 8097, writes = ["hls.dir"] }
 
 [[component.ask]]
 key = "hls.dir"

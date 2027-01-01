@@ -23,6 +23,20 @@
         }
       }
     },
+    "setup": {
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "description": "How `needlestack setup` writes this machine's systemd units (docs/setup.md). Compose ignores it.",
+      "properties": {
+        "bind": {
+          "type": "string",
+          "default": "",
+          "anyOf": [{"const": ""}, {"format": "ipv4"}],
+          "description": "The IPv4 address every unit's components listen on, in place of 0.0.0.0 (all addresses): e.g. 127.0.0.1 for a one-machine install nothing else reaches, or this machine's LAN address. Its own [urls] and status checks use it too. Empty = 0.0.0.0."
+        }
+      }
+    },
     "urls": {
       "type": "object",
       "additionalProperties": false,

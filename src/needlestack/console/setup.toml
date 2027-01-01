@@ -8,7 +8,7 @@ roles = ["single", "server"]
 optional = true
 default_on = true
 needs = ["web_api", "catalog", "prints", "identifier", "capture"]   # its pages call them; Components shows them all
-run = { module = "needlestack.console.server", port = 8090 }
+run = { module = "needlestack.console.server", port = 8090, writes = ["console.plan_file"] }
 
 [[component.ask]]
 key = "console.allow"

@@ -226,6 +226,19 @@
           "minimum": 1,
           "maximum": 99,
           "description": "Real-time CPU priority for audio that must never wait (CPUSchedulingPolicy=fifo, CPUSchedulingPriority=N): capture's encoder, as darkice ran."
+        },
+        "writes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z_]+(\\.[a-z_]+)+(\\[\\]\\.[a-z_]+)?$"
+          },
+          "description": "Config keys naming everything it writes besides the data directory (a file's directory; `table.list[].field` for each table of a list). Its unit gets ProtectSystem=strict with ReadWritePaths= the data directory and these. Absent: not all its writes are in config, so ProtectSystem=full."
+        },
+        "audio": {
+          "type": "boolean",
+          "default": false,
+          "description": "It opens the sound card: the unit adds SupplementaryGroups=audio (and never PrivateDevices)."
         }
       }
     },

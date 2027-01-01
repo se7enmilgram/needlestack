@@ -8,7 +8,7 @@ roles = ["single", "turntable"]
 url = "capture"
 commands = { arecord = "alsa-utils", ffmpeg = "ffmpeg" }
 notes = ["It can encode the input to MP3 (GET /encoded.mp3) for the stream component (decision 107)."]
-run = { module = "needlestack.archive.capture", port = 8084, after = ["sound.target"], realtime = 4 }
+run = { module = "needlestack.archive.capture", port = 8084, after = ["sound.target"], realtime = 4, writes = [], audio = true }
 
 [[component.ask]]
 key = "capture.sample_rate"
@@ -45,7 +45,7 @@ roles = ["single", "turntable"]
 optional = true
 url = "recorder"
 commands = { arecord = "alsa-utils", ffmpeg = "ffmpeg" }
-run = { module = "needlestack.archive.recording", port = 8091, after = ["identifier", "sound.target"] }
+run = { module = "needlestack.archive.recording", port = 8091, after = ["identifier", "sound.target"], writes = ["recorder.spool", "recorder.incoming"], audio = true }
 
 [[component.ask]]
 key = "identifier.side_state"
@@ -73,7 +73,7 @@ optional = true
 url = "archive"
 needs = ["catalog", "prints"]
 extras = ["archive"]
-run = { module = "needlestack.archive.server", port = 8089 }
+run = { module = "needlestack.archive.server", port = 8089, writes = ["archive.root", "archive.library", "sessions.dir"] }
 
 [[component.ask]]
 key = "archive.root"
@@ -106,7 +106,7 @@ optional = true
 url = "sessions"
 needs = ["capture", "web_api", "catalog"]
 commands = { ffmpeg = "ffmpeg" }
-run = { module = "needlestack.archive.sessions", port = 8083 }
+run = { module = "needlestack.archive.sessions", port = 8083, writes = ["sessions.dir"] }
 
 [[component.ask]]
 key = "sessions.dir"

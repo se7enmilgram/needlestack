@@ -9,7 +9,7 @@ optional = true
 enable = "outputs.events.enabled"
 needs = ["web_api"]
 notes = ["Give Needlestack its own credentials: a broker user and webhooks made for it, not ones in use elsewhere."]
-run = { module = "needlestack.outputs", port = 8088, args = ["--data", "{data}/outputs"] }
+run = { module = "needlestack.outputs", port = 8088, args = ["--data", "{data}/outputs"], writes = [] }
 
 [[component.ask]]
 key = "outputs.events.mqtt"
