@@ -116,6 +116,43 @@ def test_the_mover_leaves_everything_when_the_share_is_gone(tmp_path):
     assert len([x for x in logs if "can't ship" in x]) == 1             # said once, not every pass
 
 
+def test_a_restart_mid_take_keeps_the_chunk_it_cut_short_and_numbers_on(tmp_path):
+    spool = tmp_path / "spool"
+    spool.mkdir()
+    (spool / "take-12.c001.flac").write_bytes(b"first")               # closed, not shipped yet
+    (spool / "take-12.c002.flac.part").write_bytes(b"cut short")      # the recorder died writing this one
+    logs = []
+    Recorder(spool, writer=Writer, log=logs.append, chunk_s=2.0)
+    assert (spool / "take-12.c002.flac").read_bytes() == b"cut short" and not list(spool.glob("*.part"))
+    assert "cut short" in logs[0]
+    record(spool)                                                      # the same take, recorded on after the restart
+    man = json.loads((spool / "take-12.json").read_text())
+    assert man["audio"]["chunks"][0] == "take-12.c003.flac"            # never over the chunks from before
+    assert (spool / "take-12.c001.flac").read_bytes() == b"first"
+    dest = tmp_path / "incoming"
+    dest.mkdir()
+    while mover.step(spool, dest)["audio"]:
+        pass
+    assert mover.step(spool, dest)["manifests"] == 0 and (dest / "take-12.json").exists()
+    assert (dest / "take-12.c002.flac").read_bytes() == b"cut short"   # an orphan chunk: swept to the trash later
+
+
+def test_a_restart_mid_take_without_chunks_keeps_the_cut_short_file_as_a_numbered_partial(tmp_path):
+    spool = tmp_path / "spool"
+    spool.mkdir()
+    (spool / "take-12.flac.part").write_bytes(b"cut short")
+    Recorder(spool, writer=Writer, log=lambda *a: None, clock=lambda: 1000.0)
+    (kept,) = spool.glob("take-12.c9*.flac")
+    assert kept.read_bytes() == b"cut short" and not list(spool.glob("*.part"))
+    record(spool, chunk_s=0)
+    assert (spool / "take-12.flac").exists() and kept.read_bytes() == b"cut short"
+    dest = tmp_path / "incoming"
+    dest.mkdir()
+    assert mover.step(spool, dest) == {"audio": 2, "manifests": 1, "index": False}   # the partial doesn't hold it up
+    now = (dest / kept.name).stat().st_mtime + ORPHAN_S + 60
+    assert Keeper(tmp_path, log=lambda *a: None, clock=lambda: now).join_chunks() == (0, 1)
+
+
 # ---------- keeper ----------
 
 def test_the_keeper_joins_chunks_then_files_the_take(tmp_path):

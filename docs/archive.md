@@ -231,6 +231,12 @@ chunk length:
 - If the share is away, the mover retries every pass and says so once. The recorder never waits on it. A power cut
   loses only audio not yet shipped: at most the chunk being written and anything queued behind it.
 - Chunks with no manifest, from a discarded take or a crash mid-take, are swept from `incoming` after 6 hours.
+- **A recorder restart mid-take** leaves the file it was writing as a `.part`. At start the recorder finishes each
+  one it finds in the spool under a chunk name instead of writing over it: the chunk number it had (chunk mode; the
+  take's new chunks number on after it and after any of its chunks still in the spool), or a numbered partial
+  `take-T.c9NN.flac` (one FLAC per take). The take carries on in new files; its manifest names only those. Nothing
+  claims the earlier audio, so the mover ships it (a manifest never waits for it) and the keeper moves it to the
+  archive's trash as an orphan chunk after 6 hours, where it can still be fetched back. The log says which file.
 
 ### <a id="keeping-decision-104"></a>Keeping (decision 104)
 
