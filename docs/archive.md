@@ -175,11 +175,11 @@ Navidrome) expect:
 Separate from takes: a session is everything you play between **start** and **stop**, as one MP3 (320k CBR) with a
 chapter per track (ID3 `CHAP`, shown by VLC, podcast apps and most players) and a `.cue` sheet with the same marks.
 It is private. Every operation needs the admin token. Nothing about a session goes on the event feed, `/now`, the page or the RSS.
-The audio comes from the capture host's session tap, not from Icecast, so a session never counts as a listener.
+The audio comes from the capture host's session tap, not from the stream, so a session never counts as a listener.
 
 | Piece | Runs on | Does |
 |---|---|---|
-| `needlestack.archive.capture` | the capture host | `GET /capture.pcm` (admin): raw PCM from the shared input (`dsnoop`) while one client is connected. Stores nothing. |
+| `needlestack.archive.capture` | the capture host | `GET /capture.pcm` (admin): raw PCM from the shared input (`dsnoop`) while one client is connected. Stores nothing. It also encodes the input to MP3 for the stream component (`GET /encoded.mp3`, decision 107, [stream.md](stream.md)). |
 | `needlestack.archive.sessions` | any host with ffmpeg (numpy) | The sessions API. It encodes the tap's PCM to `[sessions] dir/<id>/` while recording, then builds chapters from the feed and writes `session.mp3` + `session.cue`. |
 
     needlestack session start "Saturday night"      # or the console's Sessions page
