@@ -102,6 +102,53 @@ def test_connecting_has_its_own_short_timeout_then_reads_take_the_long_one(monke
         srv.close()
 
 
+def test_only_http_is_fetched_to_a_size_cap_and_redirects_stay_http(monkeypatch):
+    """A cover URL comes from a source's answer: never a file, never an ftp redirect, never an endless body."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    class Srv(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            where = {"/to-ftp": "ftp://files.example/x.jpg", "/to-file": "file:///etc/passwd", "/to-ok": "/ok"}
+            if self.path in where:
+                self.send_response(302)
+                self.send_header("Location", where[self.path])
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            body = b"j" * (100 if self.path == "/ok" else 5000)
+            self.send_response(200)
+            if self.path != "/unsized":
+                self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            self.close_connection = True
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), Srv)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+    monkeypatch.setattr(H, "MAX_BYTES", 1000)
+    monkeypatch.setattr(H, "capped", lambda r, host, limit=1000, f=H.capped: f(r, host, limit))
+    h = Http("test@example.com", sleep=lambda s: None, attempts=1)
+    try:
+        assert h.get(base + "/ok") == b"j" * 100 and h.get(base + "/to-ok") == b"j" * 100
+        for path in ("/big", "/unsized", "/to-ftp", "/to-file"):
+            with pytest.raises(SourceError):
+                h.get(base + path)
+        for url in ("file:///etc/passwd", "ftp://files.example/x.jpg", "data:image/png;base64,AA==", "", None):
+            n = h.requests
+            with pytest.raises(SourceError):
+                h.get(url)
+            assert h.requests == n                                           # refused before anything is sent
+    finally:
+        srv.shutdown()
+    big = Http("test@example.com", transport=lambda u, hd, t: (200, {}, b"x" * 1001), sleep=lambda s: None)
+    with pytest.raises(SourceError):                                         # an injected transport too
+        big.get("https://coverartarchive.org/x.jpg")
+
+
 def test_offline_http_never_calls_the_transport():
     h = Http("x", transport=lambda *a: pytest.fail("sent a request"))
     h.offline = OFF

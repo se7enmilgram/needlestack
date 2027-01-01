@@ -2,6 +2,9 @@
 between requests per host, retries on 429/5xx and timeouts (honouring Retry-After), and a response cache in the
 catalog store.
 
+Only http(s) is fetched, a redirect only to http(s), and a response is read to at most MAX_BYTES (a cover art URL
+comes from a source's answer: it must not point the catalog at a file, an FTP server or an endless body).
+
 Offline fails fast: a host that can't be reached at all (no DNS, connection refused, no route) is not retried, and is
 not asked again for DOWN_S; connecting gives up after CONNECT_S.
 
@@ -26,6 +29,8 @@ RETRY = (429, 500, 502, 503, 504)
 CACHE_S = 30 * 86400
 CONNECT_S = 5                     # connecting (DNS + TCP + TLS); reading a response may take the longer `timeout`
 DOWN_S = 60                       # a host found unreachable isn't asked again for this long
+MAX_BYTES = 20 << 20               # the most read of any response (the largest cover art is a few MB)
+SCHEMES = ("http", "https")
 UNREACHABLE = {errno.ENETUNREACH, errno.EHOSTUNREACH, errno.ENETDOWN, errno.EHOSTDOWN, errno.EADDRNOTAVAIL,
                errno.ECONNREFUSED}
 
@@ -73,16 +78,38 @@ class _HTTPSHandler(urllib.request.HTTPSHandler):
         return self.do_open(_HTTPSConn, req, context=self._context)
 
 
-_opener = urllib.request.build_opener(_HTTPHandler, _HTTPSHandler)
+class _Redirect(urllib.request.HTTPRedirectHandler):
+    """A redirect is followed only to http(s) (urllib alone would follow one to ftp)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        target = urllib.parse.urljoin(req.full_url, newurl)
+        if urllib.parse.urlsplit(target).scheme.lower() not in SCHEMES:
+            raise SourceError(f"{urllib.parse.urlsplit(req.full_url).hostname}: redirected to a non-http(s) URL")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_opener = urllib.request.build_opener(_HTTPHandler, _HTTPSHandler, _Redirect)
+
+
+def capped(r, host, limit=MAX_BYTES):
+    """A response's body, read to at most `limit` bytes; SourceError when it is longer."""
+    n = (r.headers.get("Content-Length") or "").strip() if r.headers else ""
+    if n.isdigit() and int(n) > limit:
+        raise SourceError(f"{host}: response too large ({int(n)} bytes; at most {limit})")
+    body = r.read(limit + 1)
+    if len(body) > limit:
+        raise SourceError(f"{host}: response too large (over {limit} bytes)")
+    return body
 
 
 def urllib_transport(url, headers, timeout):
     req = urllib.request.Request(url, headers=headers)
+    host = urllib.parse.urlsplit(url).hostname
     try:
         with _opener.open(req, timeout=timeout) as r:
-            return r.status, dict(r.headers), r.read()
+            return r.status, dict(r.headers), capped(r, host)
     except urllib.error.HTTPError as e:
-        return e.code, dict(e.headers or {}), e.read() if e.fp else b""
+        return e.code, dict(e.headers or {}), capped(e, host, 1 << 16) if e.fp else b""
 
 
 def user_agent(contact):
@@ -110,8 +137,12 @@ class Http:
             self._last[host] = self.monotonic()
 
     def get(self, url, headers=None, cache=True):
-        """-> bytes, or None for 404. Raises SourceError when the source can't answer."""
-        host = urllib.parse.urlsplit(url).hostname
+        """-> bytes, or None for 404. Raises SourceError when the source can't answer (or isn't http(s), or answers
+        more than MAX_BYTES)."""
+        u = urllib.parse.urlsplit(url or "")
+        host = u.hostname
+        if u.scheme.lower() not in SCHEMES or not host:
+            raise SourceError(f"not an http(s) URL: {(url or '')[:80]!r}")
         if self.offline:
             raise SourceError(f"{host}: not asked ({self.offline})")
         down = self._down.get(host)
@@ -132,6 +163,8 @@ class Http:
             if status is not None:
                 self._down.pop(host, None)
             if status == 200:
+                if len(body) > MAX_BYTES:                # a transport that doesn't cap its read
+                    raise SourceError(f"{host}: response too large (over {MAX_BYTES} bytes)")
                 return body
             if status == 404:
                 return None
