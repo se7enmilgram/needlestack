@@ -480,9 +480,10 @@ def test_publisher_targets_typed_add_and_remove(box, tmp_path):
     typed = "\n".join(["", "add", "git", str(tree), "docs", "", "gh-pages", "", ""]) + "\n"
     assert box("publisher", lines=typed) == 0, box.out
     t = box.cfg()["publisher"]["targets"]
-    assert t == [{"kind": "git", "path": str(tree), "subdir": "docs", "branch": "gh-pages"}]
-    box("publisher", lines="\nremove 1\n\n\n")
-    assert box.cfg()["publisher"]["targets"] == []
+    site = {"kind": "dir", "path": str(box.conf.parent.parent / ".local/share/needlestack/site")}     # the first run's
+    assert t == [site, {"kind": "git", "path": str(tree), "subdir": "docs", "branch": "gh-pages"}]
+    box("publisher", lines="\nremove 2\n\n\n")
+    assert box.cfg()["publisher"]["targets"] == [site]
 
 
 def test_the_intake_reader(box):
@@ -705,3 +706,129 @@ def test_share_keeps_an_existing_config_and_names_typed_by_hand(tmp_path):
     install_system_files([(src, tmp_path / "asound.conf")], Out(), dry=True, today="2027-01-01")
     assert lines == [f"[dry-run] sudo cp -p {tmp_path}/asound.conf {tmp_path}/asound.conf.before-needlestack-2027-01-01",
                      f"[dry-run] sudo install -m 644 {src} {tmp_path}/asound.conf"]
+
+
+# ---------- first run: what runs, and what waits ----------
+
+def test_the_identifier_waits_for_olaf_and_done_says_so(box, tmp_path):
+    assert box(answers=SINGLE) == 0, box.out
+    assert (box.conf / "units/needlestack-identifier.service").exists()            # written, not started
+    enable = next(line for line in box.out.splitlines() if "systemctl enable --now" in line)
+    assert "needlestack-identifier.service" not in enable and "needlestack-catalog.service" in enable
+    done = box.out.split("Done, but not everything runs yet", 1)[1]
+    assert "identifier not started: it needs Olaf" in done and "needlestack setup identifier" in done
+    olaf_dir = tmp_path / "olaf"
+    _fake_build(olaf_dir, None)
+    assert box("identifier", answers={"identifier.olaf_dir": str(olaf_dir)}) == 0, box.out
+    assert "sudo systemctl enable --now needlestack-identifier.service" in box.out and "not everything" not in box.out
+
+
+def test_an_identifier_started_before_olaf_went_missing_is_stopped(box, tmp_path):
+    olaf_dir = tmp_path / "olaf"
+    _fake_build(olaf_dir, None)
+    box(answers={**SINGLE, "identifier.olaf_dir": str(olaf_dir)})
+    assert "not everything" not in box.out
+    for p in olaf_dir.iterdir():
+        p.unlink()
+    assert box("identifier", answers={}) == 0
+    assert "sudo systemctl disable --now needlestack-identifier.service" in box.out       # no crash loop
+    assert "enable --now needlestack-identifier" not in box.out
+
+
+def test_olaf_build_tools_are_offered_through_apt_before_the_questions(box, monkeypatch):
+    ident = next(c for c in MANIFESTS if c["name"] == "identifier")
+    assert {"git", "make", "gcc", "python3-dev"} <= set(ident["commands"].values())
+    monkeypatch.setattr(W, "missing_commands", lambda walk, which=None:
+                        {"make": "make", "python3-config": "python3-dev"} if any(c["name"] == "identifier" for c in walk) else {})
+    assert box(answers={**SINGLE, "apt": True}) == 0, box.out
+    apt = box.out.index("sudo apt-get install -y -q make python3-dev")
+    assert apt < box.out.index("identifier: Hears the turntable")                     # before Olaf's build is offered
+    assert W.missing_commands([ident], which=lambda c: None)["python3-config"] == "python3-dev"
+
+
+def test_shazam_installs_its_extra_when_chosen(box):
+    box(answers=SINGLE)
+    here = set(json.loads((box.conf / "setup.state").read_text())["components"])
+    cfg = W.Config(box.toml)
+    assert "shazam" not in W.extras_for(MANIFESTS, here, cfg) and "identifier" in W.extras_for(MANIFESTS, here, cfg)
+    box("identifier", answers={"identifier.recognizers": ["shazam"], "catalog.commit_rule": "never"})
+    assert "needs the extras " in box.out and "shazam" in box.out.split("needs the extras ", 1)[1].splitlines()[0]
+    assert "shazam" in W.extras_for(MANIFESTS, here, W.Config(box.toml))
+
+
+def test_hls_goes_in_the_data_directory_and_public_serves_it(box):
+    box(answers={**SINGLE, "component:hls": True})
+    cfg = box.cfg()
+    data = str(box.conf.parent.parent / ".local/share/needlestack")
+    assert cfg["hls"]["dir"] == f"{data}/hls" and cfg["public"]["hls_dir"] == cfg["hls"]["dir"]
+    assert vc.load_config({})["hls"]["dir"] == "/hls"                                  # Compose keeps its mount
+    box2 = box("hls", answers={"hls.dir": "/run/needlestack-hls"})
+    assert box2 == 0 and box.cfg()["public"]["hls_dir"] == "/run/needlestack-hls"
+
+
+def test_public_serves_what_the_publisher_writes_by_default(box):
+    assert box(answers=SINGLE) == 0, box.out
+    cfg = box.cfg()
+    site = str(box.conf.parent.parent / ".local/share/needlestack/site")
+    assert cfg["public"]["site_dir"] == site
+    assert cfg["publisher"]["enabled"] is True and cfg["publisher"]["targets"] == [{"kind": "dir", "path": site}]
+    assert cfg["publisher"]["page"] == ""                                              # the shipped page
+    assert "publisher" in json.loads((box.conf / "setup.state").read_text())["components"]
+
+
+def test_the_publisher_can_still_be_left_off(box):
+    assert box(answers={**SINGLE, "component:publisher": False}) == 0
+    assert "publisher" not in json.loads((box.conf / "setup.state").read_text())["components"]
+    assert box("--yes") == 0                                                             # a re-run keeps the answer
+    assert "publisher" not in json.loads((box.conf / "setup.state").read_text())["components"]
+
+
+def test_no_public_no_publisher_by_default(box):
+    assert box(answers={**SINGLE, "component:public": False}) == 0
+    assert "publisher" not in json.loads((box.conf / "setup.state").read_text())["components"]
+
+
+def test_the_public_token_is_made_once_and_shown_by_fingerprint(box, monkeypatch):
+    box(answers=SINGLE)
+    tok = re.search(r"NEEDLESTACK_PUBLIC_TOKEN=(\w+)", box.secrets()).group(1)
+    assert len(tok) == 48 and tok not in box.out and W.token_fingerprint(tok) in box.out
+    box("--yes")
+    assert f"NEEDLESTACK_PUBLIC_TOKEN={tok}" in box.secrets()                          # kept
+    out = io.StringIO()
+    monkeypatch.setattr(common, "health", lambda url, timeout=5: True)
+    W.main(["--status"], out=out, env={"HOME": str(box.conf.parent.parent)})
+    assert f"public token: set, fingerprint {W.token_fingerprint(tok)}" in out.getvalue() and tok not in out.getvalue()
+
+
+def test_a_server_takes_the_public_token_from_the_first_machine(box):
+    tok = "a" * 48
+    box(answers={"role": "server", "url:prints": "http://turntable.lan:8087", "url:identifier": "http://turntable.lan:8082",
+                 "url:stream": "http://turntable.lan:8092/stream.mp3", "url:capture": "http://turntable.lan:8084",
+                 "NEEDLESTACK_ADMIN_TOKEN": "", "NEEDLESTACK_PUBLIC_TOKEN": tok})
+    assert f"NEEDLESTACK_PUBLIC_TOKEN={tok}" in box.secrets() and "The public token" in box.out
+
+
+def test_a_turntable_machine_has_no_public_token(box):
+    box(answers={"role": "turntable", "component:panel": False, "url:web_api": "http://server.lan:8080",
+                 "url:catalog": "http://server.lan:8081", "capture.device": "1", "test:capture.level": False})
+    assert "NEEDLESTACK_PUBLIC_TOKEN" not in box.secrets() and "NEEDLESTACK_ADMIN_TOKEN" in box.secrets()
+
+
+def test_the_purge_token_is_asked_only_for_fastly(box):
+    box(answers=SINGLE)
+    assert "Fastly API token" not in box.out and "PURGE" not in box.secrets()
+    box("public", answers={"public.purge.kind": "fastly", "public.purge.service_id": "SVC123",
+                           "NEEDLESTACK_PURGE_TOKEN": "purge-s3cret"})
+    assert "Fastly API token" in box.out and "NEEDLESTACK_PURGE_TOKEN=purge-s3cret" in box.secrets()
+    assert box.cfg()["public"]["purge"] == {**box.cfg()["public"]["purge"], "kind": "fastly", "service_id": "SVC123"}
+    assert "purge-s3cret" not in box.toml.read_text() and "purge-s3cret" not in box.out
+
+
+def test_the_publisher_page_check(tmp_path):
+    from needlestack.publisher import setup_checks as pc
+    assert "ships" in pc.page("", None) and "keeps its own" in pc.page("none", None)
+    with pytest.raises(S.SetupCheckFailed):
+        pc.page(str(tmp_path / "nope"), None)
+    assert "no index.html" in pc.page(str(tmp_path), None)
+    (tmp_path / "index.html").write_text("x")
+    assert pc.page(str(tmp_path), None) is None

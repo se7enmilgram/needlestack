@@ -23,11 +23,13 @@ After the first run, `needlestack setup ...` does the same as `./setup.sh ...`.
 
 The first question is the machine's role:
 
-| Role | Runs | Optional |
-|---|---|---|
-| `single` | everything on one machine: web-api, catalog, prints, capture, identifier | archive, sessions, public, publisher, hls, relay, outputs, ha, mqtt, intake, panel, console |
-| `turntable` | the machine with the audio input: prints, capture, identifier (no [site]: only server-side components read it) | panel |
-| `server` | web-api, catalog | archive, sessions, public, publisher, hls, relay, outputs, ha, mqtt, intake, console |
+| Role | Runs | Optional, on by default | Optional |
+|---|---|---|---|
+| `single` | everything on one machine: site, web-api, catalog, prints, capture, identifier | stream, public, console; publisher (with public) | recorder, archive, sessions, hls, relay, outputs, ha, mqtt, intake, panel |
+| `turntable` | the machine with the audio input: prints, capture, identifier (no [site]: only server-side components read it) | stream | recorder, panel |
+| `server` | site, web-api, catalog | stream, public, console; publisher (with public) | archive, sessions, hls, relay, outputs, ha, mqtt, intake |
+
+(`./setup.sh --list` prints the same from the manifests.)
 
 Each component that runs here gets `[urls] <name> = http://127.0.0.1:<port>`. When a component needs one that
 runs elsewhere (a turntable machine needs the server's web-api and catalog), the wizard asks where it is. A
@@ -42,20 +44,44 @@ catalog.
 
 Every machine of an install shares **one admin token**: components check each other's requests with it. The
 first machine makes it; on the others, setup asks you to paste it (from the first one's `secrets.env`).
-`--status` shows a short fingerprint of it, never the token, so you can compare machines by eye.
+`--status` shows a short fingerprint of it, never the token, so you can compare machines by eye. The **public
+token** (`NEEDLESTACK_PUBLIC_TOKEN`, with which web-api believes the public component, [public.md](public.md)) works
+the same way: it is made where public runs, and `--status` shows its fingerprint too.
+
+## The page and the site
+
+Where public runs, setup wires the served model ([public.md](public.md)): `[public] site_dir` defaults to
+`<data>/site`, the publisher goes with public (its "run it here?" defaults to yes), and its targets start with a `dir`
+target at that directory. With `[publisher] page` empty it publishes the page Needlestack ships
+([page.md](page.md)), so a first run ends with a working page at public's `/`. Say no to the publisher, or give it a
+`git` target, for other deployments ([publisher.md](publisher.md)).
+
+## When it's done
+
+Setup says **Done** when every unit it wrote is enabled and started. A component that can't start yet is written but
+not started (and stopped, if an earlier run started it), and setup lists what's left:
+
+    Done, but not everything runs yet
+      ! identifier not started: it needs Olaf. Run `needlestack setup identifier` and answer yes to the build ...
+
+The identifier needs Olaf (`[identifier] olaf_dir`), which setup builds when you say yes; the build tools (git,
+make, gcc, python3-dev) are offered through apt first.
 
 ## What it writes
 
 | File | What |
 |---|---|
 | `~/.config/needlestack/needlestack.toml` | **edited in place**: only the keys asked about change, and a value equal to its default isn't written. Your comments and edits stay. An invalid file stops setup before any question. |
-| `~/.config/needlestack/secrets.env` | credentials (mode 600). The config names them as `env:NAME`. An admin token is made on the first run. |
+| `~/.config/needlestack/secrets.env` | credentials (mode 600). The config names them as `env:NAME`. An admin token (and, where public runs, a public token) is made on the first run. |
 | `~/.config/needlestack/setup.state` | the role and the components on this machine |
 | `/etc/systemd/system/needlestack-<name>.service` | one unit per component, made from its manifest's `run` (`realtime`: fifo priority, for capture's encoder) |
 | `/etc/asound.conf` | only when you pick a sound card for capture and say yes (decision 108): the card shared through `dsnoop` as `turntable`, so capture, the recorder and a session can read it at once. One that's there already is shown first, defaults to no, and is kept beside it (`.before-needlestack-<date>`) |
 
-A component's `/data/...` defaults (the Compose layout) become paths in `~/.local/share/needlestack/`. Missing
-programs (`arecord`, `ffmpeg`, `git`) are offered through apt, and a component's pip extras are installed.
+A component's `/data/...` defaults (the Compose layout) become paths in `~/.local/share/needlestack/`, and so do the
+keys its manifest `places` (hls's `/hls` becomes `<data>/hls`, and public on the same machine serves it:
+`[public] hls_dir`). Missing programs (`arecord`, `ffmpeg`, `git`, Olaf's build tools) are offered through apt
+before the questions, and a component's pip extras are installed (with those only some answers need: `shazam`
+when it's one of the recognizers).
 
 ## A component's manifest
 
@@ -90,8 +116,15 @@ Other component fields:
 
 - `optional`: the wizard asks "run it here?"; `default_on` gives the first answer.
 - `enable`: a boolean key set to true while the component runs here.
-- `extras`: pip extras the component needs.
-- `commands`: programs it needs, each with its apt package.
+- `follows`: another component; "run it here?" defaults to yes when that one runs here (the publisher follows
+  public).
+- `extras`: pip extras the component needs; `extras_when`: extra = a `when` expression (the identifier's `shazam`).
+- `commands`: programs it needs, each with its apt package (`python3-config = "python3-dev"` for Python's headers).
+- `places`: keys whose default is a Compose mount outside `/data` (`/hls`): under setup, `<data>/<name>`.
+- `links`: another component's key set from one of this one's when both run here (`public.hls_dir = hls.dir`).
+- `shared_secrets`: tokens every machine shares, like the admin token (public's `NEEDLESTACK_PUBLIC_TOKEN`).
+- `ready`: `fn(ctx)` -> None, or what's left (`"not started: ..."`): the unit is written but not started until it's
+  ready, and setup says so at the end (the identifier without Olaf).
 - `notes`: printed before the questions.
 - `run.args`: may use `{data}`, `{port}` and `{cfg:section.key}`.
 - `run.url_port`: when its status port isn't its main port.

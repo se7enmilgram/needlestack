@@ -8,13 +8,15 @@ roles = ["single", "server"]
 optional = true
 default_on = true
 url = "public"
+shared_secrets = ["NEEDLESTACK_PUBLIC_TOKEN"]   # web-api believes public with it (docs/public.md)
 needs = ["web_api", "catalog", "stream"]
 run = { module = "needlestack.public.server", port = 8094, url_port = 8095, args = ["--status-listen", "0.0.0.0:8095"] }
 
 [[component.ask]]
 key = "public.site_dir"
 kind = "text"
-prompt = "The site it serves (the publisher's dir target; empty = the page is published elsewhere)"
+prompt = "The site it serves (the publisher writes it there: a dir target)"
+suggest = "needlestack.public.setup_checks:site_dir"
 
 [[component.ask]]
 key = "public.base_url"
@@ -25,3 +27,20 @@ prompt = "The page's public URL (empty = '/')"
 key = "public.presence"
 kind = "bool"
 prompt = "Listener places (coarse location of who's listening, shown on the page)?"
+
+[[component.ask]]
+key = "public.purge.kind"
+kind = "choice"
+prompt = "A CDN in front, purged when the site changes"
+
+[[component.ask]]
+key = "public.purge.service_id"
+kind = "text"
+prompt = "The Fastly service in front of public (its service ID)"
+when = "public.purge.kind == 'fastly'"
+
+[[component.ask]]
+env = "NEEDLESTACK_PURGE_TOKEN"
+kind = "secret"
+prompt = "A Fastly API token limited to purging that service (purge_select)"
+when = "public.purge.kind == 'fastly'"

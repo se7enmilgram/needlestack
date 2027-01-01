@@ -19,7 +19,9 @@ def target(t, ctx):
     if t["kind"] == "dir":
         if path.is_dir():
             return f"{path} exists"
-        if not path.parent.is_dir():
+        data = getattr(getattr(ctx, "paths", None), "data", None)
+        inside = data is not None and path.resolve().is_relative_to(Path(data).resolve())
+        if not path.parent.is_dir() and not inside:        # the install's data directory is made for it
             raise SetupCheckFailed(f"neither {path} nor {path.parent} exists")
         return f"{path} will be made on the first publish"
     try:
@@ -42,3 +44,18 @@ def suggest_targets(ctx):
 
 def suggest_purge(ctx):
     return "http://127.0.0.1:8095" if "public" in ctx.here else None
+
+
+def page(value, ctx=None):
+    """"" = the shipped page, "none" = no page (targets keep their own), else a directory with an index.html."""
+    from needlestack.publisher.service import SHIPPED_PAGE
+    if not value:
+        return f"the page Needlestack ships ({SHIPPED_PAGE})"
+    if value == "none":
+        return "no page: each target keeps its own"
+    d = Path(value).expanduser()
+    if not d.is_dir():
+        raise SetupCheckFailed(f"there's no directory {value}")
+    if not (d / "index.html").is_file():
+        return f"{value} has no index.html: the site's / will have no page (docs/page.md)"
+    return None
