@@ -342,6 +342,7 @@ def make_handler(pub: Public):
 
     class H(httpio.Handler):
         server_version = "needlestack-public/0"
+        cross_site_check = False           # the internet's component: CORS ([exposure] cors_origins) decides
 
         def log_message(self, fmt, *args):
             pass

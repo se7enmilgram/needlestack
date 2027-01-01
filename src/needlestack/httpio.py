@@ -9,7 +9,12 @@
 - Any response sent while the body is still unread (those errors, a 401 or 404 before the body was wanted) says
   Connection: close and closes: the unread bytes would otherwise be parsed as the next request (desync).
 - client_ip: the address behind trusted proxies, walking X-Forwarded-For from the right (the left is whatever the
-  client wrote). net_key: the network a rate limit counts (an IPv6 /64: one subscriber's, however many addresses)."""
+  client wrote). net_key: the network a rate limit counts (an IPv6 /64: one subscriber's, however many addresses).
+- Cross-site writes (cross_site): a LAN component refuses a POST/PUT/PATCH/DELETE that a browser sent from another
+  site - an Origin that isn't this server's own (an address literal or localhost at this port) - and a body a page
+  could send cross-site without asking first (form, multipart, text/plain, or no Content-Type). Components call each
+  other server-side (no Origin, application/json), so only a browser tricked by another page is refused. The public
+  component (its own CORS rules) and the console (its own session and same-origin checks) turn it off."""
 from __future__ import annotations
 
 import hmac
@@ -17,16 +22,50 @@ import ipaddress
 import json
 import re
 from http.server import BaseHTTPRequestHandler
+from urllib.parse import urlsplit
 
 REQUEST_S = 15
 STREAM_S = 120
 LENGTH = re.compile(r"^[0-9]{1,12}$")
 
 
+WRITES = ("POST", "PUT", "PATCH", "DELETE")
+# the bodies a page may send to any site without a CORS preflight (the fetch spec's CORS-safelisted types)
+SIMPLE_TYPES = ("application/x-www-form-urlencoded", "multipart/form-data", "text/plain", "")
+
+
+def own_origin(origin, port):
+    """A page this server could have served: http(s)://<address literal or localhost>:<port>. A name is never own:
+    DNS rebinding points an attacker's name at a LAN address, and the browser then says Origin: that name."""
+    try:
+        u = urlsplit(origin or "")
+        p = u.port or {"http": 80, "https": 443}.get(u.scheme)
+    except ValueError:
+        return False
+    if u.scheme not in ("http", "https") or p != port or not u.hostname:
+        return False
+    return u.hostname == "localhost" or _addr(u.hostname) is not None
+
+
+def cross_site(h, origins=()):
+    """A write a browser sent from another site. -> None, or (status, message) to refuse it with."""
+    if h.command not in WRITES:
+        return None
+    o = h.headers.get("Origin")
+    if o is not None and o not in origins and not own_origin(o, h.server.server_address[1]):
+        return 403, "cross-site request refused (LAN APIs take no browser requests from other sites)"
+    has_body = bool(h.headers.get("Transfer-Encoding")) or (h.headers.get("Content-Length") or "0").strip() not in ("", "0")
+    ctype = (h.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+    if has_body and ctype in SIMPLE_TYPES:
+        return 415, "send the body as Content-Type: application/json"
+    return None
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     timeout = REQUEST_S
     _unread = False
+    cross_site_check = True           # refuse cross-site browser writes (cross_site); public and console: their own
 
     def parse_request(self):
         self._unread = False
@@ -34,7 +73,20 @@ class Handler(BaseHTTPRequestHandler):
         if ok:
             self._unread = bool(self.headers.get("Transfer-Encoding")) or \
                 (self.headers.get("Content-Length") or "0").strip() not in ("", "0")
+            bad = cross_site(self) if self.cross_site_check else None
+            if bad:
+                self._refuse(*bad)
+                return False
         return ok
+
+    def _refuse(self, code, message):
+        data = json.dumps({"error": message}).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()                # the body is unread: Connection: close
+        self.wfile.write(data)
 
     def handle_expect_100(self):
         self._unread, unread = False, self._unread       # "100 Continue" asks for the body: no close on it

@@ -120,6 +120,7 @@ def make_handler(con):
         """The request, as a part sees it: con, s (the session), path, arg(k), msg(), read(op), send, page, go."""
         protocol_version = "HTTP/1.0"
         server_version = "needlestack-console"
+        cross_site_check = False           # its own: a session, CSRF and _same_origin on every POST
 
         def log_message(self, fmt, *a):
             pass

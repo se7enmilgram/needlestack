@@ -15,6 +15,29 @@ Contract: [`contracts/api/openapi.json`](../contracts/api/openapi.json) (OpenAPI
   Exception, until it moves behind the public component: the sessions component's share links (token-gated).
 - **admin** - `Authorization: Bearer $NEEDLESTACK_ADMIN_TOKEN`; can never be listed in `public_operations` (load-time error).
 
+### The LAN trust model
+
+Needlestack trusts the LAN the way a home network is usually trusted, and says exactly how far:
+
+- **Behind the admin token**: every write that changes the collection, the party or a component (posting events,
+  labelling, filing, deleting, settings, component actions, backups) and every private read (recordings, session
+  files, the capture tap). One token for all of them ([credentials.md](credentials.md#the-admin-tokens-reach)).
+- **Open on the LAN, no token**: reads (`/now`, the event feed, the catalog, status pages), because the page, the
+  panel, Home Assistant and the console read them and none of it is secret beyond the LAN; and three writes whose
+  worst case is noise: `addRequest` and `voteRequest` (party mode only, rate-limited per network, once per listener,
+  the same rules as from the internet) and `queryPrints` (a lookup that changes nothing). Anyone on the LAN can do
+  these; put a component's port behind a firewall if the LAN isn't yours.
+- **Never from another website**: a page on some other site can make your browser send a POST to a LAN address
+  (DNS rebinding makes it look same-site too). Every LAN component refuses a POST / PUT / PATCH / DELETE whose
+  `Origin` isn't its own (`http://<address>:<its port>` or `localhost`; a name never counts, since rebinding uses
+  one) with 403, and a body a page can send cross-site without asking first (form, multipart, `text/plain`, no
+  `Content-Type`) with 415 (`httpio.cross_site`). Components, the CLI and the console call each other server-side,
+  with no `Origin` and `application/json` (a photo upload: its image type), so they aren't affected. The public
+  component answers browsers by its own rules (CORS, `exposure.cors_origins`); the console by its session, CSRF
+  token and same-origin check.
+- **Streams**: `HEAD` on any stream (`/live.mp3`, `/api/events`, `/events`, `/stream.mp3`, `/encoded.mp3`) answers
+  the headers only and never takes a reader's place.
+
 Errors are `{"error": "...", "details": [...]}` with the status codes listed per operation. No path prefix:
 versions live in the bodies (`v`).
 

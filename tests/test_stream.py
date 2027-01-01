@@ -129,7 +129,8 @@ def test_over_http_readers_titles_and_token():
     base = f"http://127.0.0.1:{srv.server_address[1]}"
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
-        req = urllib.request.Request(base + "/title", data=b'{"title": "A - B"}', method="POST")
+        req = urllib.request.Request(base + "/title", data=b'{"title": "A - B"}', method="POST",
+                                     headers={"Content-Type": "application/json"})
         with pytest.raises(urllib.error.HTTPError) as e:
             urllib.request.urlopen(req, timeout=5)
         assert e.value.code == 401

@@ -109,7 +109,8 @@ def test_a_refused_body_is_never_read_as_the_next_request(rig):
     inner = b"GET /now HTTP/1.1\r\nHost: a\r\n\r\n"
     for path, n in ((b"/requests", 70000), (b"/events", 100)):     # too large; no token (answered before reading)
         body = inner + b"x" * (n - len(inner))
-        out = raw(wport, b"POST " + path + b" HTTP/1.1\r\nHost: a\r\nContent-Length: %d\r\n\r\n" % len(body) + body)
+        out = raw(wport, b"POST " + path + b" HTTP/1.1\r\nHost: a\r\nContent-Type: application/json\r\n"
+                         b"Content-Length: %d\r\n\r\n" % len(body) + body)
         assert len(statuses(out)) == 1 and statuses(out)[0] in (401, 413) and b"Connection: close" in out
 
 
@@ -420,3 +421,59 @@ def test_head_on_every_stream_sends_headers_only(rig, monkeypatch):
     finally:
         ss.shutdown()
         cs.shutdown()
+
+
+# ---------- cross-site browser writes on LAN components ----------
+
+def test_own_origin_is_an_address_or_localhost_at_this_port():
+    assert httpio.own_origin("http://127.0.0.1:8093", 8093) and httpio.own_origin("http://localhost:8093", 8093)
+    assert httpio.own_origin("http://[::1]:8093", 8093) and httpio.own_origin("https://127.0.0.1", 443)
+    for o in ("http://127.0.0.1:8094", "http://evil.example:8093", "null", "file://", "", "http://127.0.0.1:x",
+              "ftp://127.0.0.1:8093", "http://[::1"):
+        assert not httpio.own_origin(o, 8093), o
+
+
+def test_lan_writes_refuse_other_sites_and_form_bodies(rig):
+    """A page elsewhere can POST to a LAN address without CORS letting it read the answer: such writes (requests,
+    votes, the admin ones) are refused, including DNS rebinding (the attacker's name at our address)."""
+    web, _, _, _, wport = rig()
+    base = f"http://127.0.0.1:{wport}"
+    body = {"record_id": JD, "artist": "Joy Division", "title": "Unknown Pleasures"}
+    play(web)
+    assert wait(lambda: web.snapshot()["party"])
+    for origin in ("https://evil.example", f"http://evil.example:{wport}", "null"):
+        st, _, raw_ = call(base, "POST", "/requests", body, {"Origin": origin, "Host": f"evil.example:{wport}"})
+        assert st == 403 and b"cross-site" in raw_, origin
+        assert call(base, "POST", f"/requests/{JD}/vote", None, {"Origin": origin})[0] == 403
+    assert not web.party.db.execute("SELECT 1 FROM party_votes").fetchall()           # nothing got through
+    for ctype in ("text/plain", "application/x-www-form-urlencoded", "multipart/form-data; boundary=x", ""):
+        data = json.dumps(body).encode()
+        out = raw(wport, b"POST /requests HTTP/1.1\r\nHost: a\r\n" + (f"Content-Type: {ctype}\r\n".encode() if ctype else b"")
+                  + b"Content-Length: %d\r\n\r\n" % len(data) + data)
+        assert statuses(out) == [415] and b"Connection: close" in out, ctype
+    st, _, _ = call(base, "POST", "/events", {"v": 1, "type": "x"}, {"Origin": "https://evil.example",
+                                                                     "Authorization": f"Bearer {ADMIN}"})
+    assert st == 403                                                                  # a token doesn't make it ok
+    st, _, _ = call(base, "POST", "/component/actions/backup", None, {"Origin": "https://evil.example"})
+    assert st == 403
+    # server-side callers (the console, public, the CLI): no Origin, JSON - as before
+    assert call(base, "POST", "/requests", body, {"X-Listener": "listener-0001"})[0] == 201
+    assert call(base, "POST", f"/requests/{JD}/vote", None, {"Origin": f"http://127.0.0.1:{wport}",
+                                                              "X-Listener": "listener-0002"})[0] == 200
+    assert call(base, "GET", "/now", None, {"Origin": "https://evil.example"})[0] == 200   # reads are LAN-open
+
+
+def test_a_raw_upload_and_an_empty_post_pass_the_cross_site_check():
+    class S:
+        server_address = ("127.0.0.1", 8093)
+
+    class H:
+        server, command = S(), "POST"
+
+        def __init__(self, **headers):
+            self.headers = headers
+    assert httpio.cross_site(H(**{"Content-Type": "image/jpeg", "Content-Length": "10"})) is None   # a photo
+    assert httpio.cross_site(H(**{"Content-Length": "0"})) is None                       # an action, a vote
+    assert httpio.cross_site(H(**{"Content-Type": "application/json; charset=utf-8", "Content-Length": "2"})) is None
+    assert httpio.cross_site(H(**{"Content-Type": "text/plain", "Content-Length": "2"}))[0] == 415
+    assert httpio.cross_site(H(Origin="https://ok.example"), origins=("https://ok.example",)) is None

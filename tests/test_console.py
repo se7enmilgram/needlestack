@@ -272,10 +272,10 @@ def test_the_cookie_is_secure_behind_a_trusted_https_proxy(tmp_path):
         st, h, _ = c.req("POST", "/login", {"passphrase": "open sesame"},
                          {"X-Forwarded-Proto": "https", "X-Forwarded-For": "127.0.0.9"})
         assert st == 303 and h["Set-Cookie"].endswith("; Secure")
-    g = Guard(["private"], ["10.0.0.0/8"])
-    assert g.https("10.0.0.1", {"X-Forwarded-Proto": "https"})
-    assert not g.https("192.168.1.5", {"X-Forwarded-Proto": "https"})   # not our proxy: not believed
-    assert not g.https("10.0.0.1", {"X-Forwarded-Proto": "http"})
+    g = Guard(["private"], ["198.51.100.0/24"])
+    assert g.https("198.51.100.1", {"X-Forwarded-Proto": "https"})
+    assert not g.https("203.0.113.5", {"X-Forwarded-Proto": "https"})   # not our proxy: not believed
+    assert not g.https("198.51.100.1", {"X-Forwarded-Proto": "http"})
 
 
 def test_login_backoff_counts_an_ipv6_64_as_one(tmp_path):
