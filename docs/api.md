@@ -90,7 +90,7 @@ The only internet-facing component ([public.md](public.md)). It follows web-api'
 | `getRecent` | `GET /recent.rss` | public | Recently identified tracks as RSS 2.0 (contract: `needlestack.contracts.rss`); links to `base_url` |
 
 The relay counts each listener once with the page player's presence heartbeats (`?sid=` on `/live.mp3` = the
-heartbeat's `sid`) and Icecast's own LAN listeners, and publishes `listeners.changed` to web-api (coarse places from
+heartbeat's `sid`) and the stream component's LAN readers, and publishes `listeners.changed` to web-api (coarse places from
 `geoip_db` at `presence_level`; LAN and tailnet = "home"). Addresses only reach the private `listen_log`. Component
 status answers on its own `--status-listen` port, never on the public one.
 

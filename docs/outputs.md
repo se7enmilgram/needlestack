@@ -36,7 +36,7 @@ All are off by default ([config.md](config.md), `[outputs]`). With none enabled 
 
 | Output | Config | What it does |
 |---|---|---|
-| Stream title | `[outputs] stream_titles` | `track.identified` sets the title of `urls.stream`'s mount (Icecast admin `updinfo`, user `user`, password from `NEEDLESTACK_ICECAST_ADMIN_PASSWORD`): "Artist - Title"; a `guess` as "Title (probably)" (unless `guesses = false`); `play.ended` sets `idle_text` ("Between records"; empty = leave the last title). A title older than 10 minutes is never sent. |
+| Stream title | `[outputs] stream_titles` | `track.identified` sets the stream's title (the stream component's `setStreamTitle`, admin token; `target = "icecast"` uses an Icecast mount's admin `updinfo`, password from `NEEDLESTACK_ICECAST_ADMIN_PASSWORD`): "Artist - Title"; a `guess` as "Title (probably)" (unless `guesses = false`); `play.ended` sets `idle_text` ("Between records"; empty = leave the last title). A title older than 10 minutes is never sent. |
 | MQTT | `[outputs] events.mqtt` | Every event (filtered by `types`) published at QoS 0 to `<prefix>/<type>` as its JSON, and a **retained** `<prefix>/now`: `{"playing", "play_id", "track", "since"}`, so a sensor that connects later knows at once. `mqtt://user@host:port/prefix`, password from `NEEDLESTACK_MQTT_PASSWORD`; one short connection per event. |
 | Webhooks | `[outputs] events.webhooks` | Every event (filtered by `types`) POSTed as JSON to each URL. `env:NAME` reads a URL from the environment (keep secrets in it out of the config file). |
 

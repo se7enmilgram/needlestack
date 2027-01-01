@@ -62,7 +62,7 @@ services:
     ports:
       - "${NEEDLESTACK_HLS_BIND:-}${NEEDLESTACK_HLS_PORT:-8097}:8097"   # component status only: a LAN address
 
-  stream:                       # optional (docs/stream.md, decision 106): the MP3 stream to every reader
+  stream:                       # docs/stream.md (decision 106): the MP3 stream to every reader (capture's encoder by default)
     <<: *component
     profiles: [stream]
     command: ["python", "-m", "needlestack.stream.server", "--listen", "0.0.0.0:8092"]

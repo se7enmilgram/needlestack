@@ -367,8 +367,8 @@ building ──side over──▶ labelled        record + side known, not suspe
 `needlestack.identifier.live.Live`, run by `python -m needlestack.identifier.server` (decision 68). It runs the
 decision core above on live audio; these are the parts the sections above don't cover.
 
-- **Audio.** ffmpeg turns `[identifier] audio` into 16 kHz mono: `stream` reads `urls.stream` (the local Icecast
-  mount), `device` reads `[capture] device` (an ALSA tap shared with the encoder and the
+- **Audio.** ffmpeg turns `[identifier] audio` into 16 kHz mono: `stream` reads `urls.stream` (the stream
+  component), `device` reads `[capture] device` (an ALSA tap shared with the encoder and the
   recorder). Not capture's session tap: it serves one reader, and that is a session.
 - **One clock.** Every schedule (lookups, recognizer tries, predicted track ends) runs on the audio's own clock,
   seconds fed, not wall time: a recording fed faster than real time behaves as it did live. Tests and replays rely

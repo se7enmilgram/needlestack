@@ -71,7 +71,7 @@ refuses every other event. The public component has no admin token for web-api a
 Everything about who is listening and who visits the page happens here, the one component that sees the internet:
 
 - **Sessions.** A listener is one session however they listen: the page player's heartbeats (`postPresence`), a
-  relayed `/live.mp3`, or both (the page passes its `sid` on the stream). LAN players on Icecast count, but have no
+  relayed `/live.mp3`, or both (the page passes its `sid` on the stream). LAN players reading the stream component count, but have no
   session.
 - **`listener.joined`.** An outside listener (not home or the tailnet, not a test client) present `join_s` (20 s) is
   news: joiners within `batch_s` (20 s) are one event, `{new, places, count}`, and a network (a salted hash of the

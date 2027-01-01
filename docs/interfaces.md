@@ -63,7 +63,7 @@ and they are checked against each other.
 
 | Offer | Meaning | Today |
 |---|---|---|
-| `none` | nothing to catch up on: rejoin live, or ask again | audio streams (Icecast, the capture tap, the relay); component status |
+| `none` | nothing to catch up on: rejoin live, or ask again | audio streams (the stream component, the capture tap, the relay); component status |
 | `snapshot` | the whole current value, every time | `recent.rss` (rendered from the catalog's versioned list) |
 | `versioned` | a snapshot with a version, so "has it changed?" is cheap | the catalog (`etag`, `version`, `generated`; `If-None-Match` answers 304); recently played (`getRecentTracks`, `version`); the take index (`version`, prints) |
 | `stamped` | a snapshot that says which log position it reflects, so a consumer can take it and follow the log from there with no gap | `now` (`seq`); public's SSE sends `id: <seq>` and the current `now` on every connect |
@@ -77,7 +77,7 @@ stamped.
 | Need | Who | After downtime |
 |---|---|---|
 | `every` | record-keepers: the catalog (plays, counts, questions), the generic events webhook | every event, however old, once; a gap is an error to report |
-| `fresh(N)` | notifiers: HA now playing, request and new-listener pushes, the presence heartbeat, the Discord card, Icecast stream titles | each event once, but only while it is still news (N seconds old at most: 600 for now playing, requests, titles and Discord; 120 for listener joins and presence) |
+| `fresh(N)` | notifiers: HA now playing, request and new-listener pushes, the presence heartbeat, the Discord card, stream titles | each event once, but only while it is still news (N seconds old at most: 600 for now playing, requests, titles and Discord; 120 for listener joins and presence) |
 | `latest` | displays: the panel, public (the page, RSS), the MQTT entities, the shelf light, the console | the current picture only |
 
 Roughly, infrastructure needs `every`, things that tell a person something need `fresh(N)`, and things that show
@@ -134,7 +134,7 @@ stamped snapshot followed by the log from its position (no stored position).
 | `now/1` | state | `getNow` / `getPublicNow`; `now` schema | web-api (LAN), public (trimmed) | console, panel, the page, mqtt |
 | `catalog/1` (read) | state | `getCatalog`, `getRecord`, `getCover`; `catalog` schema | catalog component; a static `catalog.json` (Pages) | identifier, prints, panel, web-api, intake, archive keeper/export |
 | `take-index/1` | state (versioned) | `getArchiveIndex`; `archive_index` schema | prints store (versioned); a file of the same shape | archive keeper |
-| `audio/1` | stream | a PCM/MP3 stream: Icecast mount, `getCaptureAudio`, `getStream` (relay) | Icecast, capture tap, public relay | identifier, sessions, outputs |
+| `audio/1` | stream | a PCM/MP3 stream: capture's `/encoded.mp3`, the stream component's `/stream.mp3`, `getCaptureAudio`, `getStream` (relay) | capture, stream, public relay | identifier, sessions, outputs |
 | `recent/1` | state | `getRecentTracks` (JSON, versioned; catalog), `getRecent` (RSS with the extension namespace; public) | catalog; public renders it | public, feed readers, conformance |
 
 `audio/1` is the loosest: it describes a byte stream and its format, not JSON.

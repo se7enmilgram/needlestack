@@ -13,7 +13,7 @@ Audience: someone with a Raspberry Pi, a USB audio interface and a turntable, wh
  turntable ─► USB audio interface ─► ALSA input (dsnoop: capture, archive recorder and session tap share it)
 
 ┌──────────────────────────── Pi (has the audio) ───────────────────────────┐
-│  capture ─► icecast /live.mp3 ─► identifier                               │
+│  capture ─► stream /stream.mp3 ─► identifier                              │
 │  (encoder)  (LAN stream)          plays · tracks · gaps · the matcher ·   │
 │                                   recognizers (optional)                  │
 │                                        │ HTTP                             │
@@ -57,8 +57,8 @@ Who calls whom (all HTTP, all in [docs/api.md](docs/api.md)):
 
 | Component | Runs on | Owns | Core? |
 |---|---|---|---|
-| **capture** | Pi | — (ALSA device → encoder → Icecast) | core |
-| **icecast** | Pi | the LAN stream (`/live.mp3`) | core |
+| **capture** | Pi | the input: its level, the MP3 encoder (`/encoded.mp3`), the session tap (decision 107) | core |
+| **stream** | Pi (or anywhere near capture) | the LAN stream to every reader (`/stream.mp3`), its title ([docs/stream.md](docs/stream.md), decision 106) | core |
 | **identifier** | Pi (needs the audio) | the live side: segmentation, the matcher, announcements | core |
 | **prints** | next to the identifier (or anywhere) | `prints.sqlite3`: plays, their prints, labels ([docs/prints.md](docs/prints.md)) | core |
 | **web-api** | anywhere (near the stream for the relay) | live state, event log, requests/presence state | core |
@@ -141,20 +141,20 @@ Produces `catalog.json` for the site and the identifier.
 
 ## Web page
 
-One static bundle (`site/`), configured by `config.json`: API base URL, stream URL, title/branding, features.
-
-- **LAN mode** (default): web-api serves the bundle; everything works with no exposure.
-- **Public mode**: the bundle on GitHub Pages (template repo) — the catalog works for anyone; live features
-  (now playing, player, requests) need web-api reachable over **public HTTPS** (an exposure adapter), because an
-  HTTPS page can't call a LAN HTTP address.
+The **publisher** writes the site: `catalog.json`, its covers and the page (`[publisher] page`, a directory you
+provide) to a directory that **public** serves, or to a git repo for static hosting (decision 100;
+[docs/publisher.md](docs/publisher.md)). Live features (now playing, the player, requests, play statistics) come from
+public, the only internet-facing component (decision 77), behind an exposure adapter such as Tailscale Funnel.
 
 ## Deployment
 
-Docker Compose per component (arm64 + x86 images), profiles for optional parts:
+The machine with the turntable is set up by `needlestack setup` (role `turntable`: capture, stream, identifier,
+prints, recorder, panel as systemd units; it writes the shared ALSA input and builds Olaf, decisions 101, 103 and 108).
+Nothing outside Needlestack is needed for the stream: capture encodes it and the stream component serves it. The
+rest runs anywhere, as units from setup or with Docker Compose (images built locally), picked by profile:
 
 ```
-docker compose --profile pi up -d                    # capture, icecast, identifier
-docker compose --profile server up -d                # web-api, catalog (or both profiles on one Pi)
+docker compose --profile server up -d                # web-api, catalog
 docker compose --profile hls up -d                   # optional: the stream as HLS (docs/hls.md)
 docker compose --profile relay up -d                 # optional: the stream to another Icecast server (docs/relay.md)
 ```
@@ -162,7 +162,6 @@ docker compose --profile relay up -d                 # optional: the stream to a
 One `needlestack.toml` ([docs/config.md](docs/config.md)), a section per component; secrets in an env file. How a machine
 runs its components (systemd units from `needlestack setup`, or Compose building the images locally) and which forge
 runs CI are install choices outside the config; every component is described once, in its setup manifest (decision 102).
-`needlestack calibrate` measures the turntable's levels (music vs. silence vs. surface noise) on first setup.
 
 ## Not in core (overlay examples)
 

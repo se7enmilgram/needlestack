@@ -2,7 +2,7 @@
 [site]
 title = "Our Records"
 
-[urls]                       # the Pi runs capture/icecast/identifier, a small server runs the rest
+[urls]                       # the Pi runs capture/stream/identifier/prints, a small server runs the rest
 web_api    = "http://server.local:8080"
 catalog    = "http://server.local:8081"
 identifier = "http://turntable.local:8082"
