@@ -290,7 +290,7 @@ def test_walk_through_a_one_machine_install(box):
     cfg = box.cfg()
     assert cfg["site"]["title"] == "Our Records" and cfg["capture"]["device"] == "plughw:CARD=Device,DEV=0"
     assert cfg["catalog"]["lookups"] == ["musicbrainz", "discogs"] and cfg["urls"]["catalog"] == "http://127.0.0.1:8081"
-    assert cfg["urls"]["public"] == "http://127.0.0.1:8095" and cfg["urls"]["stream"] == "http://127.0.0.1:8000/live.mp3"
+    assert cfg["urls"]["public"] == "http://127.0.0.1:8095" and cfg["urls"]["stream"] == "http://127.0.0.1:8092/stream.mp3"
     assert cfg["catalog"]["db"].startswith(str(box.conf.parent.parent / ".local/share/needlestack"))
     assert cfg["relay"]["target"].endswith("/autoplay") and cfg["relay"]["password"] == "env:NEEDLESTACK_RELAY_PASSWORD"
     secrets = box.secrets()
@@ -375,7 +375,7 @@ def test_typed_answers_work_too(box):
 
 
 def test_a_turntable_machine_asks_where_the_server_is(box):
-    code = box(answers={"role": "turntable", "component:panel": False, "url:web_api": "http://server.lan:8080",
+    code = box(answers={"role": "turntable", "component:panel": False, "component:stream": False, "url:web_api": "http://server.lan:8080",
                         "url:catalog": "http://server.lan:8081", "url:stream": "http://127.0.0.1:8000/live.mp3",
                         "capture.device": "1", "test:capture.level": False})
     assert code == 0, box.out
@@ -534,7 +534,7 @@ def test_a_server_asks_where_the_turntable_machine_is(box):
     cfg = box.cfg()
     assert cfg["urls"]["prints"] == "http://turntable.lan:8087" and cfg["urls"]["catalog"] == "http://127.0.0.1:8081"
     assert "Where is the capture component? (e.g. http://turntable.lan:8084):" in box.out   # unanswered: asked, no default
-    assert W._url_label("urls.stream", "stream") == "the MP3 stream"
+    assert W._url_label("urls.stream", "stream") == "the MP3 stream every reader uses"
     assert "not set: [urls] capture stays http://capture:8084" in box.out           # Enter: said, not silently kept
     assert "copy its line to this install" in box.out
 

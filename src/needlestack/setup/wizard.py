@@ -565,8 +565,10 @@ def _ask_secret_list(ask, cfg, secrets, io, ctx):
 
 # ---------- the machine's components ----------
 
-def _here_url(comp):
-    return f"http://127.0.0.1:{comp['run'].get('url_port', comp['run']['port'])}"
+def _here_url(comp, cfg=None):
+    """127.0.0.1 and the component's port, with the path of its [urls] default (the stream's /stream.mp3)."""
+    path = urllib.parse.urlsplit(cfg.default(f"urls.{comp['url']}")).path if cfg is not None else ""
+    return f"http://127.0.0.1:{comp['run'].get('url_port', comp['run']['port'])}{path if path != '/' else ''}"
 
 
 def _local(url, default_url):
@@ -609,7 +611,7 @@ def wire(mans, here, walk, role, cfg, io):
     providers = {c["url"]: c for c in mans if c.get("url")}
     for c in mans:
         if c["name"] in here and c.get("url") and c.get("run"):
-            cfg.set(f"urls.{c['url']}", _here_url(c))
+            cfg.set(f"urls.{c['url']}", _here_url(c, cfg))
     needs = sorted({n for c in walk for n in c.get("needs", [])})
     for n in needs:
         p = providers.get(n)
@@ -617,7 +619,7 @@ def wire(mans, here, walk, role, cfg, io):
             continue
         key, cur = f"urls.{n}", cfg.get(f"urls.{n}")
         compose = cur == cfg.default(key)              # still the Compose name (http://catalog:8081): no use elsewhere
-        if role == "single" or (role == "turntable" and p is None):    # the stream: the turntable machine's own Icecast
+        if role == "single" or (role == "turntable" and p is None):    # a need nobody here provides: this machine
             default = _local(cur, cur) if compose else cur
         else:
             default = "" if compose else cur

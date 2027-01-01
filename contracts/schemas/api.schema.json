@@ -3681,6 +3681,65 @@
           }
         }
       }
+    },
+    "stream_title": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "title"
+      ],
+      "description": "setStreamTitle: the text players show for the stream (empty = none).",
+      "properties": {
+        "title": {
+          "type": "string",
+          "maxLength": 1000
+        }
+      }
+    },
+    "stream_readers": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "readers"
+      ],
+      "description": "listStreamReaders: who reads the stream now. Never an address.",
+      "properties": {
+        "readers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "agent",
+              "local",
+              "since",
+              "bytes"
+            ],
+            "properties": {
+              "id": {
+                "type": "integer"
+              },
+              "agent": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "local": {
+                "type": "boolean",
+                "description": "reading from the stream's own machine"
+              },
+              "since": {
+                "type": "number",
+                "description": "unix time it connected"
+              },
+              "bytes": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      }
     }
   }
 }

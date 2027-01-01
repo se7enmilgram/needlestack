@@ -6,7 +6,9 @@ coarse places published as `listeners.changed`.
 - postPresence (when `presence` is on): {sid, ev: start|hb|stop, t: hls|mp3}. A listener is counted once however
   it listens: a relayed stream opened with ?sid= and that player's heartbeats are the same listener. A heartbeat
   older than PRESENCE_TTL_S no longer counts.
-- Listeners on Icecast itself (LAN players) are counted from its status page, less the relay's own connections.
+- LAN players reading the stream directly are counted from the stream component's listStreamReaders (decision 106;
+  `stream_readers = icecast`: Icecast's listener list or status page), less our own readers (`internal_agents`) and
+  readers on the stream's own machine.
 - Places are coarse (`presence_level`: city, region or country) from a GeoIP database when one is configured;
   LAN and tailnet listeners are "home". Addresses never leave this component.
 - Sessions (decision 84): every listener, however it listens (the page's heartbeats, a relayed stream, both), is one
@@ -81,6 +83,7 @@ class Listeners:
         self.listen_log = w["listen_log"]
         self.upstream = api.cfg["urls"]["stream"]
         self.internal = tuple(w["internal_agents"])
+        self.readers_from = w["stream_readers"]
         self.ice_user = api.cfg["outputs"]["stream_titles"]["user"]
         self.ice_pw = (icecast_password if icecast_password is not None
                        else os.environ.get("NEEDLESTACK_ICECAST_ADMIN_PASSWORD", ""))
@@ -143,6 +146,21 @@ class Listeners:
             self.api.publish({"v": 1, "type": "listeners.changed", "source": "public", "data": {"count": n, "where": where}})
         return n
 
+    def poll_readers(self):
+        """LAN players reading the stream directly: the stream component's readers, or Icecast's (poll_icecast)."""
+        if self.readers_from == "icecast":
+            return self.poll_icecast()
+        u = urllib.parse.urlsplit(self.upstream)
+        try:
+            with self.opener(f"{u.scheme}://{u.netloc}/readers", timeout=5) as r:
+                readers = json.load(r)["readers"]
+        except Exception:
+            return None
+        n = sum(1 for x in readers if not x["local"] and not (x["agent"] or "").startswith(self.internal))
+        with self.lock:
+            self.direct = n
+        return n
+
     def poll_icecast(self):
         """LAN players on Icecast itself. With the admin password: its listener list, less loopback clients (a local
         identifier reading the stream) and internal user agents (``internal_agents``: our own relay, an HLS
@@ -189,7 +207,7 @@ class Listeners:
 
     def run(self):
         while True:
-            self.poll_icecast()
+            self.poll_readers()
             self.recount()
             try:
                 self.tick()

@@ -50,8 +50,8 @@
         "stream": {
           "type": "string",
           "format": "uri",
-          "default": "http://icecast:8000/live.mp3",
-          "description": "The MP3 stream: the Icecast mount the turntable's encoder feeds."
+          "default": "http://stream:8092/stream.mp3",
+          "description": "The MP3 stream every reader uses: the stream component's /stream.mp3 (decision 106), or an Icecast mount."
         },
         "sessions": {
           "type": "string",
@@ -126,6 +126,55 @@
         }
       }
     },
+    "stream": {
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "description": "The stream component (decision 106, docs/stream.md): one MP3 upstream to every reader at /stream.mp3, with the title in the stream.",
+      "properties": {
+        "upstream": {
+          "type": "string",
+          "default": "",
+          "description": "The MP3 it reads: capture's encoded output, or an Icecast mount (e.g. http://127.0.0.1:8000/live.mp3). Empty = nothing to stream (red)."
+        },
+        "burst_s": {
+          "type": "number",
+          "minimum": 0,
+          "default": 2,
+          "description": "Audio a new reader gets at once, so a player starts without waiting."
+        },
+        "max_lag_s": {
+          "type": "number",
+          "minimum": 1,
+          "default": 10,
+          "description": "A reader further behind than this is dropped, never waited for."
+        },
+        "max_readers": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 64
+        },
+        "metaint": {
+          "type": "integer",
+          "minimum": 1024,
+          "default": 16000,
+          "description": "Audio bytes between titles for a reader that asks for them (Icy-MetaData: 1)."
+        },
+        "name": {
+          "type": "string",
+          "default": "Needlestack",
+          "description": "The stream's name players show (icy-name)."
+        },
+        "description": {
+          "type": "string",
+          "default": ""
+        },
+        "genre": {
+          "type": "string",
+          "default": ""
+        }
+      }
+    },
     "identifier": {
       "type": "object",
       "additionalProperties": false,
@@ -182,7 +231,7 @@
             "device"
           ],
           "default": "stream",
-          "description": "stream reads urls.stream (the local Icecast mount); device reads [capture] device (an ALSA tap shared with the encoder). ffmpeg turns either into 16 kHz mono."
+          "description": "stream reads urls.stream (the stream component, or an Icecast mount); device reads [capture] device (an ALSA tap shared with the encoder). ffmpeg turns either into 16 kHz mono."
         },
         "listen": {
           "type": "string",
@@ -809,7 +858,7 @@
           "default": [
             "needlestack-"
           ],
-          "description": "Icecast clients whose user agent starts with one of these are not listeners (our own relay; add an HLS segmenter's). Used when NEEDLESTACK_ICECAST_ADMIN_PASSWORD lets the web-api read Icecast's listener list."
+          "description": "Stream readers whose user agent starts with one of these are not listeners (our own relay, the HLS segmenter, the identifier)."
         },
         "trusted_proxies": {
           "type": "array",
@@ -826,6 +875,14 @@
           "type": "string",
           "default": "",
           "description": "The hls component's directory (mounted read-only), served at /hls/* (getHls, decision 85). Empty = no HLS here."
+        },
+        "stream_readers": {
+          "enum": [
+            "stream",
+            "icecast"
+          ],
+          "default": "stream",
+          "description": "Where LAN players reading the stream directly are counted: the stream component's listStreamReaders (decision 106), or Icecast's listener list / status page (with NEEDLESTACK_ICECAST_ADMIN_PASSWORD, its listener list)."
         }
       }
     },
@@ -1055,15 +1112,24 @@
           "type": "object",
           "additionalProperties": false,
           "default": {},
-          "description": "Set the stream's title from track.identified (Icecast admin updinfo on urls.stream's mount). The admin password comes from NEEDLESTACK_ICECAST_ADMIN_PASSWORD.",
+          "description": "Set the stream's title from track.identified: on the stream component (setStreamTitle, the admin token), or Icecast (admin updinfo on urls.stream's mount, NEEDLESTACK_ICECAST_ADMIN_PASSWORD).",
           "properties": {
             "enabled": {
               "type": "boolean",
               "default": false
             },
+            "target": {
+              "enum": [
+                "stream",
+                "icecast"
+              ],
+              "default": "stream",
+              "description": "stream = the stream component at urls.stream (decision 106); icecast = an Icecast server's admin API."
+            },
             "user": {
               "type": "string",
-              "default": "admin"
+              "default": "admin",
+              "description": "Icecast's admin user (target icecast)."
             },
             "idle_text": {
               "type": "string",

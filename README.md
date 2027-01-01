@@ -11,7 +11,7 @@ fingerprints of your own earlier plays, on your own network, without a recogniti
 > archive recorder and the session tap on the shared input); the **identifier** and the fingerprint store
 > (**prints**); the **web-api** (event log, live state, event feed, requests); the **public** component (the only
 > internet-facing piece); the **catalog** and the **`needlestack` CLI**; **intake** (records from photos); the private
-> **console**; the **archive** (lossless takes, keeper, trash); listening **sessions**; the touch **panel**; **HLS**;
+> **console**; the **archive** (lossless takes, keeper, trash); listening **sessions**; the touch **panel**; the **stream** (the MP3 to every reader); **HLS**;
 > the **relay** to an external Icecast server; and the outputs that follow the feed (**outputs**, **HA** webhooks,
 > **MQTT**). Plus a synthetic-audio test kit and a conformance checker for running installs. See
 > [ARCHITECTURE.md](ARCHITECTURE.md) for the design and [DECISIONS.md](DECISIONS.md) for what's settled.

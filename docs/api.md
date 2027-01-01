@@ -228,6 +228,16 @@ background, grouped into records (a single's two labels paired), checked by you,
 | `splitIntakeItem` | `POST /intake/items/{id}/split` | admin | Take a side out into a record of its own |
 | `retryIntakePhoto` | `POST /intake/photos/{id}/retry` | admin | Find and read a photo again |
 
+## stream
+
+Decision 106, [stream.md](stream.md).
+
+| operationId | call | access | purpose |
+|---|---|---|---|
+| `getLiveStream` | `GET /stream.mp3` | lan | The MP3 stream: a short burst, then live; a reader that falls behind is dropped. `Icy-MetaData: 1` = the title in the stream every `metaint` bytes |
+| `setStreamTitle` | `POST /title` | admin | The title players show (outputs' stream_titles sets it) |
+| `listStreamReaders` | `GET /readers` | lan | Who reads the stream now: user agent, from this machine or not, since, bytes. Never an address (public counts LAN listeners from it) |
+
 ## capture
 
 | operationId | call | access | purpose |

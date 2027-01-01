@@ -17,13 +17,16 @@ import needlestack.contracts as vc
 
 from .events import Mqtt, Webhook
 from .follow import Follower, http_fetch
-from .titles import StreamTitles
+from .titles import StreamComponentTitles, StreamTitles
 
 
 def sinks_from(cfg, log=print):
     o, out = cfg["outputs"], []
     st = o["stream_titles"]
-    if st["enabled"]:
+    if st["enabled"] and st["target"] == "stream":
+        out.append(StreamComponentTitles(cfg["urls"]["stream"], token=os.environ.get("NEEDLESTACK_ADMIN_TOKEN", ""),
+                                         idle_text=st["idle_text"], guesses=st["guesses"], log=log))
+    elif st["enabled"]:
         out.append(StreamTitles(cfg["urls"]["stream"], user=st["user"],
                                 password=os.environ.get("NEEDLESTACK_ICECAST_ADMIN_PASSWORD", ""),
                                 idle_text=st["idle_text"], guesses=st["guesses"], log=log))

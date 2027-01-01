@@ -5,10 +5,10 @@
 #   docker compose --profile server up -d --build         # web-api + catalog on this host
 #
 # Several hosts: run this file on each with the profiles that host runs, and set [urls] so they can reach each other
-# (e.g. a Pi with --profile pi, a server with --profile server). Coming as they are ported: pi (capture, icecast,
-# identifier). Secrets: secrets.env (mode 600), see docs/credentials.md.
+# (e.g. a Pi with --profile pi, a server with --profile server). Secrets: secrets.env (mode 600), see docs/credentials.md.
 # prints = the fingerprint store: every labelled play's prints (back up its data/prints/backup off the host).
 # intake = photos of records you own, read and filed (a vision model is optional: [intake.reader]).
+# stream = the MP3 stream from one upstream to every reader ([stream] upstream, decision 106).
 # hls = the stream as HLS; public serves it at /hls/* (set [public] hls_dir = "/hls").
 # console = the private admin UI: it answers only from [console] allow, so publish it on a LAN address only.
 # archive / sessions = the lossless archive and listening sessions (mount their folders: NEEDLESTACK_ARCHIVE_ROOT,
@@ -61,6 +61,13 @@ services:
       - hls:/hls
     ports:
       - "${NEEDLESTACK_HLS_BIND:-}${NEEDLESTACK_HLS_PORT:-8097}:8097"   # component status only: a LAN address
+
+  stream:                       # optional (docs/stream.md, decision 106): the MP3 stream to every reader
+    <<: *component
+    profiles: [stream]
+    command: ["python", "-m", "needlestack.stream.server", "--listen", "0.0.0.0:8092"]
+    ports:
+      - "${NEEDLESTACK_STREAM_BIND:-}${NEEDLESTACK_STREAM_PORT:-8092}:8092"   # readers on the LAN: a LAN address
 
   relay:                        # optional (docs/relay.md): the stream to another Icecast server while live
     <<: *component

@@ -1,5 +1,6 @@
 """compose.yml: the public deployment. Every service runs a real component module, publishes the port its config
 URL implies, mounts config read-only, and takes secrets from the env file (never inline)."""
+import urllib.parse
 import importlib.util
 import re
 from pathlib import Path
@@ -52,7 +53,7 @@ def test_default_ports_match_the_config_defaults():
     urls = vc.load_config({})["urls"]
     for name, port in DEFAULT_PORTS.items():
         if name.replace("-", "_") in urls:                   # the console is nobody's dependency: no URL
-            assert urls[name.replace("-", "_")].endswith(f":{port}")
+            assert urllib.parse.urlsplit(urls[name.replace("-", "_")]).port == port
 
 
 def test_the_console_never_sees_the_components_data_and_has_its_own_profile():

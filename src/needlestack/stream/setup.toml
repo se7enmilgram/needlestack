@@ -1,0 +1,22 @@
+# What `needlestack setup` asks about the stream (docs/setup.md, decision 101).
+
+[[component]]
+name = "stream"
+summary = "The MP3 stream: one upstream to every reader, with the title in the stream"
+section = "stream"
+roles = ["single", "turntable", "server"]
+optional = true
+default_on = true
+url = "stream"
+notes = ["Readers (the identifier, public, hls, the relay) use [urls] stream = this component's /stream.mp3."]
+run = { module = "needlestack.stream.server", port = 8092 }
+
+[[component.ask]]
+key = "stream.upstream"
+kind = "url"
+prompt = "The MP3 it streams: capture's encoded output or an Icecast mount (e.g. http://127.0.0.1:8000/live.mp3)"
+
+[[component.ask]]
+key = "stream.name"
+kind = "text"
+prompt = "The stream's name, as players show it"

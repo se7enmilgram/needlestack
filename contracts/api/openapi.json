@@ -5498,6 +5498,112 @@
           }
         }
       }
+    },
+    "/stream.mp3": {
+      "get": {
+        "operationId": "getLiveStream",
+        "summary": "The MP3 stream (a short burst, then live; titles in the stream with Icy-MetaData: 1)",
+        "x-component": "stream",
+        "x-access": "lan",
+        "responses": {
+          "200": {
+            "description": "audio",
+            "content": {
+              "audio/mpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/title": {
+      "post": {
+        "operationId": "setStreamTitle",
+        "summary": "Set the title players show for the stream",
+        "x-component": "stream",
+        "x-access": "admin",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "../schemas/api.schema.json#/$defs/stream_title"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/stream_title"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/readers": {
+      "get": {
+        "operationId": "listStreamReaders",
+        "summary": "Who reads the stream now (user agent, local or not, since, bytes; no addresses)",
+        "x-component": "stream",
+        "x-access": "lan",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/stream_readers"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   }
 }

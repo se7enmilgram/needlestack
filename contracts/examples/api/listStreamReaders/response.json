@@ -1,0 +1,25 @@
+{
+  "readers": [
+    {
+      "id": 1,
+      "agent": "needlestack-relay",
+      "local": false,
+      "since": 1798760000.5,
+      "bytes": 1048576
+    },
+    {
+      "id": 2,
+      "agent": "VLC/3.0.21 LibVLC/3.0.21",
+      "local": false,
+      "since": 1798760100.0,
+      "bytes": 65536
+    },
+    {
+      "id": 3,
+      "agent": "needlestack-identifier",
+      "local": true,
+      "since": 1798759000.0,
+      "bytes": 9437184
+    }
+  ]
+}

@@ -8,7 +8,7 @@ import needlestack.contracts as vc
 ROOT = Path(__file__).resolve().parents[2]
 OPS = vc.operations()
 BY_ID = {o["id"]: o for o in OPS}
-COMPONENTS = {"public", "web-api", "identifier", "catalog", "sessions", "capture", "intake", "prints", "archive", "any"}
+COMPONENTS = {"public", "web-api", "identifier", "catalog", "sessions", "capture", "intake", "prints", "archive", "stream", "any"}
 
 
 def fixtures(op_id, prefix, valid=True):
