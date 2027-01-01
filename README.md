@@ -20,12 +20,14 @@ fingerprints of your own earlier plays, on your own network, without a recogniti
 
 A Raspberry Pi with a USB audio interface sits between the turntable and your amplifier.
 
-1. **Fill your catalog.** You can add records in three ways:
+1. **Fill your catalog.** You can add records in four ways:
    - by link: `needlestack add https://musicbrainz.org/release-group/…`, or a Discogs, Apple Music or Wikipedia page;
    - by name: `needlestack add "Joy Division" "Unknown Pleasures"`;
-   - by importing a collection: `needlestack import musicbrainz <collection>` or `needlestack import discogs <username>`.
+   - by importing a collection: `needlestack import musicbrainz <collection>` or `needlestack import discogs <username>`;
+   - by hand: `needlestack add "Mountain" "Climbing!" --side A "Mississippi Queen 2:32" … --side B …` (or photos in Intake).
 
-   Track lists and cover art come from MusicBrainz unless you prefer other sources.
+   Track lists and cover art come from MusicBrainz unless you prefer other sources; `[catalog] lookups = []` asks
+   none at all ([offline](docs/catalog-sources.md#offline-no-lookups)).
 2. **Play a side.** It streams to your network and is fingerprinted as it plays. The first time, Needlestack doesn't
    know it: `needlestack review` lists what's waiting, with ranked guesses.
 3. **Say what it was, once.** `needlestack review ITEM 1` takes the first guess; `needlestack review ITEM rg:… --side A`

@@ -13,7 +13,8 @@ run = { module = "needlestack.catalog.server", port = 8081, after = ["web-api"] 
 key = "catalog.lookups"
 kind = "ordered"
 prompt = "Record details from (earlier ones win)"
-help = ["Sources: musicbrainz (the default), discogs (needs a token), apple, wikipedia."]
+help = ["Sources: musicbrainz (the default), discogs (needs a token), apple, wikipedia.",
+        "None at all (lookups = [] in needlestack.toml) is offline: nothing is looked up, records are typed by hand."]
 
 [[component.ask]]
 key = "catalog.artwork"

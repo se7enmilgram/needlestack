@@ -22,10 +22,11 @@ from needlestack import feeds
 
 from . import commit as rules
 from . import feed as feedmod
+from . import manual
 from . import rank
 from .build import build_catalog
 from .plays import plays_from_events
-from .resolve import Resolver, to_record
+from .resolve import OFF, Resolver, to_record
 from .sources import SourceError, parse_ref, ref_of, source_of
 from .store import CatalogStore, NotFound, album_doc
 from .text import main_artist, norm, same, title_tier
@@ -529,6 +530,8 @@ class CatalogService:
             parse_ref(ch["ref"])
         except ValueError as ex:
             return None, err(422, str(ex))
+        if self.resolver.offline:
+            return None, err(409, f"{OFF}: pick one of your records, or name it (artist and title)")
         res = self.resolver.resolve({"ref": ch["ref"]})
         if res["status"] == "notfound":
             return None, err(404, f"nothing found at {ch['ref']}", res["notes"])
@@ -568,7 +571,7 @@ class CatalogService:
                  "type": r.get("kind"), "url": None, "thumb": r.get("cover"), "record_id": r["id"]}
                 for r in self.store.list() if same(main_artist(r["artist"]), a)
                 and (norm(a) not in ("various artists", "various") or set(norm(title).split()) <= set(norm(r["title"], keep_paren=True).split()))]
-        out, notes = [], []
+        out, notes = [], [f"{OFF}: only your records are searched"] if self.resolver.offline else []
         for n in self.resolver.lookups:
             try:
                 src = self.resolver.sources[n]
@@ -620,6 +623,8 @@ class CatalogService:
                          "detail": "plays that were just that song, start to end (median); approximate",
                          "lengths": obs, "counts": count})
         rg = r["id"][3:] if r["id"].startswith("rg:") else None
+        if self.resolver.offline:
+            return opts
         mb = self.resolver.sources.get("musicbrainz")
         if rg and mb:
             try:
@@ -708,6 +713,11 @@ class CatalogService:
         return 200, self.plays()
 
     def addRecord(self, body, **_):
+        if "sides" in body:
+            return self._add_manual(body)
+        if self.resolver.offline:
+            return err(409, f"{OFF}: add it by hand (artist, title, kind and each side's tracks)",
+                       ['needlestack add "ARTIST" "TITLE" --side A "Song 3:45" "Song" --side B "Song"'])
         res = self.resolver.resolve(body)
         if res["status"] == "notfound":
             return err(404, "no record found by that name", res["notes"])
@@ -725,6 +735,23 @@ class CatalogService:
             r = self._add_resolved(res)
         except vc.ContractError as e:
             return err(422, "the source's data doesn't fit the catalog", e.errors)
+        self._changed(("record.added", self.ref(r)))
+        return 201, self.ref(r)
+
+    def _add_manual(self, body):
+        """A record typed by hand: made as you typed it, never looked up (local:N)."""
+        probe = {"id": "", "artist": body["artist"].strip(), "title": body["title"].strip()}
+        have = self._same_album(probe)
+        if have:
+            return err(409, f"already in the catalog as {have['id']}", [f"{have['artist']} - {have['title']}"])
+        try:
+            rec = manual.record(body, self.store.next_local_id())
+        except ValueError as e:
+            return err(422, str(e))
+        try:
+            r = self.store.add({**rec, "evidence": ["added by hand"]})
+        except vc.ContractError as e:
+            return err(422, "that record doesn't fit the catalog", e.errors)
         self._changed(("record.added", self.ref(r)))
         return 201, self.ref(r)
 
@@ -753,6 +780,8 @@ class CatalogService:
         return 200, {"added": added, "skipped": skipped, "unresolved": unresolved}
 
     def importDiscogs(self, body, **_):
+        if self.resolver.offline:
+            return err(409, f"{OFF}: a collection can't be imported")
         src = self.resolver.sources["discogs"]
         try:
             refs = list(src.collection(body["username"]))
@@ -761,6 +790,8 @@ class CatalogService:
         return self._import(refs)
 
     def importMusicbrainz(self, body, **_):
+        if self.resolver.offline:
+            return err(409, f"{OFF}: a collection can't be imported")
         cid = body["collection"].rstrip("/").rsplit("/", 1)[-1]
         try:
             refs = list(self.resolver.sources["musicbrainz"].collection(cid))
@@ -786,7 +817,18 @@ class CatalogService:
             return err(404, f"no record {id}")
         fields, tracks = dict(body), None
         lengths = fields.pop("lengths", None)
+        sides = fields.pop("tracks", None)
+        if sides is not None and "release" in fields:
+            return err(422, "say a pressing (release) or the tracks, not both: a pressing brings its own track list")
+        if sides is not None:
+            try:
+                new = manual.tracks(sides, fields.get("kind") or r["kind"])
+            except ValueError as e:
+                return err(422, str(e))
+            tracks = self._with_sides(r, new)
         if "release" in fields and fields["release"] != r.get("release"):
+            if self.resolver.offline:
+                return err(409, f"{OFF}: a pressing's track list can't be read (change the tracks by hand)")
             kind, rid = parse_ref(fields["release"])
             try:
                 d = self.resolver.sources[source_of(kind)].draft(ref_of(kind, rid))
@@ -925,6 +967,8 @@ class CatalogService:
             r, added = self._record_for_answer(choice["artist"], choice["title"], q, side)
             if r is None:
                 return added
+        if not added and q["kind"] == "what_record":
+            r = self._side_from_play(r, q["play_id"], side)
         rec = {**self.ref(r), "side": side}
         self.store.question_set(id, "answered", rec)
         out = {"question_id": id, "answer": "record", "record": rec}
@@ -961,6 +1005,23 @@ class CatalogService:
         self.undoRecord(rid)
         q2 = self.store.question_add("what_record", q["prompt"], q["play_id"])
         return self.answerQuestion(q2["id"], body)
+
+    def _with_sides(self, r, new):
+        """r's tracks with the sides in `new` replaced; the other tracks keep their measured flags."""
+        measured, typed = self._lengths_now(r["id"]), {id(t) for t in new}
+        return [{**t, "measured": 0 if id(t) in typed else measured.get(t["n"], 0)} for t in manual.replace_sides(r["tracks"], new)]
+
+    def _side_from_play(self, r, play_id, side):
+        """A record you made by hand or from a play (local:N) that has nothing on `side` yet: that side's tracks come
+        from this play's gaps, as the record's first side did. -> the record."""
+        if not r["id"].startswith("local:") or play_id is None or any(rules.side_of(t["n"]) == side for t in r["tracks"]):
+            return r
+        new = feedmod.local_tracks(self.store.feed_play(play_id), side)
+        try:
+            return self.store.update(r["id"], tracks=self._with_sides(r, new))
+        except vc.ContractError as e:                         # keep the answer; the side can be typed in later
+            print(f"catalog: side {side} of {r['id']} from play {play_id}: {e}", flush=True)
+            return r
 
     def _record_for_answer(self, artist, title, q, side):
         """The zero-setup path: an owned record by that name, else one added by name, else (offline / unknown) a
@@ -1163,6 +1224,8 @@ class CatalogService:
         """Look a record up (in the background: a few seconds to a minute, MusicBrainz allows a request a second) from a
         review item's play and/or what's printed. A new lookup for the same `for` replaces the last. -> 202 + the lookup."""
         key = body["for"]
+        if self.resolver.offline:
+            return err(409, f"{OFF}: pick one of your records, or say what it is")
         if key.startswith("review:") and key[7:] != (body.get("item") or key[7:]):
             return err(422, "a review lookup is for its own item: for = review:<item>")
         if key.startswith("review:") and not body.get("item"):
@@ -1225,6 +1288,8 @@ class CatalogService:
         photo = self.store.kv_get(f"photo:{r['id']}")
         if photo and photo != r.get("cover") and (self.covers / photo.removeprefix("covers/")).is_file():
             opts.append({"id": "photo", "source": "photo", "label": "your photo of it", "url": photo, "thumb": photo})
+        if self.resolver.offline:
+            return opts
         rel = r.get("release") or ""
         mb_rel = rel[3:] if rel.startswith("mb:") else None
         rg = r["id"][3:] if r["id"].startswith("rg:") else None
@@ -1295,6 +1360,10 @@ class CatalogService:
             label = ""                                                 # "RAK 286", not "RAK RAK 286"
         printed_as = " ".join(x for x in (label, catno) if x)
         evidence = [f"from your photo: {artist or '?'} – {printed or '?'}" + (f" ({printed_as})" if printed_as else "")]
+        try:
+            typed = manual.tracks(body["tracks"], kind) if body.get("tracks") else None    # each side's tracks, typed
+        except ValueError as e:
+            return err(422, str(e))
         owned = self.store.list()
         single = kind in ('7"', '10"') and songs
         fit = rules.owned_fit(owned, artist, songs) if songs and not ref else None
@@ -1312,8 +1381,10 @@ class CatalogService:
         if mine is not None:
             pass
         elif ref == PRINTED:
-            if not songs:
-                return err(409, "an LP can't be made from its sleeve alone: pick what the lookup found, or paste a link")
+            if not songs and not typed:
+                return err(409, "type each side's tracks first: a record can't be made from its sleeve alone")
+        elif ref and self.resolver.offline:
+            return err(409, f"{OFF}: file it as printed")
         elif ref:                                                  # picked from a lookup (or a pasted link)
             try:
                 res = self.resolver.resolve({"ref": ref}, heard=songs)
@@ -1334,21 +1405,30 @@ class CatalogService:
                 alt, apart = self.resolver.release_with(artist, songs[:1] if twin else songs, single=True)
                 if alt and not apart:
                     res, d = alt, alt["draft"]
-        else:
+        elif title or songs:
             res = self.resolver.resolve({"artist": artist, "title": title or songs[0]})
             d = res["draft"] if res["status"] in ("found", "review") else None
-        if d is None and not songs and mine is None:
-            return err(404, f"couldn't find {artist} – {title} at the sources; add it by link (needlestack add URL)")
+        if d is None and not songs and not typed and mine is None:
+            if self.resolver.offline:
+                return err(409, f"{OFF}: type each side's tracks, then file it as printed")
+            return err(404, f"couldn't find {artist} – {title} at the sources: type each side's tracks and file it as "
+                            "printed, or add it by link (needlestack add URL)")
         if mine is not None:
             rec = {"id": mine["id"]}
         elif d is not None:
             rec = to_record(res)
-        else:                                                          # made from what's printed on the labels
+        else:                                                          # made from what's printed (and typed)
             ordered = sorted(sides, key=lambda x: x.get("side") or "Z")
-            ta = ordered[0]["title"].strip()
-            tb = ordered[1]["title"].strip() if len(ordered) > 1 else None
-            rec = {"id": self.store.next_local_id(), "artist": artist, "title": ta if not tb or same(ta, tb) else f"{ta} / {tb}",
-                   "tracks": [{"n": x.get("side") or "AB"[i], "title": x["title"].strip()} for i, x in enumerate(ordered[:8])]}
+            if ordered:
+                ta = ordered[0]["title"].strip()
+                tb = ordered[1]["title"].strip() if len(ordered) > 1 else None
+                named = ta if not tb or same(ta, tb) else f"{ta} / {tb}"
+            else:
+                named = typed[0]["title"]
+            if title and (kind not in ('7"', '10"') or not ordered):
+                named = title                                          # an LP is called what its sleeve says
+            rec = {"id": self.store.next_local_id(), "artist": artist, "title": named,
+                   "tracks": typed or [{"n": x.get("side") or "AB"[i], "title": x["title"].strip()} for i, x in enumerate(ordered[:8])]}
         if not (ref and (d is not None or mine is not None)):    # a picked record says what it is itself
             rec["kind"], rec["rpm"] = kind, 45 if kind == '7"' else rec.get("rpm") or 33
         if body.get("shelf"):
@@ -1366,7 +1446,7 @@ class CatalogService:
             if not rec.get("cover"):
                 rec["cover"] = photo
         if existing:                                                   # heard before, or turned down: it's yours after all
-            self.store.set_candidate(existing["id"], evidence, songs or [title])
+            self.store.set_candidate(existing["id"], evidence, songs or [title or rec.get("title") or "?"])
             if existing["status"] != "candidate":
                 self.store.set_status(existing["id"], "candidate")
             if photo and not existing.get("cover"):
@@ -1374,7 +1454,7 @@ class CatalogService:
             r = self.store.get(existing["id"])
         else:
             try:
-                r = self.store.add({**rec, "evidence": evidence, "heard": songs or [title], "first_heard": None}, status="candidate")
+                r = self.store.add({**rec, "evidence": evidence, "heard": songs or [title or rec.get("title") or "?"], "first_heard": None}, status="candidate")
             except vc.ContractError as e:
                 return err(422, "that record doesn't fit the catalog", e.errors)
         status = "candidate"

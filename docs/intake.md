@@ -66,18 +66,31 @@ sleeves get their size, and records are paired again.
 - already yours (its songs fit a record in the catalog, or the album is there) -> nothing is added, and it says so;
 - a single: the source's record carrying both songs, else Discogs by song (decision 50), else a local 7" from the
   labels;
-- an LP: found by artist and title, or refused with a pointer to `needlestack add URL`.
+- an LP (or a 12"): found by artist and title; else, when you typed its tracks, a local LP named as its sleeve
+  says, with those tracks (below); else refused, asking for its tracks (and, with lookups on, offering
+  `needlestack add URL`).
 
 Filing from the Intake page is a pick: when a record has been read (and again each time you save a change) the intake
 component asks the catalog to **look it up** (below), and the card lists what was found, best first, each with its
 reasons. One click on the right one adds it; "None of these: add it now, as printed" makes a local 7" from the
-labels; a pasted link files that. Only when there's no lookup (nothing read yet to look up by, or the catalog didn't
+labels (for an LP, from its title and the tracks you typed); a pasted link files that. Only when there's no lookup (nothing read yet to look up by, or the catalog didn't
 answer) is the old **File it** button there, which takes the first match.
 
 It goes straight into your records (decision 97): you have it in hand and you filed it, so Review doesn't ask
 again. Its evidence says "from your photo: …"; a record filed by mistake is removed from its Library page. The photo
 of the A side (or the sleeve) becomes a cover option (`listCoverOptions`, "your photo of it"), and the cover when the
 source has none.
+
+## An LP typed by hand
+
+A sleeve's photo gives the artist and the title; the tracks are on the back, so you type them, one side at a time:
+`updateIntake` `tracks` (a list of sides, each `{"side": "A", "text": "one track per line"}` or a `tracks` list;
+the same sides as a record typed by hand, [catalog-sources.md](catalog-sources.md#offline-no-lookups)), or
+`needlestack intake edit ID --tracks A "Call Me the Breeze 2:39" "Call the Doctor" --tracks B "Magnolia 3:24"`.
+They're kept with the intake record (`tracks` on its card), replaced each time you send them, and cleared with
+`null`. Filing it as printed (`fileIntake` `ref: "printed"`, `needlestack intake file ID --printed`) makes a local
+LP called what the sleeve says, with those tracks; so does File it when nothing is found. With `[catalog] lookups =
+[]` nothing is looked up at all: intake doesn't ask, and every record is filed as printed.
 
 ## Looking a record up (decision 73)
 

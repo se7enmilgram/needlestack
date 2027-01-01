@@ -1,10 +1,17 @@
 """Polite HTTP for metadata sources: a User-Agent with a contact (MusicBrainz and Discogs require one), a minimum gap
-between requests per host, retries on 429/5xx (honouring Retry-After), and a response cache in the catalog store.
+between requests per host, retries on 429/5xx and timeouts (honouring Retry-After), and a response cache in the
+catalog store.
+
+Offline fails fast: a host that can't be reached at all (no DNS, connection refused, no route) is not retried, and is
+not asked again for DOWN_S; connecting gives up after CONNECT_S.
 
 The transport is injectable: tests pass a fixture transport, so nothing in the test suite touches the network."""
 from __future__ import annotations
 
+import errno
+import http.client
 import json
+import socket
 import threading
 import time
 import urllib.error
@@ -17,16 +24,62 @@ GAPS = {"musicbrainz.org": 1.1, "api.discogs.com": 2.5, "coverartarchive.org": 0
         "en.wikipedia.org": 1.0, "upload.wikimedia.org": 0.0}   # seconds between requests
 RETRY = (429, 500, 502, 503, 504)
 CACHE_S = 30 * 86400
+CONNECT_S = 5                     # connecting (DNS + TCP + TLS); reading a response may take the longer `timeout`
+DOWN_S = 60                       # a host found unreachable isn't asked again for this long
+UNREACHABLE = {errno.ENETUNREACH, errno.EHOSTUNREACH, errno.ENETDOWN, errno.EHOSTDOWN, errno.EADDRNOTAVAIL,
+               errno.ECONNREFUSED}
 
 
 class SourceError(RuntimeError):
     """A source couldn't answer (offline, refused, malformed). The catalog carries on with the next source."""
 
 
+def unreachable(e):
+    """The host can't be reached at all (no DNS, refused, no route): retrying won't help. A timeout or a dropped
+    connection might, so those aren't."""
+    why = getattr(e, "reason", None) if isinstance(e, urllib.error.URLError) else e
+    if isinstance(why, (socket.gaierror, ConnectionRefusedError)):
+        return True
+    return isinstance(why, OSError) and not isinstance(why, TimeoutError) and why.errno in UNREACHABLE
+
+
+class _Connect:
+    """A connection that connects within CONNECT_S, then reads with the request's own timeout."""
+
+    def connect(self):
+        read, self.timeout = self.timeout, min(CONNECT_S, self.timeout or CONNECT_S)
+        try:
+            super().connect()
+        finally:
+            self.timeout = read
+        self.sock.settimeout(read)
+
+
+class _HTTPConn(_Connect, http.client.HTTPConnection):
+    pass
+
+
+class _HTTPSConn(_Connect, http.client.HTTPSConnection):
+    pass
+
+
+class _HTTPHandler(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        return self.do_open(_HTTPConn, req)
+
+
+class _HTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_HTTPSConn, req, context=self._context)
+
+
+_opener = urllib.request.build_opener(_HTTPHandler, _HTTPSHandler)
+
+
 def urllib_transport(url, headers, timeout):
     req = urllib.request.Request(url, headers=headers)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with _opener.open(req, timeout=timeout) as r:
             return r.status, dict(r.headers), r.read()
     except urllib.error.HTTPError as e:
         return e.code, dict(e.headers or {}), e.read() if e.fp else b""
@@ -42,7 +95,8 @@ class Http:
         self.ua, self.store, self.transport = user_agent(contact), store, transport
         self.gaps = {**GAPS, **(gaps or {})}
         self.sleep, self.monotonic, self.attempts, self.cache_s, self.timeout = sleep, monotonic, attempts, cache_s, timeout
-        self._last = {}
+        self._last, self._down = {}, {}    # host -> when it was last found unreachable
+        self.offline = None               # a reason: nothing is ever sent ([catalog] lookups = [])
         self.requests = 0                 # network requests made (cache hits don't count)
         self._gate = threading.Lock()
 
@@ -58,6 +112,11 @@ class Http:
     def get(self, url, headers=None, cache=True):
         """-> bytes, or None for 404. Raises SourceError when the source can't answer."""
         host = urllib.parse.urlsplit(url).hostname
+        if self.offline:
+            raise SourceError(f"{host}: not asked ({self.offline})")
+        down = self._down.get(host)
+        if down is not None and self.monotonic() - down[0] < DOWN_S:
+            raise SourceError(f"{host}: unreachable ({down[1]}; not asked again for {DOWN_S} s)")
         hdrs = {"User-Agent": self.ua, **(headers or {})}
         for attempt in range(self.attempts):
             self._wait(host)
@@ -65,7 +124,13 @@ class Http:
             try:
                 status, rh, body = self.transport(url, hdrs, self.timeout)
             except (OSError, TimeoutError) as e:
+                if unreachable(e):                       # offline: say so at once, don't wait through the retries
+                    why = str(getattr(e, "reason", None) or e) or type(e).__name__
+                    self._down[host] = (self.monotonic(), why)
+                    raise SourceError(f"{host}: unreachable ({why})") from None
                 status, rh, body, err = None, {}, b"", e
+            if status is not None:
+                self._down.pop(host, None)
             if status == 200:
                 return body
             if status == 404:

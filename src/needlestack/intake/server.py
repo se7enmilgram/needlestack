@@ -209,8 +209,9 @@ def main(argv=None):
     token = os.environ.get("NEEDLESTACK_ADMIN_TOKEN") or None
     if not token:
         print("intake: no NEEDLESTACK_ADMIN_TOKEN: uploads and filing are refused", file=sys.stderr)
+    looks = token and cfg["catalog"]["lookups"] != []   # [catalog] lookups = []: nothing is looked up, so don't ask
     svc = IntakeService(cfg, readers.make(cfg), http_proposer(cfg["urls"]["catalog"], token),
-                        lookup=http_lookup(cfg["urls"]["catalog"], token) if token else None)
+                        lookup=http_lookup(cfg["urls"]["catalog"], token) if looks else None)
     for step in ("unsleeve", "regroup"):             # decisions 94 and 93: tidy what is still open once more
         try:
             getattr(svc, step)()

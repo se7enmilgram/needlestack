@@ -2,12 +2,15 @@
 
     needlestack add https://musicbrainz.org/release-group/...     add a record by link or id
     needlestack add "Mountain" "Twin Peaks"                         ... or by artist and title
+    needlestack add "Mountain" "Climbing!" --side A "Mississippi Queen 2:32" "Never in My Life" --side B ...
+                                                                    ... or typed by hand (never looked up)
+    needlestack add --from record.toml                              ... or typed in a file (TOML or JSON, below)
     needlestack import discogs USERNAME | musicbrainz COLLECTION    import a public collection
     needlestack list [--shelf S] | show ID | edit ID ... | remove ID
     needlestack review [ITEM [N|LINK|ID|"ARTIST" "TITLE"|guest|skip|not-mine|undo] [--side B]]   plays to name, records heard
     needlestack cover ID [OPTION]                                   list a record's cover choices, or pick one
     needlestack intake [list] | upload PHOTO... | edit ID [--artist A] [--title T] [--kind K] [--label L] [--catno C]
-                       [--shelf S] [--side ITEM=LETTER:SONG] | file ID | merge ID OTHER | split ITEM | rotate ITEM [DEG]
+                       [--shelf S] [--side ITEM=LETTER:SONG] [--tracks LETTER TRACK...] | file ID [--printed] | merge ID OTHER | split ITEM | rotate ITEM [DEG]
                        | read ITEM | retry PHOTO | dismiss ID                (photos of records -> filed; docs/intake.md)
     needlestack now
     needlestack session start [TITLE] | stop | status | list | show ID | download ID [--cue] [-o FILE] | delete ID | share ID | unshare ID
@@ -66,6 +69,43 @@ def fmt_record(a):
     return "\n".join(lines)
 
 
+def sides_of(args):
+    """--side LETTER TRACK... (repeated) -> manual sides (api#/$defs/manual_side)."""
+    out = []
+    for letter, *tracks in args:
+        if not tracks:
+            raise ValueError(f"--side {letter}: give its tracks after the letter")
+        out.append({"side": letter.upper(), "text": "\n".join(tracks)})
+    return out
+
+
+def manual_body(a):
+    """needlestack add by hand (--side) or from a file (--from) -> addRecord's manual body (api#/$defs/manual_record).
+    A file's sides may be a table (A = "one track per line") or the API's list."""
+    if a.from_file:
+        if a.what or a.side:
+            raise ValueError("--from FILE says it all: no ARTIST TITLE or --side with it")
+        text = sys.stdin.read() if a.from_file == "-" else open(a.from_file, encoding="utf-8").read()
+        if a.from_file.endswith(".toml"):
+            import tomllib
+            body = tomllib.loads(text)
+        else:
+            body = json.loads(text)
+        if isinstance(body.get("sides"), dict):
+            body["sides"] = [{"side": k.upper(), **({"text": v} if isinstance(v, str) else {"tracks": v})}
+                             for k, v in body["sides"].items()]
+    else:
+        if len(a.what) != 2:
+            raise ValueError('by hand it is ARTIST TITLE, then each side: needlestack add "ARTIST" "TITLE" --side A "Song 3:45" ...')
+        body = {"artist": a.what[0], "title": a.what[1], "sides": sides_of(a.side)}
+    for k in ("kind", "year"):
+        if getattr(a, k) is not None:
+            body[k] = getattr(a, k)
+    if body.get("year") is not None:
+        body["year"] = str(body["year"])             # the catalog's years are four digits, as text
+    return body
+
+
 def parser():
     ap = argparse.ArgumentParser(prog="needlestack", description="Needlestack command line")
     ap.add_argument("--config", default=os.environ.get("NEEDLESTACK_CONFIG"))
@@ -73,8 +113,15 @@ def parser():
     ap.add_argument("--web-api", dest="web_api", help="web-api URL (default: [urls] web_api)")
     ap.add_argument("--json", action="store_true", help="print the raw JSON")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    p = sub.add_parser("add", help="add a record: a link or id, or ARTIST TITLE")
-    p.add_argument("what", nargs="+")
+    p = sub.add_parser("add", help="add a record: a link or id, ARTIST TITLE, or typed by hand (--side / --from)",
+                       epilog='by hand: --side LETTER TRACK... once per side; a track is its title, optionally with its '
+                              'length at the end ("Mississippi Queen 2:32"). --from FILE: a TOML or JSON file with artist, '
+                              'title, kind, year and [sides] A = """one track per line""" (or the API\'s sides list).')
+    p.add_argument("what", nargs="*")
+    p.add_argument("--side", nargs="+", action="append", metavar=("LETTER", "TRACK"), help="a side typed by hand")
+    p.add_argument("--kind", choices=['LP', '7"', '10"', '12"'], help="by hand: the format (default LP)")
+    p.add_argument("--year", type=int, help="by hand: the year")
+    p.add_argument("--from", dest="from_file", metavar="FILE", help="a record typed in a TOML or JSON file ('-' = JSON on stdin)")
     p = sub.add_parser("import", help="import a public collection")
     p.add_argument("source", choices=["discogs", "musicbrainz"])
     p.add_argument("who", help="Discogs username, or MusicBrainz collection id / URL")
@@ -90,6 +137,9 @@ def parser():
     p.add_argument("--release", help="the pressing you own: a MusicBrainz release / Discogs release (link or mb:/discogs: id)")
     p.add_argument("--artist")
     p.add_argument("--title")
+    p.add_argument("--year", type=int)
+    p.add_argument("--side", nargs="+", action="append", metavar=("LETTER", "TRACK"),
+                   help="replace a side's tracks: --side B \"For Yasgur's Farm 3:23\" \"Sittin' on a Rainbow\"")
     g = p.add_mutually_exclusive_group()
     g.add_argument("--visitor", action="store_true", default=None, help="a guest's record")
     g.add_argument("--ours", action="store_false", dest="visitor", help="not a guest's record")
@@ -119,6 +169,9 @@ def parser():
     for k in ("artist", "title", "kind", "label", "catno", "shelf"):
         p.add_argument(f"--{k}")
     p.add_argument("--side", action="append", default=[], help="ITEM=LETTER:SONG (either part may be left out)")
+    p.add_argument("--tracks", nargs="+", action="append", metavar=("LETTER", "TRACK"),
+                   help="a side's tracks, typed (an LP: its sleeve's list): --tracks A \"Call Me the Breeze 2:39\" ...")
+    p.add_argument("--printed", action="store_true", help="file: make it as printed and typed, don't take a lookup's match")
     sub.add_parser("now", help="what's playing")
     sub.add_parser("setup", help="set up this machine's components (needlestack setup --help)", add_help=False)
     p = sub.add_parser("session", help="private listening sessions: an MP3 with track chapters, start to stop")
@@ -591,6 +644,8 @@ def intake_edit(a):
         sides.append({"item": int(item), **({"side": letter.upper()} if letter else {}), **({"title": song} if song else {})})
     if sides:
         body["sides"] = sides
+    if a.tracks:
+        body["tracks"] = sides_of(a.tracks)
     return body
 
 
@@ -637,7 +692,7 @@ def intake(a, base, tok, out, show):
         return 1 if bad else 0
     path, body = {
         "edit": lambda: (f"/intake/{args[0]}", intake_edit(a)),
-        "file": lambda: (f"/intake/{args[0]}/file", intake_edit(a) or None),
+        "file": lambda: (f"/intake/{args[0]}/file", {**intake_edit(a), **({"ref": "printed"} if a.printed else {})} or None),
         "merge": lambda: (f"/intake/{args[0]}/merge", {"with": int(args[1]) if args[1].isdigit() else args[1]}),
         "split": lambda: (f"/intake/items/{args[0]}/split", None),
         "rotate": lambda: (f"/intake/items/{args[0]}/rotate", {"by": int(args[1]) if len(args) > 1 and args[1].isdigit() else 90}),
@@ -817,7 +872,9 @@ def run(a, cat, web, tok, out, show):
         out.write(f"cover set: {b['artist']} - {b['title']}  {b.get('cover')}\n")
         return 0
     if a.cmd == "add":
-        if len(a.what) == 1:
+        if a.from_file or a.side:
+            body = manual_body(a)
+        elif len(a.what) == 1:
             w = a.what[0]
             body = {"url": w} if w.startswith("https://") else {"musicbrainz": w.removeprefix("rg:")} if len(w.removeprefix("rg:")) == 36 \
                 else {"discogs": int(w.removeprefix("discogs:"))} if w.removeprefix("discogs:").isdigit() else None
@@ -827,7 +884,11 @@ def run(a, cat, web, tok, out, show):
             body = {"artist": a.what[0], "title": a.what[1]}
         else:
             raise ValueError('by name it is two arguments: needlestack add "ARTIST" "TITLE"')
-        if not vc.is_valid("api#/$defs/add_record", body):
+        if "sides" in body:
+            errs = vc.errors("api#/$defs/manual_record", body)
+            if errs:
+                raise ValueError("that record isn't typed right: " + "; ".join(errs[:3]))
+        elif not vc.is_valid("api#/$defs/add_record", body):
             raise ValueError(f"not a link the catalog understands: {a.what[0]}")
         code, b = call(cat, "POST", "/records", body, tok)
         if code != 201:
@@ -866,6 +927,10 @@ def run(a, cat, web, tok, out, show):
         return 0
     if a.cmd == "edit":
         body = {k: getattr(a, k) for k in ("shelf", "shelf_pos", "kind", "rpm", "artist", "title", "visitor") if getattr(a, k) is not None}
+        if a.year is not None:
+            body["year"] = str(a.year)
+        if a.side:
+            body["tracks"] = sides_of(a.side)
         if a.release:
             body["release"] = release_ref(a.release)
         if not body:

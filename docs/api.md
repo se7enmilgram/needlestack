@@ -134,7 +134,7 @@ The fingerprint store (decision 65): plays and their prints, labelling, retentio
 |---|---|---|---|
 | `getCatalog` | `GET /catalog.json` | lan | The catalog |
 | `getRecentTracks` | `GET /recent-tracks` | lan | Recently identified tracks, newest first, built from the events the catalog keeps as they arrive (no replay of the log). `version` is the ETag: send it as `If-None-Match` and an unchanged list is a 304. Public renders its `/recent.rss` from this |
-| `addRecord` | `POST /records` | admin | Add a record: MusicBrainz/Discogs link, MusicBrainz id, Discogs release id, or artist + title |
+| `addRecord` | `POST /records` | admin | Add a record: MusicBrainz/Discogs link, MusicBrainz id, Discogs release id, artist + title, or typed by hand (`manual_record`: artist, title, kind, year, `sides` each a `tracks` list or one-per-line `text`; made as typed, `local:N`, never looked up). With `[catalog] lookups = []` only by hand (anything else is 409) |
 | `importMusicbrainz` | `POST /import/musicbrainz` | admin | Import a public MusicBrainz collection |
 | `importDiscogs` | `POST /import/discogs` | admin | Import a public Discogs collection |
 | `listQuestions` | `GET /questions` | lan | Open questions |
@@ -142,7 +142,7 @@ The fingerprint store (decision 65): plays and their prints, labelling, retentio
 | `undoRecord` | `POST /records/{id}/undo` | admin | Reverse an automatic commit |
 | `getPlays` | `GET /plays.json` | lan | Per-record play statistics (kept out of catalog.json). ETag (a hash of its records): `If-None-Match` answers 304 |
 | `getRecord` | `GET /records/{id}` | lan | One record with its track list |
-| `updateRecord` | `PATCH /records/{id}` | admin | Change shelf, format, speed, guest flag, names, or the pressing you own |
+| `updateRecord` | `PATCH /records/{id}` | admin | Change shelf, format, speed, guest flag, names, year, the pressing you own (409 with lookups off), or `tracks`: sides typed as for addRecord, each replacing that side's tracks (titles and lengths; other sides stay) |
 | `deleteRecord` | `DELETE /records/{id}` | admin | Remove a record (its plays are detached, kept, re-attributable) |
 | `listCandidates` | `GET /candidates` | lan | Records a recognizer heard that aren't in the catalog (recognizers only) |
 | `confirmCandidate` | `POST /candidates/{id}/confirm` | admin | It's ours: add it |
@@ -154,9 +154,9 @@ The fingerprint store (decision 65): plays and their prints, labelling, retentio
 | `searchSources` | `GET /sources/search` | admin | `?artist=&title=` (blank title = an album named after the artist): records you own by that artist, then MusicBrainz release groups and Discogs masters, to pick one yourself (titles containing every word asked for count too; artist `Various Artists` for a compilation). Answering a review item with `record: {ref}` (a pick, or a pasted MusicBrainz / Discogs link) adds that record first |
 | `listLengthOptions` | `GET /records/{id}/lengths` | admin | Track lengths to choose from: your plays (plays that were one song start to end; approximate) and each MusicBrainz pressing / the Discogs release, matched to your tracks by title |
 | `setLengths` | `POST /records/{id}/lengths` | admin | Use one listed option: `fill` (tracks with no length) or `replace` (every track it has) |
-| `lookupRecord` | `POST /lookups` | admin | Look a record up (decision 73) from a review item's songs (and the other side's, when the record was turned over) and the play's length, and/or what's printed on a label or sleeve (artist, title, label, catalog number, kind). 202 at once; it runs in the background. Every record the searches find is scored like a Review candidate, with reasons; `best` is set when one is clearly ahead. A review item's lookup is shown on its card (`listReview` `lookup`) |
+| `lookupRecord` | `POST /lookups` | admin | Look a record up (decision 73) from a review item's songs (and the other side's, when the record was turned over) and the play's length, and/or what's printed on a label or sleeve (artist, title, label, catalog number, kind). 202 at once; it runs in the background. Every record the searches find is scored like a Review candidate, with reasons; `best` is set when one is clearly ahead. A review item's lookup is shown on its card (`listReview` `lookup`). 409 with `[catalog] lookups = []` |
 | `listLookups` | `GET /lookups` | lan | Running lookups and this week's finished ones; a review item's goes when the item is answered |
-| `proposeRecord` | `POST /proposals` | admin | File a record you own as read from a photo (intake): found at a source, or made from what's printed; added to your records at once (decision 97). Your photo becomes a cover option (and the cover when the source has none). `ref` = what you picked from its lookup (a source ref or link, a catalog id) or `printed` (make it from the labels); `review` = the Review item the photo was taken for, answered with the record (status `confirmed`) |
+| `proposeRecord` | `POST /proposals` | admin | File a record you own as read from a photo (intake): found at a source, or made from what's printed; added to your records at once (decision 97). Your photo becomes a cover option (and the cover when the source has none). `ref` = what you picked from its lookup (a source ref or link, a catalog id) or `printed` (make it from the labels, and for an LP its title and `tracks`, each side typed as for addRecord); `review` = the Review item the photo was taken for, answered with the record (status `confirmed`) |
 | `getCover` | `GET /covers/{file}` | lan | Cover art served by the catalog |
 
 <a id="feed"></a>
@@ -222,7 +222,7 @@ background, grouped into records (a single's two labels paired), checked by you,
 | `uploadIntakePhoto` | `POST /intake/photos` | admin | A photo as the raw body (JPEG / PNG / WebP, up to `max_photo_mb`); 202, read in the background. `?review=ITEM`: taken for a Review item (everything in it is one record, looked up with the item's songs) |
 | `listIntake` | `GET /intake` | lan | Photos being read, records to check (oldest first), this week's filed ones |
 | `getIntakeCrop` | `GET /intake/crops/{file}` | lan | A label or sleeve cut from a photo |
-| `updateIntake` | `PATCH /intake/{id}` | admin | Say what a record is: artist, title, kind, label, catalog number, shelf, each side's song |
+| `updateIntake` | `PATCH /intake/{id}` | admin | Say what a record is: artist, title, kind, label, catalog number, shelf, each side's song; `tracks`: each side's track list, typed (an LP's sleeve), `null` clears |
 | `fileIntake` | `POST /intake/{id}/file` | admin | File it with the catalog (proposeRecord), with any last changes; `ref` = the record picked from its lookup (or `printed`), `played_side` for a Review item's photo |
 | `mergeIntake` | `POST /intake/{id}/merge` | admin | Join another intake record into this one (the other side of the same single) |
 | `dismissIntake` | `POST /intake/{id}/dismiss` | admin | Not a record to file |
