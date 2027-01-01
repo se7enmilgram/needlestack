@@ -9,7 +9,8 @@
     --yes            keep the current answer to every question
     --answers FILE   answers by id (a TOML or JSON table: key, env name, component:NAME, test:NAME.ID, url:NAME, role)
     --dry-run        change nothing outside the config directory: print the systemd and pip steps instead
-    --offline        reach nothing outside this machine: no checks that call out, no fetching Olaf, apt off by default
+    --offline        reach nothing outside this machine: no checks that call out, no fetching Olaf, pip only from
+                     --wheels (never PyPI), apt off by default
     --wheels DIR     pip installs from these wheels only (--no-index), for an offline install (docs/minimal.md)
     --olaf-src DIR   a copy of Olaf's git repository to build the identifier's engine from, instead of fetching it
     --config FILE    the needlestack.toml to update (default: NEEDLESTACK_CONFIG, else <config dir>/needlestack.toml)
@@ -73,10 +74,16 @@ def _atomic(path, text, mode=None):
     os.replace(tmp, path)
 
 
+def pip_index(paths):
+    """pip's index options: the wheelhouse only when there is one, and never PyPI offline."""
+    if paths.wheels:
+        return ["--no-index", "--find-links", str(paths.wheels)]
+    return ["--no-index"] if paths.offline else []
+
+
 def pip_install(paths, *args):
     """pip install, from the wheelhouse only when there is one (an offline install)."""
-    index = ["--no-index", "--find-links", str(paths.wheels)] if paths.wheels else []
-    return [str(paths.python), "-m", "pip", "install", "-q", *index, *args]
+    return [str(paths.python), "-m", "pip", "install", "-q", *pip_index(paths), *args]
 
 
 # ---------- questions ----------
@@ -974,10 +981,56 @@ def extras_for(mans, here, cfg):
     return sorted(out)
 
 
+def extra_requirements(extras, paths):
+    """The distributions (names only) the pip extras need, from the repo's pyproject.toml or the installed metadata."""
+    reqs = {}
+    if paths.repo and (paths.repo / "pyproject.toml").is_file():
+        opt = tomllib.loads((paths.repo / "pyproject.toml").read_text())["project"].get("optional-dependencies", {})
+        reqs = {e: opt.get(e, []) for e in extras}
+    else:
+        import importlib.metadata as md
+        try:
+            req = md.requires("needlestack") or []
+        except md.PackageNotFoundError:
+            req = []
+        for e in extras:
+            reqs[e] = [r.split(";")[0] for r in req if re.search(rf"extra\s*==\s*['\"]{re.escape(e)}['\"]", r)]
+    return sorted({re.match(r"[A-Za-z0-9_.-]+", r.strip()).group(0) for rs in reqs.values() for r in rs if r.strip()})
+
+
+def not_installed(names):
+    """The distributions of `names` this Python doesn't have (versions aren't compared)."""
+    import importlib.metadata as md
+    out = []
+    for n in names:
+        try:
+            md.distribution(n)
+        except md.PackageNotFoundError:
+            out.append(n)
+    return out
+
+
+def offline_extras_missing(mans, here, paths, cfg=None):
+    """Offline with no wheelhouse pip can't install anything: what the extras here need and this Python lacks."""
+    if not paths.offline or paths.wheels:
+        return []
+    extras = extras_for(mans, here, cfg) if cfg is not None else \
+        sorted({e for c in mans if c["name"] in here for e in c.get("extras", [])})
+    return not_installed(extra_requirements(extras, paths))
+
+
 def install_extras(mans, here, paths, io, dry, cfg=None):
     extras = extras_for(mans, here, cfg) if cfg is not None else \
         sorted({e for c in mans if c["name"] in here for e in c.get("extras", [])})
     if not extras:
+        return
+    if paths.offline and not paths.wheels:             # nothing to install from: only say what's missing
+        miss = not_installed(extra_requirements(extras, paths))
+        if miss:
+            io.warn(f"offline with no wheelhouse: {', '.join(miss)} (extras {', '.join(extras)}) can't be installed. "
+                    "Run setup again with --wheels DIR (docs/minimal.md)")
+        else:
+            io.note(f"extras {', '.join(extras)}: already installed (offline, nothing fetched)")
         return
     spec = f"{paths.repo}[{','.join(extras)}]" if paths.repo else None
     if not spec:
@@ -1100,6 +1153,11 @@ def main(argv=None, inp=None, out=None, env=None):
         io.say("Components on this machine")
     here, walk = choose(mans, state, role, named, io, cfg)
     dropped = sorted(n for n in before - here if any(c["name"] == n and c.get("run") for c in mans))
+    miss = offline_extras_missing(mans, here, paths)
+    if miss:                                           # before the questions: pip has nothing to install them from
+        io.warn(f"offline with no wheelhouse, and this machine's components need {', '.join(miss)}, which isn't "
+                "installed: give setup one (--wheels DIR, docs/minimal.md). Nothing was changed")
+        return 2
 
     ctx = Ctx(cfg, secrets, io, paths)
     ctx.here, ctx.role = here, role

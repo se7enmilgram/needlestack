@@ -19,7 +19,8 @@ After the first run, `needlestack setup ...` does the same as `./setup.sh ...`.
 - `--dry-run` changes nothing outside the config directory. It writes the units to `~/.config/needlestack/units/`
   and prints the sudo, systemd and pip steps.
 - `--offline`, `--wheels DIR` and `--olaf-src DIR` install without the internet: no check calls out, pip uses only the
-  wheels in DIR, and Olaf is built from a local copy of its repository ([minimal.md](minimal.md)).
+  wheels in DIR (offline, every pip call gets `--no-index`: never PyPI), and Olaf is built from a local copy of its
+  repository ([minimal.md](minimal.md)). `--offline` without `--wheels` stops early unless what's needed is installed.
 
 A minimal, fully offline install on one Raspberry Pi (local prints only, manual cataloguing, no stream, no archive)
 is one answers file: `./setup.sh --answers examples/minimal-offline.answers.toml` ([minimal.md](minimal.md)).

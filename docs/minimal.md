@@ -86,7 +86,8 @@ and builds nothing otherwise.
 - `--olaf-src DIR` (or `NEEDLESTACK_OLAF_SRC`): Olaf is cloned from that copy into `<data>/src/Olaf`, not from
   GitHub. A clone already in `<data>/src/Olaf` is used as it is.
 - `--offline` (or `NEEDLESTACK_SETUP_OFFLINE=1`): no check that calls out runs, nothing is fetched, and apt isn't
-  offered by default.
+  offered by default. pip never goes to PyPI: every pip install gets `--no-index`. Without `--wheels` there is
+  nothing to install from, so setup stops before asking anything unless what it needs is installed already.
 
 By hand, the build is `python -m needlestack.identifier.olaf_build --from /media/usb/Olaf --wheels /media/usb/wheels
 --offline --out ~/.local/share/needlestack/olaf`.
