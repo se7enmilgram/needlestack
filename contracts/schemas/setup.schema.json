@@ -172,6 +172,12 @@
           "minimum": -20,
           "maximum": 19,
           "description": "The unit's Nice= (e.g. 5 for work that may wait behind the audio)."
+        },
+        "realtime": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 99,
+          "description": "Real-time CPU priority for audio that must never wait (CPUSchedulingPolicy=fifo, CPUSchedulingPriority=N): capture's encoder, as darkice ran."
         }
       }
     },

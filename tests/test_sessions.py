@@ -16,7 +16,8 @@ from needlestack.archive import capture as C
 from needlestack.archive import sessions as S
 
 OPS = {o["id"]: o for o in vc.operations()}
-SESSION_OPS = [o for o in OPS.values() if o["component"] in ("sessions", "capture")]
+SESSION_OPS = [o for o in OPS.values() if o["component"] == "sessions" or o["id"] == "getCaptureAudio"]
+# (capture's getEncodedAudio is the stream's upstream, LAN like the stream itself: decision 107)
 
 
 def iso(t):

@@ -2,7 +2,8 @@
 
     python -m needlestack.stream.server --config needlestack.toml [--listen 0.0.0.0:8092]
 
-It reads `[stream] upstream` (any HTTP MP3 URL: capture's encoded output, or an Icecast mount) and serves it at
+It reads `[stream] upstream` (any HTTP MP3 URL; empty = capture's encoded output, `[urls] capture` + /encoded.mp3;
+or an Icecast mount) and serves it at
 `GET /stream.mp3` (getLiveStream) to every reader: the last `burst_s` of audio first, then live; a reader more than
 `max_lag_s` behind is dropped, never waited for. A reader sending `Icy-MetaData: 1` gets the title in the stream every
 `metaint` bytes (the ICY convention players read). The bytes are passed through unchanged.
@@ -65,7 +66,7 @@ class Icy:
 class Stream:
     def __init__(self, cfg, opener=None, clock=time.time, log=None):
         s = cfg["stream"]
-        self.upstream = s["upstream"]
+        self.upstream = s["upstream"] or (cfg["urls"]["capture"].rstrip("/") + "/encoded.mp3")
         self.metaint = s["metaint"]
         self.info = {"icy-name": s["name"], "icy-description": s["description"], "icy-genre": s["genre"]}
         self.hub = Hub(burst_s=s["burst_s"], max_lag_s=s["max_lag_s"], max_readers=s["max_readers"])

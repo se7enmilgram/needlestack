@@ -5604,6 +5604,47 @@
           }
         }
       }
+    },
+    "/encoded.mp3": {
+      "get": {
+        "operationId": "getEncodedAudio",
+        "summary": "The shared input encoded to MP3 (decision 107): the stream component's upstream",
+        "x-component": "capture",
+        "x-access": "lan",
+        "responses": {
+          "200": {
+            "description": "audio",
+            "content": {
+              "audio/mpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   }
 }

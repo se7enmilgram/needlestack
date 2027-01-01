@@ -726,6 +726,7 @@ def unit_text(comp, cfg, paths, here, user):
         f"ExecStart={paths.python} -m {run['module']}{''.join(' ' + a for a in args)}",
         f"SyslogIdentifier=needlestack-{comp['name']}",
         *([f"Nice={run['nice']}"] if "nice" in run else []),
+        *(["CPUSchedulingPolicy=fifo", f"CPUSchedulingPriority={run['realtime']}"] if "realtime" in run else []),
         "Restart=on-failure",
         "RestartSec=5",
         "",

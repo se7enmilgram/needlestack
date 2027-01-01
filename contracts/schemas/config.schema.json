@@ -115,7 +115,7 @@
         "device": {
           "type": "string",
           "default": "default",
-          "description": "ALSA device, e.g. hw:1,0."
+          "description": "ALSA device, e.g. hw:1,0, or the shared (dsnoop) device the recorder reads too."
         },
         "sample_rate": {
           "enum": [
@@ -123,6 +123,24 @@
             48000
           ],
           "default": 44100
+        },
+        "encode": {
+          "type": "boolean",
+          "default": true,
+          "description": "Decision 107: encode the input to MP3 at GET /encoded.mp3 (the stream component's upstream)."
+        },
+        "quality": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9,
+          "default": 0,
+          "description": "LAME VBR quality (0 = V0, the best; what darkice's quality 1.0 made)."
+        },
+        "encoded_readers": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 4,
+          "description": "Most readers of /encoded.mp3 at once (the stream component, an identifier on another machine)."
         }
       }
     },
@@ -135,7 +153,7 @@
         "upstream": {
           "type": "string",
           "default": "",
-          "description": "The MP3 it reads: capture's encoded output, or an Icecast mount (e.g. http://127.0.0.1:8000/live.mp3). Empty = nothing to stream (red)."
+          "description": "The MP3 it reads. Empty = capture's encoded output ([urls] capture + /encoded.mp3, decision 107); or an Icecast mount (e.g. http://127.0.0.1:8000/live.mp3)."
         },
         "burst_s": {
           "type": "number",

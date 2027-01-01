@@ -104,9 +104,7 @@ def test_upstream_down_is_red_and_up_again_green():
     svc.down_since = None
     st = S.component(svc).status()
     assert st["active"]["state"] == "green" and not vc.errors("api#/$defs/component_status", st)
-    empty = svc_for(upstream="")
-    empty.read_upstream(once=True)
-    assert "empty" in empty.down_why
+    assert svc_for(upstream="").upstream == "http://capture:8084/encoded.mp3"     # empty = capture's encoder
 
 
 def test_title_operation_checks_its_body():

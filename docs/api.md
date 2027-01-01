@@ -242,6 +242,7 @@ Decision 106, [stream.md](stream.md).
 
 | operationId | call | access | purpose |
 |---|---|---|---|
+| `getEncodedAudio` | `GET /encoded.mp3` | lan | The shared input as MP3 (decision 107, LAME VBR `[capture] quality`): the stream component's upstream; at most `encoded_readers`, a reader that falls behind is dropped. 404 with `[capture] encode = false` |
 | `getCaptureAudio` | `GET /capture.pcm` | admin | Raw PCM from the shared input for as long as the client stays connected (one at a time); the sessions service is its client |
 
 ## cli

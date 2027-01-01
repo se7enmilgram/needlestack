@@ -4,8 +4,9 @@ The stream component (decision 106) serves the MP3 stream: it reads one upstream
 
     python -m needlestack.stream.server [--config needlestack.toml] [--listen 0.0.0.0:8092]
 
-- **Upstream** (`[stream] upstream`): any HTTP MP3 URL. By default this will be capture's encoded output (decision
-  107, to come); an Icecast mount works too, so an install that keeps darkice + Icecast puts this component in front
+- **Upstream** (`[stream] upstream`): any HTTP MP3 URL. Empty = capture's encoded output (`[urls] capture` +
+  `/encoded.mp3`, decision 107: arecord on the shared input, LAME VBR `[capture] quality`, at real-time priority);
+  an Icecast mount works too, so an install that keeps darkice + Icecast puts this component in front
   of it. The bytes are passed through unchanged. After a gap it reads the upstream again (waiting 1 s, doubling up to
   30 s), and readers stay connected meanwhile.
 - **Readers** (`getLiveStream`, `GET /stream.mp3`): every reader gets the last `burst_s` (2) of audio at once, so a

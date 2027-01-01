@@ -306,7 +306,8 @@ def test_walk_through_a_one_machine_install(box):
     assert "After=network-online.target needlestack-prints.service needlestack-capture.service" in ident
     assert "Nice=5" in ident and "SyslogIdentifier=needlestack-identifier" in ident
     cap = (box.conf / "units/needlestack-capture.service").read_text()
-    assert "--device plughw:CARD=Device,DEV=0 --rate 44100" in cap and "After=network-online.target sound.target" in cap
+    assert "needlestack.archive.capture --listen 0.0.0.0:8084" in cap and "After=network-online.target sound.target" in cap
+    assert "CPUSchedulingPolicy=fifo" in cap                     # decision 107: the encoder never waits
     assert "[dry-run] sudo systemctl enable --now" in box.out
 
 
@@ -521,7 +522,7 @@ def test_an_alsa_name_can_be_typed_for_the_input(box):
     box(answers=SINGLE)
     box("capture", answers={"capture.device": "turntable", "test:capture.level": False})
     assert box.cfg()["capture"]["device"] == "turntable"
-    assert "--device turntable" in (box.conf / "units/needlestack-capture.service").read_text()
+    assert "Environment=NEEDLESTACK_CONFIG=" in (box.conf / "units/needlestack-capture.service").read_text()   # capture reads it
 
 
 # ---------- a split install: a server and a turntable machine ----------
