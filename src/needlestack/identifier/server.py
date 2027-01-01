@@ -24,6 +24,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import needlestack.contracts as vc
+from needlestack.procs import Drain, Watchdog
 
 from . import engine as engine_mod
 from . import recognizers as recognizers_mod
@@ -99,10 +100,12 @@ def audio_cmd(cfg):
 
 
 class AudioLoop:
-    """ffmpeg -> 0.5 s chunks -> live.feed, reconnecting after 5 s when the source ends."""
+    """ffmpeg -> 0.5 s chunks -> live.feed, reconnecting after 5 s when the source ends or sends nothing for
+    read_timeout_s (ffmpeg is killed). Its stderr is read as it comes, so a chatty ffmpeg never blocks."""
 
-    def __init__(self, live, cmd, log=print, popen=subprocess.Popen, sleep=time.sleep):
+    def __init__(self, live, cmd, log=print, popen=subprocess.Popen, sleep=time.sleep, read_timeout_s=30):
         self.live, self.cmd, self.log, self.popen, self.sleep = live, cmd, log, popen, sleep
+        self.read_timeout_s = read_timeout_s
         self.connected, self.last_chunk, self.error, self.proc = False, None, None, None
         self.stopping = False
 
@@ -115,15 +118,20 @@ class AudioLoop:
                 self.log(f"identifier: {self.error}")
                 self.sleep(30)
                 continue
+            err, dog = Drain(p.stderr, name="identifier-ffmpeg-stderr"), Watchdog(self.read_timeout_s, p.kill)
             self.connected = True
             while (chunk := p.stdout.read(CHUNK_BYTES)) and len(chunk) == CHUNK_BYTES:
+                dog.poke()
                 self.last_chunk = time.monotonic()
                 self.error = None
                 self.live.feed(chunk)
             self.connected = False
+            dog.close()
             p.kill()
-            err = (p.stderr.read() or b"").decode(errors="replace").strip().splitlines()
-            self.error = f"audio source ended{': ' + err[-1][:160] if err else ''}"
+            p.wait()
+            last = err.tail()
+            why = f"no audio for {self.read_timeout_s:g} s" if dog.fired else "audio source ended"
+            self.error = f"{why}{': ' + last[:160] if last else ''}"
             if not self.stopping:
                 self.log(f"identifier: {self.error}; reconnecting in 5 s")
                 self.sleep(5)

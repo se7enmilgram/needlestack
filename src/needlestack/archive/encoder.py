@@ -3,18 +3,21 @@
 arecord reads `[capture] device` (the dsnoop share: the recorder and a session read it too) and ffmpeg encodes it with
 LAME at `[capture] quality` (0 = VBR V0, the top of VBR, what darkice's `quality = 1.0` made). Its output goes to a
 fan-out hub (stream/fanout.py): `GET /encoded.mp3` on capture serves it to at most `encoded_readers` readers, each
-dropped if it falls behind. If either process dies it starts again, waiting 1 s, doubling up to 30 s (back to 1 s
-after a minute of running)."""
+dropped if it falls behind. If either process dies, or no MP3 comes for `READ_TIMEOUT_S` (both are killed), it starts
+again, waiting 1 s, doubling up to 30 s (back to 1 s after a minute of running). Both stderrs are read as they come
+(needlestack.procs.Drain), so a chatty ffmpeg never blocks on a full pipe."""
 from __future__ import annotations
 
 import subprocess
 import threading
 import time
 
+from needlestack.procs import Drain, Watchdog
 from needlestack.stream.fanout import Hub
 
 CHUNK = 4096
 MAX_WAIT_S = 30
+READ_TIMEOUT_S = 15
 
 
 def commands(device, rate, channels=2, quality=0):
@@ -27,10 +30,10 @@ def commands(device, rate, channels=2, quality=0):
 
 class Encoder:
     def __init__(self, device, rate=44100, channels=2, quality=0, readers=4, popen=subprocess.Popen, clock=time.time,
-                 log=None):
+                 log=None, read_timeout_s=READ_TIMEOUT_S):
         self.device, self.rate, self.channels, self.quality = device, rate, channels, quality
         self.hub = Hub(burst_s=1.0, max_lag_s=10.0, max_readers=readers, rate_guess_bps=32_000)
-        self.popen, self.clock = popen, clock
+        self.popen, self.clock, self.read_timeout_s = popen, clock, read_timeout_s
         self.log = log or (lambda m: print(m, flush=True))
         self.running_since, self.down_since, self.error = None, clock(), "not started yet"
         self.restarts = 0
@@ -39,17 +42,22 @@ class Encoder:
     def run_once(self):
         """One arecord | ffmpeg run, until it ends. -> seconds it ran."""
         rec_cmd, enc_cmd = commands(self.device, self.rate, self.channels, self.quality)
-        rec = enc = None
+        rec = enc = dog = None
+        errs = []
         t0 = self.clock()
         try:
             rec = self.popen(rec_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            errs.append(Drain(rec.stderr, name="arecord-stderr"))
             enc = self.popen(enc_cmd, stdin=rec.stdout, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            errs.insert(0, Drain(enc.stderr, name="ffmpeg-stderr"))
             rec.stdout.close()                                   # ffmpeg holds it now: arecord sees SIGPIPE if ffmpeg dies
+            dog = Watchdog(self.read_timeout_s, lambda: [p.kill() for p in (enc, rec)])
             got = False
             while not self.stop.is_set():
                 b = enc.stdout.read1(CHUNK) if hasattr(enc.stdout, "read1") else enc.stdout.read(CHUNK)
                 if not b:
                     break
+                dog.poke()
                 if not got:
                     got, self.running_since, self.down_since, self.error = True, self.clock(), None, None
                     self.log(f"capture: encoding {self.device} to MP3 (LAME -q:a {self.quality})")
@@ -58,6 +66,8 @@ class Encoder:
         except OSError as e:
             why = f"{type(e).__name__}: {e}"
         finally:
+            if dog:
+                dog.close()
             for p in (enc, rec):
                 if p is not None:
                     try:
@@ -65,7 +75,10 @@ class Encoder:
                         p.wait(5)
                     except (OSError, subprocess.TimeoutExpired):
                         pass
-        why = why or _tail(enc) or _tail(rec) or "the encoder stopped"      # read once both are gone: never blocks
+        tail = next((t for t in (d.tail() for d in errs) if t), "")
+        if dog and dog.fired:
+            why = f"no audio from the encoder for {self.read_timeout_s:g} s" + (f": {tail}" if tail else "")
+        why = why or tail[-200:] or "the encoder stopped"
         if not self.stop.is_set():
             if self.down_since is None:
                 self.down_since = self.clock()
@@ -120,10 +133,3 @@ class Encoder:
             pass
         finally:
             self.hub.remove(r)
-
-
-def _tail(p):
-    try:
-        return (p.stderr.read() or b"").decode(errors="replace").strip()[-200:] if p and p.stderr else ""
-    except (OSError, ValueError):
-        return ""
