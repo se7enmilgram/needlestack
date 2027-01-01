@@ -77,6 +77,37 @@ Capture's MP3 encoder (`[capture] encode`) is asked too: yes by default when the
 has other machines, no on a single machine without it. The identifier's `audio` defaults to `device` there as well,
 and then it isn't asked where a stream is. A stream added later with no encoder to read waits, and says so.
 
+## First run: is it working?
+
+1. `needlestack setup --status`: what runs on this machine, whether each one answers (`up` / `not answering`, with
+   its port), which secrets are set, and the tokens' fingerprints. Every component here should be `up`.
+2. `needlestack status`: every component of the install (this machine and the others, as `[console] components`
+   lists them), each with its heartbeat and its state: **green** doing what it was told (also "off", when told to
+   be off), **yellow** working but idle or partly, **red** needs you. `needlestack status NAME` shows one with its
+   details and actions. What a first run usually shows:
+   - **identifier not started** (setup's last lines): Olaf isn't built. `needlestack setup identifier`, answer yes to
+     the build. Red "no audio": it can't read its input (the stream, or the sound card with `audio = "device"`).
+   - **stream red**, "can't read the upstream": capture isn't encoding (`[capture] encode`, or capture isn't running:
+     see its own state), or `[stream] upstream` names a mount that isn't there. A stream setup wrote but didn't
+     start says so: "not started: capture doesn't encode".
+   - **capture red**: the encoder is down (the card is busy or gone: check `arecord -l` and `[capture] device`).
+   - **prints yellow**, "the catalog can't be read": `[urls] catalog` is wrong on this machine, or the catalog isn't
+     up yet; plays wait as pending until it answers. "events waiting for web-api": the same for `[urls] web_api`.
+   - **catalog / identifier yellow**, "waiting for web-api" or "can't read web-api's feed": web-api isn't reachable.
+   - **public red**, "web-api's feed can't be read": `[urls] web_api` on public's machine.
+   - **publisher red**: the catalog can't be read (10 minutes); yellow while a target is failing.
+   - A component that doesn't answer at all has no state: it isn't running (see its log).
+3. The console: `http://<this machine>:8090/` from a network in `[console] allow`. Log in with
+   `NEEDLESTACK_CONSOLE_PASSPHRASE`, or the admin token from `secrets.env`. Its Components page shows the same as
+   `needlestack status`.
+4. Logs: `journalctl -u needlestack-<name>` (`-f` to follow, `-b` since boot), e.g. `journalctl -u
+   needlestack-identifier -f` while a record plays. Under Compose: `docker compose logs <name>`.
+5. Play a side. The identifier follows it, and when it ends, `needlestack review` (or the console's Review) shows
+   what it heard and asks you to name what it couldn't. A new install knows no prints yet, so (without a recognizer)
+   you name the first play of each record, and from then on it names them itself.
+
+Ports: [ports.md](ports.md).
+
 ## What it writes
 
 | File | What |

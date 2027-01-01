@@ -52,7 +52,7 @@ by default.
 | [`src/needlestack/`](src/needlestack/) | one package per component: `webapi`, `public`, `catalog`, `intake`, `console`, `identifier`, `prints`, `stream`, `archive` (capture, recorder, keeper, export, sessions), `panel`, `hls`, `relay`, `publisher`, `outputs`, `ha`, `mqtt`, `setup`; plus `contracts` (validation), `testkit` (synthetic sides, fingerprint contract) and the CLI |
 | [`tests/`](tests/) | contract, provider and consumer tests; fakes; per-engine fingerprint goldens |
 | [`tools/`](tools/) | `ci.sh`, `conformance.py` (check a running install), fixture and golden generators |
-| [`docs/`](docs/) | [events](docs/events.md) · [APIs](docs/api.md) · [identifier](docs/identifier.md) · [prints](docs/prints.md) · [stream](docs/stream.md) · [archive](docs/archive.md) · [intake](docs/intake.md) · [public](docs/public.md) · [outputs](docs/outputs.md) · [HA](docs/ha.md) · [MQTT](docs/mqtt.md) · [HLS](docs/hls.md) · [relay](docs/relay.md) · [publisher](docs/publisher.md) · [panel](docs/panel.md) · [console](docs/console.md) · [setup](docs/setup.md) · [a minimal offline install](docs/minimal.md) · [config](docs/config.md) · [credentials](docs/credentials.md) · [backups](docs/backups.md) · [catalog sources](docs/catalog-sources.md) · [interfaces](docs/interfaces.md) · [testing](docs/testing.md) |
+| [`docs/`](docs/) | [events](docs/events.md) · [APIs](docs/api.md) · [identifier](docs/identifier.md) · [prints](docs/prints.md) · [stream](docs/stream.md) · [archive](docs/archive.md) · [intake](docs/intake.md) · [public](docs/public.md) · [outputs](docs/outputs.md) · [HA](docs/ha.md) · [MQTT](docs/mqtt.md) · [HLS](docs/hls.md) · [relay](docs/relay.md) · [publisher](docs/publisher.md) · [panel](docs/panel.md) · [console](docs/console.md) · [setup](docs/setup.md) · [ports](docs/ports.md) · [a minimal offline install](docs/minimal.md) · [config](docs/config.md) · [credentials](docs/credentials.md) · [backups](docs/backups.md) · [catalog sources](docs/catalog-sources.md) · [interfaces](docs/interfaces.md) · [testing](docs/testing.md) |
 | [`needlestack.example.toml`](needlestack.example.toml) | a two-host install with a few options turned on |
 
 ## Install on a Raspberry Pi
@@ -88,6 +88,9 @@ Run it again at any time: your answers are the defaults. To change one component
 - `--yes` accepts every current answer.
 - `--dry-run` shows the sudo and systemd steps instead of running them.
 - `--status` shows what runs here and which secrets are set.
+
+Then check it's working: [First run](docs/setup.md#first-run-is-it-working) (`needlestack status`, what red means,
+the logs). Units listen on every address; `[setup] bind` picks one ([ports](docs/ports.md)).
 
 ## Run it with Docker Compose
 
