@@ -184,19 +184,19 @@ def test_the_unfiled_page_accepts_all_and_flushes_in_one_go(console):  # noqa: F
     assert "Bring the play back" in body                                  # take 7: set aside, unnamed
     tok = console.csrf()
     n = len(console.fake.calls)
-    st, h, _ = console.req("POST", "/unfiled/accept", {"csrf": tok, "takes": "1,2,3"})
+    st, h, _ = console.req("POST", "/review/accept", {"csrf": tok, "takes": "1,2,3"})
     assert st == 303 and "Accepted%201" in h["Location"]
     sent = [c[:2] for c in console.fake.calls[n:] if c[0] == "POST"]
     assert sent == [("POST", "/plays/1/restore")]          # 2 files by hand, on its own card; 3 isn't labelled
     n = len(console.fake.calls)
-    st, h, _ = console.req("POST", "/unfiled/flush", {"csrf": tok, "takes": "3,6,7"})  # 4 wasn't on the page
+    st, h, _ = console.req("POST", "/review/trash-unidentified", {"csrf": tok, "takes": "3,6,7"})  # 4 wasn't on the page
     assert st == 303 and "Moved%201" in h["Location"]
     assert [c[:2] for c in console.fake.calls[n:] if c[0] == "DELETE"] == [("DELETE", "/takes/3")]
 
 
 def test_bulk_actions_need_the_form_token(console):  # noqa: F811
     console.login()
-    st, _, _ = console.req("POST", "/unfiled/flush", {"csrf": "nope", "takes": "3"})
+    st, _, _ = console.req("POST", "/review/trash-unidentified", {"csrf": "nope", "takes": "3"})
     assert st == 403
 
 
@@ -265,6 +265,6 @@ def test_incomplete_sides_can_all_be_deleted(console):  # noqa: F811
     assert "1 incomplete side(s)" in body and "Part of a side" in body and "18.3 min of music" in body
     assert "File under Luciano Pavarotti – O Holy Night side A now anyway" in body
     n = len(console.fake.calls)
-    st, h, _ = console.req("POST", "/unfiled/incomplete", {"csrf": console.csrf(), "takes": "8,3"})
+    st, h, _ = console.req("POST", "/review/trash-incomplete", {"csrf": console.csrf(), "takes": "8,3"})
     assert st == 303 and "Moved%201" in h["Location"]
     assert [c[:2] for c in console.fake.calls[n:] if c[0] == "DELETE"] == [("DELETE", "/takes/8")]

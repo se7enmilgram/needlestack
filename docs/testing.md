@@ -73,5 +73,5 @@ except the runner label (a test enforces it); each forge runs its own copy (the 
 
 `tools/conformance.py targets.toml --config needlestack.toml` checks a *running* install against the same
 contracts: documents (`catalog.json`, `/now`) validate, endpoints answer with the expected status, the event feed
-speaks SSE, and operations that must be refused (admin, non-public) are refused. `allow_missing` marks fields a
-not-yet-migrated producer still lacks. The targets file is site-specific and lives in the site's overlay repo.
+speaks SSE, and operations that must be refused (admin, non-public) are refused. The targets file is site-specific
+and lives in the site's overlay repo.

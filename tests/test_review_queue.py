@@ -52,10 +52,9 @@ def test_a_candidate_card_names_its_take_and_says_not_mine_removes_it():
     assert "heard on take 3" in out and "Not mine – remove it" in out and "Removes this card now" in out
 
 
-def test_unfiled_is_review_now(console):  # noqa: F811
+def test_there_is_no_unfiled_page(console):  # noqa: F811
     console.login()
-    st, h, _ = console.req("GET", "/unfiled?msg=hi")
-    assert st == 303 and h["Location"] == "/review?msg=hi"
+    assert console.req("GET", "/unfiled")[0] == 404
     assert '<a href="/unfiled">' not in body_of(console)
 
 
@@ -111,7 +110,7 @@ def test_a_skipped_candidate_comes_back_without_a_mark():
 
 def test_accept_all_leaves_too_long_recordings_to_their_own_cards(console):  # noqa: F811
     import time as _t
-    from test_console_unfiled import MIX, PAV
+    from test_console_review_takes import MIX, PAV
     console.fake.incoming = {"takes": MIX}
     console.con._catalog = (_t.time(), [PAV])
     console.login()

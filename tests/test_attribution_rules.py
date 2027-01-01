@@ -119,7 +119,7 @@ def _side_play(tmp_path, parts, titles, artists):
     r.live.matcher_cfg = {"recognizers": ["shazam"]}
     r.live._reset_side()
     r.feed_bytes((pcm * 32767).astype("<i2").tobytes())
-    rows = r.svc.store.c.execute("SELECT t.id, s.record_id, t.duration_s, t.status FROM takes t LEFT JOIN sides s "
+    rows = r.svc.store.c.execute("SELECT t.id, s.record_id, t.duration_s, t.status FROM plays t LEFT JOIN sides s "
                                  "ON s.id = t.side_id ORDER BY t.id").fetchall()
     return r, [tuple(x)[1:] for x in rows]
 

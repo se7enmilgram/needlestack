@@ -28,7 +28,7 @@ def manifest(truth, marks=(), take_start=PRE_S, trim=None):
     trim = trim or (max(0.0, int(s[0]["start_s"]) - 1.0), min(truth[-1]["end_s"], int(s[-1]["end_s"]) + 2.0))
     return {"take": "202", "side": "A", "trim": {"start_s": trim[0], "end_s": trim[1]},
             "recorded": {"start": 1000.0, "end": 2000.0, "take_start": 1000.0 + take_start},
-            "marks": [{"t": t - take_start, "title": title, "artist": "Dolly Parton", "source": "shazam_offset"}
+            "marks": [{"t": t - take_start, "title": title, "artist": "Dolly Parton", "source": "recognizer"}
                       for t, title in marks]}
 
 

@@ -5,9 +5,7 @@ before does this clip come from, and where". It is what lets the second play of 
 recognizer: the first play, once labelled, is the reference (decision 65).
 
 **Status.** Built (`needlestack.prints`, `python -m needlestack.prints.server`) and live: the identifier writes its
-library only through it, and has on a real turntable install since 2026-12-23. That library is older than the store,
-so the store reads and writes its schema as is (see [schema history](#compat)); re-judging a copy of it matched the
-earlier judgements on every labelled play.
+library only through it, and has on a real turntable install since 2026-12-23 ([the database](#schema)).
 
 ## <a id="boundary"></a>What it owns, and what it doesn't
 
@@ -110,12 +108,13 @@ The identifier carries on: it segments, uses an enabled recognizer, and keeps a 
 outbox until the store answers (batches and keys make the replay safe). Lookups simply fail until then, so a side
 played while the store is down is named by the recognizer or not at all.
 
-## <a id="compat"></a>Schema history
+## <a id="schema"></a>The database
 
-The store's database (`fingerprints.db` in `[prints] data`) keeps the schema it was born with, from the system
-Needlestack replaced: the tables `sides`, `side_tracks`, `takes`, `take_tracks`, `fingerprints`,
-`held_fingerprints` and `hash_counts` are read and written as they are, and a play id is a row of `takes`. Columns the
-store needs later are added in place on start; nothing is dropped or renamed, so a library of any age keeps working.
+The library is one SQLite file (`fingerprints.db` in `[prints] data`): `sides` and `side_tracks` (what each record side
+holds), `plays` and `play_tracks` (every play and where its songs sit; a play id is a row of `plays`), `fingerprints`,
+`held_fingerprints` and `hash_counts` (the prints), `play_keys` (openPlay keys and batches), `outbox` (events not yet
+sent), `id_log`, `segment_stats` and `meta`. `meta` carries the schema version; the store refuses a database of any
+other schema rather than change it in place.
 
 ## <a id="tunables"></a>Tunables
 

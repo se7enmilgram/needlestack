@@ -4,9 +4,7 @@
     needlestack add "Mountain" "Twin Peaks"                         ... or by artist and title
     needlestack import discogs USERNAME | musicbrainz COLLECTION    import a public collection
     needlestack list [--shelf S] | show ID | edit ID ... | remove ID
-    needlestack candidates | confirm ID | reject ID
-    needlestack questions | answer Q LINK|ID|"ARTIST" "TITLE"|guest|skip [--side B]
-    needlestack review [ITEM [N|ID|"ARTIST" "TITLE"|guest|skip|not-mine|undo] [--side B]]   (questions + candidates, ranked)
+    needlestack review [ITEM [N|LINK|ID|"ARTIST" "TITLE"|guest|skip|not-mine|undo] [--side B]]   plays to name, records heard
     needlestack cover ID [OPTION]                                   list a record's cover choices, or pick one
     needlestack intake [list] | upload PHOTO... | edit ID [--artist A] [--title T] [--kind K] [--label L] [--catno C]
                        [--shelf S] [--side ITEM=LETTER:SONG] | file ID | merge ID OTHER | split ITEM | rotate ITEM [DEG]
@@ -97,18 +95,10 @@ def parser():
     g.add_argument("--ours", action="store_false", dest="visitor", help="not a guest's record")
     p = sub.add_parser("remove", help="remove a record")
     p.add_argument("id")
-    sub.add_parser("candidates", help="records heard but not in the catalog")
-    sub.add_parser("confirm", help="a candidate is ours: add it").add_argument("id")
-    sub.add_parser("reject", help="a candidate is not ours").add_argument("id")
     sub.add_parser("undo", help="reverse an automatic commit").add_argument("id")
-    sub.add_parser("questions", help="plays waiting for a name")
-    p = sub.add_parser("answer", help='say what a play was: a link or id, "ARTIST" "TITLE", guest, or skip')
-    p.add_argument("question")
-    p.add_argument("what", nargs="+")
-    p.add_argument("--side", help="which side it was (default A)")
     p = sub.add_parser("review", help="what needs deciding (plays to name, records heard): ranked guesses, then answer one")
     p.add_argument("item", nargs="?")
-    p.add_argument("what", nargs="*", help='N (the Nth guess), a record id, "ARTIST" "TITLE", guest, skip, not-mine or undo')
+    p.add_argument("what", nargs="*", help='N (the Nth guess), a link, a record id, "ARTIST" "TITLE", guest, skip, not-mine or undo')
     p.add_argument("--side", help="which side it was")
     p = sub.add_parser("lookup", help="look a review item's record up by the songs heard (MusicBrainz / Discogs); answer with: review ITEM LINK")
     p.add_argument("item")
@@ -582,7 +572,7 @@ def review_body(item, what, side):
         return {"answer": "record", "record": {"record_id": what[0], **sd}}
     if len(what) == 2:
         return {"answer": "record", "record": {"artist": what[0], "title": what[1], **sd}}
-    raise ValueError('answer with N, a record id, "ARTIST" "TITLE", guest, skip, not-mine or undo')
+    raise ValueError('answer with N, a link, a record id, "ARTIST" "TITLE", guest, skip, not-mine or undo')
 
 
 def intake_edit(a):
@@ -738,7 +728,7 @@ def run(a, cat, web, tok, out, show):
             out.write(f"no review item {a.item}\n")
             return 1
         if not a.what:
-            raise ValueError("say what it was: N, a record id, \"ARTIST\" \"TITLE\", guest, skip, not-mine or undo")
+            raise ValueError("say what it was: N, a link, a record id, \"ARTIST\" \"TITLE\", guest, skip, not-mine or undo")
         code, r = call(cat, "POST", f"/review/{a.item}/answer", review_body(item, a.what, a.side), tok)
         if code != 200:
             return fail(out, code, r)
@@ -826,42 +816,6 @@ def run(a, cat, web, tok, out, show):
             return fail(out, code, b)
         out.write(f"cover set: {b['artist']} - {b['title']}  {b.get('cover')}\n")
         return 0
-    if a.cmd == "questions":
-        code, b = call(cat, "GET", "/questions")
-        if code != 200:
-            return fail(out, code, b)
-        if show:
-            show(b)
-            return 0
-        for q in b["questions"]:
-            out.write(f"{q['question_id']}  {q['prompt']}\n")
-        out.write(f"{len(b['questions'])} question(s)" + (f'; answer with: needlestack answer {b["questions"][0]["question_id"]} <link | "ARTIST" "TITLE" | guest | skip>' if b["questions"] else "") + "\n")
-        return 0
-    if a.cmd == "answer":
-        side = {"side": a.side.upper()} if a.side else {}
-        if a.what in (["guest"], ["skip"]):
-            body = {"answer": a.what[0]}
-        elif len(a.what) == 1 and not a.what[0].startswith("https://") and call(cat, "GET", f"/records/{a.what[0]}")[0] == 200:
-            body = {"answer": "record", "record": {"record_id": a.what[0], **side}}        # a record you own
-        elif len(a.what) == 2:
-            body = {"answer": "record", "record": {"artist": a.what[0], "title": a.what[1], **side}}
-        else:                                           # a link or source id: add it first (or find it), then answer
-            code, b = call(cat, "POST", "/records", add_body(a.what), tok)
-            if code == 201:
-                rid = b["record_id"]
-                out.write(f"added {b['artist']} - {b['title']}  [{rid}]\n")
-            elif code == 409 and b.get("error", "").startswith("already in the catalog as "):
-                rid = b["error"].removeprefix("already in the catalog as ")
-            else:
-                return fail(out, code, b)
-            body = {"answer": "record", "record": {"record_id": rid, **side}}
-        code, b = call(cat, "POST", f"/questions/{a.question}/answer", body, tok)
-        if code != 200:
-            return fail(out, code, b)
-        r = b.get("record")
-        out.write(json.dumps(b) + "\n" if show else
-                  (f"{a.question}: {r['artist']} - {r['title']}, side {r.get('side', 'A')}  [{r['record_id']}]\n" if r else f"{a.question}: {b['answer']}\n"))
-        return 0
     if a.cmd == "add":
         if len(a.what) == 1:
             w = a.what[0]
@@ -927,28 +881,11 @@ def run(a, cat, web, tok, out, show):
             return fail(out, code, b)
         out.write(f"removed {b['artist']} - {b['title']}  [{b['record_id']}]\n")
         return 0
-    if a.cmd == "candidates":
-        code, b = call(cat, "GET", "/candidates")
-        if code != 200:
-            return fail(out, code, b)
-        if show:
-            show(b)
-            return 0
-        for c in b["candidates"]:
-            out.write(f"{c['artist']} - {c['title']}  [{c['id']}]\n" + "".join(f"    {e}\n" for e in c["evidence"]))
-        out.write(f"{len(b['candidates'])} candidate(s)\n")
-        return 0
     if a.cmd == "undo":
         code, b = call(cat, "POST", f"/records/{a.id}/undo", None, tok)
         if code != 200:
             return fail(out, code, b)
         out.write(f"undone {b['artist']} - {b['title']}  [{b['record_id']}]\n")
-        return 0
-    if a.cmd in ("confirm", "reject"):
-        code, b = call(cat, "POST", f"/candidates/{a.id}/{a.cmd}", None, tok)
-        if code != 200:
-            return fail(out, code, b)
-        out.write(f"{'added' if a.cmd == 'confirm' else 'rejected'} {b['artist']} - {b['title']}  [{b['record_id']}]\n")
         return 0
     if a.cmd == "now":
         code, b = call(web, "GET", "/now")

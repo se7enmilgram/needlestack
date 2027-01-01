@@ -1,4 +1,4 @@
-"""Hashing and lookups (docs/prints.md "Prints and engines", "Lookups"). Ported from the prototype's fpstore.
+"""Hashing and lookups (docs/prints.md "Prints and engines", "Lookups").
 
 Raw prints are Olaf triples (t1, f1, t2, f2, t3, f3): t in 8 ms steps, f in frequency bins. They are hashed here
 (not by the caller) so a lookup can re-hash a clip over a speed grid: a turntable running 0.5 % off moves every

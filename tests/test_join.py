@@ -111,10 +111,10 @@ def put(root, m, audio=b"fLaC"):
 
 def two_takes():
     a = manifest(10, 1000.0, seconds=300.0, music=(19, 290), status="pending")
-    a["marks"] = [{"t": 0.0, "title": "Intro", "artist": "X", "source": "shazam_offset"}]
+    a["marks"] = [{"t": 0.0, "title": "Intro", "artist": "X", "source": "recognizer"}]
     a["envelope"] = [-20.0] * 300
     b = manifest(11, 1280.0, seconds=200.0, music=(20, 190), status="pending")
-    b["marks"] = [{"t": 5.0, "title": "Gone Daddy Gone", "artist": "X", "source": "shazam_offset"}]
+    b["marks"] = [{"t": 5.0, "title": "Gone Daddy Gone", "artist": "X", "source": "recognizer"}]
     b["envelope"] = [-30.0] * 200
     return a, b
 

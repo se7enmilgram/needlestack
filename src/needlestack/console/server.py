@@ -97,10 +97,10 @@ def _lib_back(m, f):
 
 
 def _rec_back(m, f):
-    """Where a take / play change returns: the Library record page or the Unfiled page it came from (only those),
+    """Where a take / play change returns: the Library record page or Review, whichever it came from (only those),
     else the Library."""
     b = f.get("back") or ""
-    return b if re.fullmatch(r"/library/record\?id=[A-Za-z0-9%._~+-]+|/unfiled|/review", b) else "/library"
+    return b if re.fullmatch(r"/library/record\?id=[A-Za-z0-9%._~+-]+|/review", b) else "/library"
 
 
 def _record(f):
@@ -189,7 +189,6 @@ DOWNLOADS = {r"/sessions/(?P<id>[0-9]{8}-[0-9]{6})/audio": "getSessionAudio", r"
 # admin reads with a path parameter (each one page): console path -> operationId
 PICKERS = {r"/records/(?P<id>[^/]+)/covers": "listCoverOptions"}
 DONE = {"setParty": "Requests are now {mode}.", "fillRequest": "On deck: the identifier will expect it.", "fillRequest:archive": "Playing it from the archive.", "dropRequest": "Request declined.", "hostRequest": "Added to the queue.",
-        "answerQuestion": "Answered.", "confirmCandidate": "Added to the catalog.", "rejectCandidate": "Marked not yours.",
         "answerReview": "Answered.", "lookupRecord": "Looking it up: what it finds appears on the card in a moment.", "setCover": "Cover changed.", "updateRecord": "Saved.", "deleteRecord": "Removed.", "setLengths": "Lengths set.", "addRecord": "Added.",
         "updateIntake": "Saved.", "fileIntake": "Filed.", "mergeIntake": "Joined: one record now.", "dismissIntake": "Set aside.",
         "rotateIntakeItem": "Turned.", "readIntakeItem": "Reading it again…", "splitIntakeItem": "Split into a record of its own.",
@@ -283,8 +282,6 @@ class Console:
         elif op_id == "answerReview":
             play = self._plays.get(raw["id"]) or (f.get("rec") if re.fullmatch(r"[0-9]{1,12}", f.get("rec", "")) else None)
             keys = [pages.item_key(raw["id"])] + ([k(play)] if play else [])
-        elif op_id in ("confirmCandidate", "rejectCandidate"):
-            keys = [pages.item_key("cand-" + raw["id"])]
         else:
             return
         quiet = op_id == "answerReview" and (payload or {}).get("answer") == "skip" and raw["id"].startswith("cand-")
@@ -512,9 +509,6 @@ def make_handler(con):
                 msg, err = self._msg()
                 return self._send(200, self._page(components.page(con.board.targets, probes, s["csrf"]), msg=msg, err=err,
                                                   refresh="/components.live", wide=True))
-            if path == "/unfiled":                       # decision 88: one queue
-                q = urllib.parse.urlsplit(self.path).query
-                return self._go("/review" + ("?" + q if q else ""))
             if path not in VIEWS:
                 return self._send(404, self._page("<p>Not here.</p>"))
             msg, err = self._msg()
@@ -740,8 +734,8 @@ def make_handler(con):
                 m = re.fullmatch(pat, path)
                 if m:
                     return self._local(what, m, f)
-            if path in ("/unfiled/accept", "/unfiled/flush", "/unfiled/incomplete"):
-                return self._unfiled_bulk(path.rsplit("/", 1)[1], f)
+            if path in ("/review/accept", "/review/trash-unidentified", "/review/trash-incomplete"):
+                return self._review_bulk(path.rsplit("/", 1)[1], f)
             if path == "/decided/forget":
                 keys = [x for x in f.get("key", "").split(",") if re.fullmatch(r"(rec|item):[A-Za-z0-9:._-]{1,200}", x)]
                 con.decided.forget(*keys)
@@ -769,9 +763,9 @@ def make_handler(con):
                     return self._go(retry + rj + "err=1&msg=" + urllib.parse.quote(f"Not valid: {ex.errors[0]}"))
                 except Exception as ex:
                     return self._go(retry + rj + "err=1&msg=" + urllib.parse.quote(str(ex)))
-                if op_id in ("answerReview", "answerQuestion", "confirmCandidate", "rejectCandidate"):
+                if op_id == "answerReview":
                     con.review_count(fresh=True)
-                if 200 <= code < 300 and op_id in ("answerQuestion", "answerReview"):
+                if 200 <= code < 300 and op_id == "answerReview":
                     r = (out or {}).get("record")
                     note = (f"Confirmed: {r['artist']} - {r['title']}." if r and payload.get("record", {}).get("record_id")
                             else f"Filed as {r['artist']} - {r['title']}." if r
@@ -856,7 +850,7 @@ def make_handler(con):
                 return self._send(502, json.dumps({"error": str(ex)}), "application/json")
             return self._send(code, json.dumps(out or {}), "application/json")
 
-        def _unfiled_bulk(self, what, f):
+        def _review_bulk(self, what, f):
             """Accept every labelled recording, or delete every one nothing identified: only those the page listed
             (`takes`) that still qualify now, one operation each (restorePlay / fileTake, deleteTake)."""
             from needlestack.identifier import joins
@@ -873,7 +867,7 @@ def make_handler(con):
                 calls = [("restorePlay", {"id": t["take"]}) if how == "restore" else ("fileTake", {"take": t["take"]})
                          for t, how in todo]
             else:
-                pick = joins.incomplete if what == "incomplete" else joins.flushable
+                pick = joins.incomplete if what == "trash-incomplete" else joins.flushable
                 calls = [("deleteTake", {"take": t["take"]}) for t in pick(takes) if t["take"] in listed]
             done, bad = 0, []
             for op_id, params in calls:

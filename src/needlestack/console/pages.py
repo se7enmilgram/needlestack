@@ -719,19 +719,19 @@ def _bulk(live, csrf, albums, names, asked=(), tz="UTC"):
     if ok:
         out.append(f'<div class="card"><b>{len(ok)} set aside but labelled with a record and side</b>'
                    f'<div class="muted">{e("; ".join(names_of(t) for t in ok))}</div>'
-                   + _choice(_btn("/unfiled/accept", f"Accept all {len(ok)}", csrf, cls="go", takes=",".join(t["take"] for t in ok)),
+                   + _choice(_btn("/review/accept", f"Accept all {len(ok)}", csrf, cls="go", takes=",".join(t["take"] for t in ok)),
                              "Each play is brought back and its recording filed under its side " + NEXT_RUN
                              + ". Too-long recordings aren't included: decide those one at a time.")
                    + '</div>')
     if cut:
         out.append(f'<div class="card"><b>{len(cut)} incomplete side(s)</b> <span class="muted">pieced together from '
                    f'several plays, part of the side missing: {e("; ".join(names_of(t) for t in cut if t.get("record_id")))}'
-                   '</span>' + _choice(bulk("/unfiled/incomplete", f"Move these {len(cut)} to the trash", cut, "Move to the trash:"), DOES["delete"])
+                   '</span>' + _choice(bulk("/review/trash-incomplete", f"Move these {len(cut)} to the trash", cut, "Move to the trash:"), DOES["delete"])
                    + '</div>')
     if gone:
         out.append(f'<div class="card"><b>{len(gone)} nothing identified</b> <span class="muted">no song heard, no record '
                    'named, not next to other recordings</span>'
-                   + _choice(bulk("/unfiled/flush", f"Move these {len(gone)} to the trash", gone, "Move to the trash:"), DOES["delete"]) + '</div>')
+                   + _choice(bulk("/review/trash-unidentified", f"Move these {len(gone)} to the trash", gone, "Move to the trash:"), DOES["delete"]) + '</div>')
     return out
 
 

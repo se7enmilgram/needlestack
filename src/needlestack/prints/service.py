@@ -197,7 +197,7 @@ class PrintsService:
         from needlestack.identifier import joins
         with self.store.lock:
             rows = self.store.c.execute(
-                "SELECT id, started, duration_s, marks FROM takes WHERE status = 'pending' AND side_id IS NULL "
+                "SELECT id, started, duration_s, marks FROM plays WHERE status = 'pending' AND side_id IS NULL "
                 "AND joined_into IS NULL AND fp_count > 0 ORDER BY started").fetchall()
         iso = lambda ts: datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")   # noqa: E731
         plays = [{"take": str(r["id"]), "why": "waiting", "recorded": iso(r["started"]),
@@ -243,7 +243,7 @@ class PrintsService:
             return []
         have = {str(a.get("id")) for a in albums}
         stored = {r[0] for r in self.store.c.execute(
-            "SELECT DISTINCT s.record_id FROM sides s JOIN takes k ON k.side_id = s.id "
+            "SELECT DISTINCT s.record_id FROM sides s JOIN plays k ON k.side_id = s.id "
             "AND k.status IN ('labelled', 'pending')")}
         gone = []
         for rid in stored - have:

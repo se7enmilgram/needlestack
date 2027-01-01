@@ -1,6 +1,6 @@
 """Judging a play (docs/identifier.md section 5): measured track lengths against published ones.
 
-Ported from the prototype's fpstore.assess / _interludes. Pure: no store.
+Pure: no store.
 """
 from __future__ import annotations
 

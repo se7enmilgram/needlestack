@@ -73,8 +73,7 @@ When the fingerprint store joins plays (one side the identifier took for several
 
 Takes the keeper leaves in `incoming/` - too long for their side, set aside by hand (`set_aside`), waiting for their
 record, or never named (`unknown`) - are listed by the archive component (`listIncoming`, with `why`) and shown on
-the console's **Review** page: one queue with the questions about plays (decision 88; there is no separate Unfiled
-page any more, and `/unfiled` leads to Review). Each recording's card has a player (`getTakeAudio`, the FLAC with
+the console's **Review** page: one queue with the questions about plays (decision 88). Each recording's card has a player (`getTakeAudio`, the FLAC with
 byte ranges, through the console), the question about its play if one is waiting, and the choices:
 
 - **Keep as a session** (`saveTakeSession`): copied to `[sessions] dir` as a listening session - `session.flac`

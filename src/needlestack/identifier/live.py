@@ -1,7 +1,7 @@
 """The identifier's live loop (docs/identifier.md): 0.5 s of 16 kHz mono PCM at a time in; plays, track starts,
 names and side state out.
 
-Built from the decision core (segment.Segmenter, matcher.SideMatcher) plus what the prototype's live loop learnt,
+Built from the decision core (segment.Segmenter, matcher.SideMatcher) plus what live use taught,
 rule by rule: local prints first (two in a row, thin clips wait, follow the predicted end, back off), recognizers
 when enabled (tries at fixed ages, a second opinion before announcing a name that doesn't fit, the length schedule),
 record changes split the play, an announcement is a preference, a restart within RESUME_MAX_GAP continues the play.
@@ -211,7 +211,7 @@ class Live:
         return self._submit_fn(fn, *args)
 
     def _submit(self, fn, *args):
-        """A lookup on the worker; one at a time (the prototype's busy lock)."""
+        """A lookup on the worker; one at a time."""
         self.busy = True
 
         def job():

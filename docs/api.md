@@ -160,7 +160,7 @@ The fingerprint store (decision 65): plays and their prints, labelling, retentio
 <a id="feed"></a>
 ## Answer flow
 
-`needlestack answer q-1 https://musicbrainz.org/release-group/…` → **catalog** resolves the answer to a record (adds it
+`needlestack review q-1 https://musicbrainz.org/release-group/…` → **catalog** resolves the answer to a record (adds it
 from the link, or from artist + title, if it's new: `record.added`), emits `question.answered`, then calls the
 fingerprint store's (**prints**) `labelPlay` → the store emits `play.labelled`. A *guest* answer labels nothing and marks the play
 as a guest's record. Home Assistant (or any overlay) answers through the same operation.
@@ -247,18 +247,17 @@ Decision 106, [stream.md](stream.md).
 
 ## cli
 
-`needlestack add | import | list | show | edit | remove | candidates | confirm | reject | undo | questions | answer | review | lookup | find | lengths | cover | intake | now | session | takes | take | unfiled | plays | restore | label | join | discard | status | party | request | fill | drop | announce`
+`needlestack add | import | list | show | edit | remove | undo | review | lookup | find | lengths | cover | intake | now | session | takes | take | unfiled | plays | restore | label | join | discard | status | party | request | fill | drop | announce`
 - Each is one operation above. Home Assistant and the LAN page call the same operations.
 - **Commands:**
   - `add`: link, id, or `ARTIST TITLE`;
   - `import discogs USER` and `import musicbrainz COLLECTION`;
   - `list [--shelf]`, `show ID`, `edit ID --shelf/--pos/--kind/--rpm/--release/--artist/--title/--visitor/--ours`,
     `remove ID`;
-  - `candidates`, `confirm ID`, `reject ID`, `undo ID` (reverse an automatic commit), `now`;
-  - `questions`, `answer Q <link | id | ARTIST TITLE | guest | skip> [--side B]`. A link is added first, or
-    reused if you already own it.
-  - `review [ITEM [N | ID | ARTIST TITLE | guest | skip | not-mine | undo] [--side B]]`: what needs deciding (plays
-    to name, records heard), ranked guesses; answer one.
+  - `undo ID` (reverse an automatic commit), `now`;
+  - `review [ITEM [N | LINK | ID | ARTIST TITLE | guest | skip | not-mine | undo] [--side B]]`: what needs deciding
+    (plays to name, records heard), ranked guesses; answer one. A link is added first, or reused if you already own
+    it.
   - `cover ID [OPTION]`: a record's cover choices, or pick one.
   - `intake [list] | upload PHOTO... | edit | file | merge | split | rotate | read | retry | dismiss`: photos of
     records you own, through to filed ([intake.md](intake.md)).
@@ -325,9 +324,6 @@ Decision 106, [stream.md](stream.md).
     question lists `sides`; answer with a record choice naming the record and one of them. The answer labels the
     play.
 - **`catalog.json`:** served with an `ETag`; `If-None-Match` gives 304.
-- **Play history (a migration aid):** when moving to Needlestack from an older catalog,
-  `python -m needlestack.catalog.importer ... --plays OLD/plays.json --as-of TIME` keeps the old catalog's play counts, last-played dates and heard tracks. Plays before that time count from it, later
-  ones from the events (decision 54).
 - **Covers:** served from `[catalog] covers` with a one-day cache.
 - **Events:** `record.added`, `record.removed` and `catalog.updated` are written to an outbox in the catalog's
   database and posted to web-api in order. An event stays queued until web-api accepts it.

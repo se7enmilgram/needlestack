@@ -1,5 +1,5 @@
 """Locked groove (docs/identifier.md, "Robustness"): the same audio repeating once per platter revolution (1.8 s at
-33 1/3, 1.33 s at 45). Ported from the prototype's groove watcher.
+33 1/3, 1.33 s at 45).
 
 Every STEP seconds of music the last WIN seconds become a log spectrogram (10 ms frames), compared with itself
 shifted by one revolution (+-3 %: platter drift). A stuck needle replays the groove, crackle and all, so the

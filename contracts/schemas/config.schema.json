@@ -475,7 +475,7 @@
         "data": {
           "type": "string",
           "default": "/data/prints",
-          "description": "Directory of prints.sqlite3 (a prototype fingerprints.db works as is)."
+          "description": "Directory of prints.sqlite3."
         },
         "listen": {
           "type": "string",

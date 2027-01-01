@@ -408,7 +408,7 @@ def test_cli_now(rig, tmp_path):
         srv.server_close()
 
 
-# ---------- CLI: questions and answers ----------
+# ---------- CLI: review (plays to name) ----------
 
 def ask(rig):
     """Put the scaffold's unlabelled side into the rig's catalog through its feed."""
@@ -421,36 +421,37 @@ def ask(rig):
     FeedFollower(rig.svc, f.since).step()
 
 
-def test_cli_questions_and_answer_by_link(rig):
+def test_cli_review_lists_and_answers_by_link(rig):
     ask(rig)
-    code, out = rig.cli("questions")
-    assert code == 0 and "q-1  What was playing at 19:06? (4 tracks, 3 min)" in out and "needlestack answer q-1" in out
-    code, out = rig.cli("answer", "q-1", "https://musicbrainz.org/release-group/17c86f9c-f12d-4c45-a9e7-cd7331fb0602", "--side", "c")
-    assert code == 0 and "added Mountain - Twin Peaks" in out and "q-1: Mountain - Twin Peaks, side C" in out
+    code, out = rig.cli("review")
+    assert code == 0 and "q-1  What was playing at 19:06? (4 tracks, 3 min)" in out and "needlestack review ITEM 1" in out
+    code, out = rig.cli("review", "q-1", "https://musicbrainz.org/release-group/17c86f9c-f12d-4c45-a9e7-cd7331fb0602", "--side", "c")
+    assert code == 0 and "q-1: Mountain - Twin Peaks" in out
     assert rig.svc.store.label_peek()[0][2] == {"record_id": "rg:17c86f9c-f12d-4c45-a9e7-cd7331fb0602", "side": "C"}
-    assert rig.cli("answer", "q-1", "skip")[0] == 1                       # already answered
+    code, out = rig.cli("review", "q-1", "skip")                          # already answered: not in Review any more
+    assert code == 1 and "no review item q-1" in out
 
 
-def test_cli_answer_with_an_owned_record_and_by_name(rig):
+def test_cli_review_with_an_owned_record(rig):
     rig.cli("add", "Fleetwood Mac", "Rumours")
     ask(rig)
-    code, out = rig.cli("answer", "q-1", "rg:416bb5e5-c7d1-3977-8fd7-7c9daf6c2be6")
-    assert code == 0 and "Rumours, side A" in out and "added" not in out
+    code, out = rig.cli("review", "q-1", "rg:416bb5e5-c7d1-3977-8fd7-7c9daf6c2be6")
+    assert code == 0 and "Rumours" in out
 
 
-def test_cli_answer_by_name_and_guest(rig):
+def test_cli_review_by_name_and_guest(rig):
     ask(rig)
-    assert "Twin Peaks" in rig.cli("answer", "q-1", "Mountain", "Twin Peaks")[1]
+    assert "Twin Peaks" in rig.cli("review", "q-1", "Mountain", "Twin Peaks")[1]
     rig.svc.store.question_add("what_record", "What was playing at 20:00? (3 tracks, 12 min)", 9)
-    assert rig.cli("answer", "q-2", "guest") == (0, "q-2: guest\n")
+    assert rig.cli("review", "q-2", "guest") == (0, "q-2: guest\n")
 
 
-def test_cli_answer_a_link_already_owned_reuses_it(rig):
+def test_cli_review_a_link_already_owned_reuses_it(rig):
     rig.cli("add", "https://musicbrainz.org/release-group/17c86f9c-f12d-4c45-a9e7-cd7331fb0602")
     ask(rig)
-    code, out = rig.cli("answer", "q-1", "https://musicbrainz.org/release-group/17c86f9c-f12d-4c45-a9e7-cd7331fb0602")
-    assert code == 0 and "added" not in out and "Twin Peaks" in out
-
+    n = len(rig.svc.store.list())
+    code, out = rig.cli("review", "q-1", "https://musicbrainz.org/release-group/17c86f9c-f12d-4c45-a9e7-cd7331fb0602")
+    assert code == 0 and "Twin Peaks" in out and len(rig.svc.store.list()) == n
 
 def test_questions_about_records_no_longer_in_the_catalog_are_closed(tmp_path):
     """A record removed (or merged, or back to a candidate) after "Added X automatically. Right?" was asked: the

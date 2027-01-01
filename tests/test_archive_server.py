@@ -146,9 +146,9 @@ def test_a_take_too_long_for_its_side_turns_the_archive_yellow(arch):
 def unfiled(root, take, **kw):
     """A take in incoming/ with real-ish audio bytes, as the keeper leaves it."""
     m = manifest(take, NOW - DAY, **kw)
-    m["marks"] = [{"t": 10.0, "title": "Holly Jolly Christmas", "artist": "Dolly Parton", "source": "shazam_offset"},
-                  {"t": 200.0, "title": "Christmas Is", "artist": "Dolly Parton", "source": "shazam_offset"},
-                  {"t": 230.0, "title": "Christmas Is", "artist": "Dolly Parton", "source": "shazam_offset"}]
+    m["marks"] = [{"t": 10.0, "title": "Holly Jolly Christmas", "artist": "Dolly Parton", "source": "recognizer"},
+                  {"t": 200.0, "title": "Christmas Is", "artist": "Dolly Parton", "source": "recognizer"},
+                  {"t": 230.0, "title": "Christmas Is", "artist": "Dolly Parton", "source": "recognizer"}]
     drop(root, m)
     (root / "incoming" / f"take-{take}.flac").write_bytes(b"fLaC" + bytes(range(256)) * 40)
     return m

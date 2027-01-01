@@ -1,8 +1,8 @@
-"""The fingerprint store's library (docs/prints.md). A port of the prototype's fpstore onto the same tables, so a
-prototype fingerprints.db works as is; play ids are its take ids.
+"""The fingerprint store's library (docs/prints.md).
 
-Tables (unchanged): sides, side_tracks, takes, take_tracks, fingerprints, held_fingerprints, hash_counts, meta.
-Added: ns_plays (openPlay keys, batch numbers, closing answers), ns_outbox (events for web-api).
+Tables: sides, side_tracks, plays, play_tracks, fingerprints, held_fingerprints, hash_counts, play_keys (openPlay
+keys, batch numbers, closing answers), outbox (events for web-api), id_log, segment_stats, meta. `meta` holds
+`schema` = SCHEMA_VERSION; a database of any other schema is refused, never changed in place.
 """
 from __future__ import annotations
 
@@ -29,37 +29,35 @@ CREATE TABLE IF NOT EXISTS sides (
 CREATE TABLE IF NOT EXISTS side_tracks (
   side_id INTEGER NOT NULL REFERENCES sides(id) ON DELETE CASCADE, pos INTEGER NOT NULL, position TEXT,
   artist TEXT, title TEXT NOT NULL, shazam_key TEXT, isrc TEXT, length_s REAL, PRIMARY KEY (side_id, pos));
-CREATE TABLE IF NOT EXISTS takes (
+CREATE TABLE IF NOT EXISTS plays (
   id INTEGER PRIMARY KEY, side_id INTEGER REFERENCES sides(id) ON DELETE SET NULL, started REAL NOT NULL,
   duration_s REAL, speed REAL, fp_count INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'building' CHECK (status IN ('building', 'labelled', 'pending', 'rejected')),
-  note TEXT);
-CREATE INDEX IF NOT EXISTS takes_side ON takes(side_id, status);
-CREATE INDEX IF NOT EXISTS takes_status ON takes(status, started);
-CREATE TABLE IF NOT EXISTS take_tracks (
-  take_id INTEGER NOT NULL REFERENCES takes(id) ON DELETE CASCADE, start_t REAL NOT NULL, end_t REAL, pos INTEGER,
-  artist TEXT, title TEXT, shazam_key TEXT, source TEXT NOT NULL, PRIMARY KEY (take_id, start_t));
+  note TEXT, quality TEXT, qscore REAL, rejected_at REAL, marks TEXT, joined_into INTEGER);
+CREATE INDEX IF NOT EXISTS plays_side ON plays(side_id, status);
+CREATE INDEX IF NOT EXISTS plays_status ON plays(status, started);
+CREATE TABLE IF NOT EXISTS play_tracks (
+  play_id INTEGER NOT NULL REFERENCES plays(id) ON DELETE CASCADE, start_t REAL NOT NULL, end_t REAL, pos INTEGER,
+  artist TEXT, title TEXT, shazam_key TEXT, source TEXT NOT NULL, quality TEXT, PRIMARY KEY (play_id, start_t));
 CREATE TABLE IF NOT EXISTS held_fingerprints (
-  hash INTEGER NOT NULL, take_id INTEGER NOT NULL, t INTEGER NOT NULL, PRIMARY KEY (take_id, t, hash)) WITHOUT ROWID;
+  hash INTEGER NOT NULL, play_id INTEGER NOT NULL, t INTEGER NOT NULL, PRIMARY KEY (play_id, t, hash)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS hash_counts (hash INTEGER PRIMARY KEY, n INTEGER NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS fingerprints (
-  hash INTEGER NOT NULL, take_id INTEGER NOT NULL, t INTEGER NOT NULL, PRIMARY KEY (hash, take_id, t)) WITHOUT ROWID;
-CREATE TABLE IF NOT EXISTS ns_plays (
+  hash INTEGER NOT NULL, play_id INTEGER NOT NULL, t INTEGER NOT NULL, PRIMARY KEY (hash, play_id, t)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS play_keys (
   key TEXT PRIMARY KEY, play_id INTEGER NOT NULL UNIQUE, next_seq INTEGER NOT NULL DEFAULT 0, updated REAL NOT NULL,
   closed TEXT);
-CREATE TABLE IF NOT EXISTS ns_outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS id_log (
-  id INTEGER PRIMARY KEY, ts REAL NOT NULL, source TEXT NOT NULL, take_id INTEGER, t REAL, match_take INTEGER,
+  id INTEGER PRIMARY KEY, ts REAL NOT NULL, source TEXT NOT NULL, play_id INTEGER, t REAL, match_play INTEGER,
   match_t REAL, speed REAL, score INTEGER, second INTEGER, ms REAL, result TEXT);
 CREATE INDEX IF NOT EXISTS id_log_ts ON id_log(ts);
 CREATE TABLE IF NOT EXISTS segment_stats (
   play_id INTEGER NOT NULL, seg INTEGER NOT NULL, chances INTEGER NOT NULL DEFAULT 0, wins INTEGER NOT NULL DEFAULT 0,
   last_win REAL, last_chance REAL, PRIMARY KEY (play_id, seg)) WITHOUT ROWID;
 """
-ADDED_COLUMNS = (("take_tracks", "quality", "TEXT"), ("takes", "quality", "TEXT"), ("takes", "qscore", "REAL"),
-                 ("takes", "rejected_at", "REAL"), ("takes", "marks", "TEXT"), ("takes", "joined_into", "INTEGER"))
-SOURCE_RANK = {"gap": 0, "shazam_offset": 1, "local": 2, "length": 3, "manual": 0}   # most precise first
-WIRE_SOURCE = {"recognizer": "shazam_offset"}           # contract name -> stored name (prototype compatible)
+SCHEMA_VERSION = "1"
+SOURCE_RANK = {"gap": 0, "recognizer": 1, "local": 2, "length": 3, "manual": 0}   # most precise first
 LEN_K_RANGE = (0.9, 1.1)
 PROVISIONAL_HOLD = ("short", "long", "cut", "assumed")
 RETAIN_MIN_S = 60
@@ -68,7 +66,7 @@ JOIN_GAP_S = 120                    # join(): a later play starts at most this l
 
 
 def archive_status(status, note, side_known, duration_s):
-    """A play's status for the archive keeper (archive_index; the prototype's rule, plus set_aside and joined)."""
+    """A play's status for the archive keeper (archive_index)."""
     note = note or ""
     if status == "rejected" and note.startswith("joined into"):
         return "joined"
@@ -109,10 +107,14 @@ class PrintStore:
         self.c = sqlite3.connect(str(path), timeout=30, check_same_thread=False)
         self.c.row_factory = sqlite3.Row
         self.c.execute("PRAGMA journal_mode = WAL")
+        tables = {r[0] for r in self.c.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        if tables:
+            v = self.c.execute("SELECT v FROM meta WHERE k = 'schema'").fetchone() if "meta" in tables else None
+            if not v or v[0] != SCHEMA_VERSION:
+                raise RuntimeError(f"{path}: not a prints library of schema {SCHEMA_VERSION} "
+                                   f"(found {v[0] if v else 'no schema version'})")
         self.c.executescript(SCHEMA)
-        for table, col, typ in ADDED_COLUMNS:
-            if col not in {r[1] for r in self.c.execute(f"PRAGMA table_info({table})")}:
-                self.c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {typ}")
+        self.c.execute("INSERT OR IGNORE INTO meta (k, v) VALUES ('schema', ?)", (SCHEMA_VERSION,))
         self.c.commit()
         self._rare = {"at": 0.0, "max": None}
         self._gone = []
@@ -133,23 +135,23 @@ class PrintStore:
     def emit(self, typ, data):
         if not self.events:
             return
-        self.c.execute("INSERT INTO ns_outbox (body) VALUES (?)",
+        self.c.execute("INSERT INTO outbox (body) VALUES (?)",
                        (json.dumps({"v": 1, "type": typ, "source": "prints", "data": data}),))
 
     def outbox_peek(self, limit=100):
-        return [(r[0], json.loads(r[1])) for r in self.c.execute("SELECT id, body FROM ns_outbox ORDER BY id LIMIT ?",
+        return [(r[0], json.loads(r[1])) for r in self.c.execute("SELECT id, body FROM outbox ORDER BY id LIMIT ?",
                                                                 (limit,))]
 
     def outbox_done(self, oid):
         with self.lock:
-            self.c.execute("DELETE FROM ns_outbox WHERE id = ?", (oid,))
+            self.c.execute("DELETE FROM outbox WHERE id = ?", (oid,))
             self.c.commit()
 
     def labelled_count(self):
-        return self.one("SELECT count(*) FROM takes WHERE status = 'labelled'")[0]
+        return self.one("SELECT count(*) FROM plays WHERE status = 'labelled'")[0]
 
     def stats(self):
-        return {r[0]: r[1] for r in self.c.execute("SELECT status, count(*) FROM takes GROUP BY status")}
+        return {r[0]: r[1] for r in self.c.execute("SELECT status, count(*) FROM plays GROUP BY status")}
 
     # ---------- the play lifecycle ----------
     def open_play(self, key, started_ts, engine):
@@ -163,21 +165,21 @@ class PrintStore:
             if not have:
                 self._meta("engine", name)
                 self._meta("engine_version", version)
-            r = self.one("SELECT p.play_id, p.next_seq, t.fp_count FROM ns_plays p JOIN takes t ON t.id = p.play_id "
+            r = self.one("SELECT p.play_id, p.next_seq, t.fp_count FROM play_keys p JOIN plays t ON t.id = p.play_id "
                          "WHERE p.key = ?", (key,))
             if r:
                 self.c.commit()
                 return {"play_id": r[0], "created": False, "fp_count": r[2], "next_seq": r[1]}
-            pid = self.c.execute("INSERT INTO takes (started) VALUES (?)", (started_ts,)).lastrowid
-            self.c.execute("INSERT INTO ns_plays (key, play_id, updated) VALUES (?, ?, ?)", (key, pid, self.clock()))
+            pid = self.c.execute("INSERT INTO plays (started) VALUES (?)", (started_ts,)).lastrowid
+            self.c.execute("INSERT INTO play_keys (key, play_id, updated) VALUES (?, ?, ?)", (key, pid, self.clock()))
             self.c.commit()
             return {"play_id": pid, "created": True, "fp_count": 0, "next_seq": 0}
 
     def _building(self, play_id):
-        t = self.one("SELECT status FROM takes WHERE id = ?", (play_id,))
+        t = self.one("SELECT status FROM plays WHERE id = ?", (play_id,))
         if t is None:
             raise Refused(404, f"no play {play_id}")
-        p = self.one("SELECT next_seq, closed FROM ns_plays WHERE play_id = ?", (play_id,))
+        p = self.one("SELECT next_seq, closed FROM play_keys WHERE play_id = ?", (play_id,))
         return t[0], p
 
     def add_prints(self, play_id, seq, prints):
@@ -186,20 +188,20 @@ class PrintStore:
             if status != "building" or p is None:
                 raise Refused(409, f"play {play_id} is {status}: it takes no prints")
             if seq < p["next_seq"]:                               # a retry of a stored batch
-                fp = self.one("SELECT fp_count FROM takes WHERE id = ?", (play_id,))[0]
+                fp = self.one("SELECT fp_count FROM plays WHERE id = ?", (play_id,))[0]
                 return {"play_id": play_id, "fp_count": fp, "next_seq": p["next_seq"]}
             if seq > p["next_seq"]:
                 raise Refused(409, f"batch {p['next_seq']} is missing")
             rows = [(index.fp_hash(*r), play_id, r[0]) for r in prints]
-            n = self.c.executemany("INSERT OR IGNORE INTO fingerprints (hash, take_id, t) VALUES (?, ?, ?)",
+            n = self.c.executemany("INSERT OR IGNORE INTO fingerprints (hash, play_id, t) VALUES (?, ?, ?)",
                                    rows).rowcount
             last = max((r[0] for r in prints), default=0) * STEP_S
-            self.c.execute("UPDATE takes SET fp_count = fp_count + ?, duration_s = max(coalesce(duration_s, 0), ?) "
+            self.c.execute("UPDATE plays SET fp_count = fp_count + ?, duration_s = max(coalesce(duration_s, 0), ?) "
                            "WHERE id = ?", (max(n, 0), last, play_id))
-            self.c.execute("UPDATE ns_plays SET next_seq = next_seq + 1, updated = ? WHERE play_id = ?",
+            self.c.execute("UPDATE play_keys SET next_seq = next_seq + 1, updated = ? WHERE play_id = ?",
                            (self.clock(), play_id))
             self.c.commit()
-            fp = self.one("SELECT fp_count FROM takes WHERE id = ?", (play_id,))[0]
+            fp = self.one("SELECT fp_count FROM plays WHERE id = ?", (play_id,))[0]
             return {"play_id": play_id, "fp_count": fp, "next_seq": seq + 1}
 
     def close_play(self, play_id, duration_s, marks, record=None, side=None, how=None, reason=None):
@@ -211,8 +213,8 @@ class PrintStore:
                     return json.loads(p["closed"])                # a retry: the same answer
                 raise Refused(409, f"play {play_id} is {status}, not building")
             self._gone = []
-            self.c.execute("UPDATE takes SET duration_s = ? WHERE id = ?", (duration_s, play_id))
-            pm = [self._proto_mark(m) for m in marks]
+            self.c.execute("UPDATE plays SET duration_s = ? WHERE id = ?", (duration_s, play_id))
+            pm = [self._stored_mark(m) for m in marks]
             if reason:
                 self._finish(play_id, "rejected", note=reason)
                 self.emit("play.rejected", self._rejected_data(play_id, reason))
@@ -224,33 +226,32 @@ class PrintStore:
             else:
                 out = self._label(play_id, record, pm, side, how or "local")
             if p is not None:
-                self.c.execute("UPDATE ns_plays SET closed = ?, updated = ? WHERE play_id = ?",
+                self.c.execute("UPDATE play_keys SET closed = ?, updated = ? WHERE play_id = ?",
                                (json.dumps(out), self.clock(), play_id))
             self.c.commit()
             return out
 
     @staticmethod
-    def _proto_mark(m):
-        src = WIRE_SOURCE.get(m["source"], m["source"])
-        return {"t": m["start_t"], "source": src, "title": m.get("title"), "artist": m.get("artist"),
+    def _stored_mark(m):
+        return {"t": m["start_t"], "source": m["source"], "title": m.get("title"), "artist": m.get("artist"),
                 "key": m.get("shazam_key")}
 
     def _finish(self, play_id, status, side_id=None, note=None):
-        self.c.execute("UPDATE takes SET status = ?, side_id = ?, note = ? WHERE id = ?", (status, side_id, note, play_id))
+        self.c.execute("UPDATE plays SET status = ?, side_id = ?, note = ? WHERE id = ?", (status, side_id, note, play_id))
         if status == "rejected":
             self._retire(play_id)
 
     def _save_marks(self, play_id, marks):
-        self.c.execute("UPDATE takes SET marks = ? WHERE id = ?", (json.dumps(marks, ensure_ascii=False), play_id))
+        self.c.execute("UPDATE plays SET marks = ? WHERE id = ?", (json.dumps(marks, ensure_ascii=False), play_id))
 
     def _rejected_data(self, play_id, reason):
-        r = self.one("SELECT rejected_at, fp_count FROM takes WHERE id = ?", (play_id,))
+        r = self.one("SELECT rejected_at, fp_count FROM plays WHERE id = ?", (play_id,))
         d = {"play_id": play_id, "reason": reason[:200] or "rejected"}
-        if r and r[0] and self.one("SELECT 1 FROM takes WHERE id = ? AND duration_s >= ?", (play_id, RETAIN_MIN_S)):
+        if r and r[0] and self.one("SELECT 1 FROM plays WHERE id = ? AND duration_s >= ?", (play_id, RETAIN_MIN_S)):
             d["retained_until"] = _iso(r[0] + self.retain_days * 86400)
         return d
 
-    # ---------- labelling (prototype label_take) ----------
+    # ---------- labelling ----------
     def _label(self, play_id, rec, marks, side_hint, how):
         """File a play under one side of catalog record rec, judge it, settle it. -> play_closed."""
         tracks = rec.get("tracks") or []
@@ -297,7 +298,7 @@ class PrintStore:
             "INSERT INTO sides (record_id, side, rpm, created) VALUES (?, ?, ?, ?)",
             (rid, side, rec.get("rpm"), self.clock())).lastrowid
         pos_of = {i: pos for pos, i in enumerate(on_side, 1)}
-        duration = self.one("SELECT duration_s FROM takes WHERE id = ?", (play_id,))[0] or 0.0
+        duration = self.one("SELECT duration_s FROM plays WHERE id = ?", (play_id,))[0] or 0.0
         starts = sorted((m["t"], i, m) for i, m in songs.items() if i in pos_of)
         starts += fill_from_lengths(starts, tracks, on_side, duration, gaps)
         starts.sort(key=lambda x: x[0])
@@ -312,20 +313,20 @@ class PrintStore:
                 "position = excluded.position, shazam_key = COALESCE(excluded.shazam_key, side_tracks.shazam_key), "
                 "length_s = COALESCE(excluded.length_s, side_tracks.length_s)",
                 (side_id, pos_of[i], t.get("n"), rec.get("artist"), t.get("title"), m.get("key"), t.get("len")))
-        self.c.execute("DELETE FROM take_tracks WHERE take_id = ?", (play_id,))
+        self.c.execute("DELETE FROM play_tracks WHERE play_id = ?", (play_id,))
         for j, (t0, i, m) in enumerate(starts):
             end = starts[j + 1][0] if j + 1 < len(starts) else duration
             self.c.execute(
-                "INSERT OR REPLACE INTO take_tracks (take_id, start_t, end_t, pos, artist, title, shazam_key, source) "
+                "INSERT OR REPLACE INTO play_tracks (play_id, start_t, end_t, pos, artist, title, shazam_key, source) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (play_id, round(t0, 2), round(end, 2), pos_of[i], rec.get("artist"), tracks[i].get("title"),
                  m.get("key"), m["source"]))
         note = f"{rec.get('artist')} — {rec.get('title')} side {side}"
         self._finish(play_id, "labelled", side_id=side_id, note=note)
         q = self.assess(play_id)
-        self.c.execute("UPDATE takes SET status = 'pending' WHERE id = ?", (play_id,))   # uncounted until settled
+        self.c.execute("UPDATE plays SET status = 'pending' WHERE id = ?", (play_id,))   # uncounted until settled
         self._settle(play_id, q, note)
-        status = self.one("SELECT status, note FROM takes WHERE id = ?", (play_id,))
+        status = self.one("SELECT status, note FROM plays WHERE id = ?", (play_id,))
         st = "provisional" if status[0] == "labelled" and (status[1] or "").startswith("provisional:") else status[0]
         if status[0] == "labelled":
             self.emit("play.labelled", {"play_id": play_id, "record_id": rid, "side": side, "how": how})
@@ -342,8 +343,8 @@ class PrintStore:
         lo, hi = min(idxs), max(idxs)
         ranges = {r[0]: (r[1], r[2]) for r in self.c.execute(
             "SELECT s.side, min(tt.pos) - 1, max(tt.pos) - 1 FROM sides s "
-            "JOIN takes k ON k.side_id = s.id AND k.status IN ('labelled', 'pending') AND k.id IS NOT ? "
-            "JOIN take_tracks tt ON tt.take_id = k.id AND tt.source != 'length' AND tt.pos IS NOT NULL "
+            "JOIN plays k ON k.side_id = s.id AND k.status IN ('labelled', 'pending') AND k.id IS NOT ? "
+            "JOIN play_tracks tt ON tt.play_id = k.id AND tt.source != 'length' AND tt.pos IS NOT NULL "
             "WHERE s.record_id = ? AND s.side LIKE '?_%' GROUP BY s.side", (play_id, record_id))}
         over = [(min(hi, b) - max(lo, a) + 1, name) for name, (a, b) in ranges.items() if min(hi, b) >= max(lo, a)]
         if over:
@@ -358,49 +359,48 @@ class PrintStore:
     # ---------- judging ----------
     def assess(self, play_id):
         """Judge a play's tracks (needlestack.identifier.quality) and store the verdict on it and its tracks."""
-        tk = self.one("SELECT side_id, duration_s FROM takes WHERE id = ?", (play_id,))
+        tk = self.one("SELECT side_id, duration_s FROM plays WHERE id = ?", (play_id,))
         side = self.one("SELECT side FROM sides WHERE id = ?", (tk[0],))
         side_tracks = [{"pos": r[0], "len": r[1]} for r in
                        self.c.execute("SELECT pos, length_s FROM side_tracks WHERE side_id = ?", (tk[0],))]
-        rows = self.c.execute("SELECT start_t, end_t, pos, title, source FROM take_tracks WHERE take_id = ? "
+        rows = self.c.execute("SELECT start_t, end_t, pos, title, source FROM play_tracks WHERE play_id = ? "
                               "ORDER BY start_t", (play_id,)).fetchall()
-        src = {"shazam_offset": "recognizer"}
         q = judging.judge(side[0] if side else None, side_tracks,
                           [{"pos": r["pos"], "start_t": r["start_t"], "end_t": r["end_t"],
-                            "source": src.get(r["source"], r["source"])} for r in rows], tk[1])
+                            "source": r["source"]} for r in rows], tk[1])
         titles = {r["pos"]: r["title"] for r in rows}
         for t in q["tracks"]:
             if t["verdict"] != "inferred":
-                self.c.execute("UPDATE take_tracks SET quality = ? WHERE take_id = ? AND start_t = ?",
+                self.c.execute("UPDATE play_tracks SET quality = ? WHERE play_id = ? AND start_t = ?",
                                (t["verdict"], play_id, t["start_t"]))
         stored = {"verdict": q["verdict"], "coverage": q["coverage"], "qscore": q["qscore"], "reasons": q["reasons"],
                   "tracks": [[t["pos"], titles.get(t["pos"]), t["verdict"]] for t in q["tracks"]]}
-        self.c.execute("UPDATE takes SET quality = ?, qscore = ? WHERE id = ?", (json.dumps(stored), q["qscore"], play_id))
+        self.c.execute("UPDATE plays SET quality = ?, qscore = ? WHERE id = ?", (json.dumps(stored), q["qscore"], play_id))
         return {**q, "tracks_out": q["tracks"]}
 
     def _trusted_play(self, side_id, exclude=None):
-        return self.one("SELECT 1 FROM takes WHERE side_id = ? AND status = 'labelled' AND id IS NOT ? AND "
+        return self.one("SELECT 1 FROM plays WHERE side_id = ? AND status = 'labelled' AND id IS NOT ? AND "
                         "coalesce(note, '') NOT LIKE 'provisional:%'", (side_id, exclude)) is not None
 
     def _settle(self, play_id, q, note):
         """Apply a verdict to an uncounted play: clean / partial -> labelled; suspect -> provisional when the side has
         no trusted play, else pending."""
-        side_id = self.one("SELECT side_id FROM takes WHERE id = ?", (play_id,))[0]
+        side_id = self.one("SELECT side_id FROM plays WHERE id = ?", (play_id,))[0]
         if q["verdict"] == "suspect":
             why = "; ".join(q["reasons"])[:250]
             if not self._trusted_play(side_id, play_id):
-                self.c.execute("UPDATE takes SET status = 'labelled', note = ? WHERE id = ?",
+                self.c.execute("UPDATE plays SET status = 'labelled', note = ? WHERE id = ?",
                                (f"provisional: {why} || {note}", play_id))
                 self.hold(play_id, PROVISIONAL_HOLD)
-                if self.one("SELECT 1 FROM fingerprints WHERE take_id = ? LIMIT 1", (play_id,)):
+                if self.one("SELECT 1 FROM fingerprints WHERE play_id = ? LIMIT 1", (play_id,)):
                     self._count(play_id, +1)
                     self._supersede(side_id)
                     return
                 self.unhold(play_id)
-            self.c.execute("UPDATE takes SET status = 'pending', note = ? WHERE id = ?",
+            self.c.execute("UPDATE plays SET status = 'pending', note = ? WHERE id = ?",
                            (f"suspect: {why} || {note}", play_id))
             return
-        self.c.execute("UPDATE takes SET status = 'labelled', note = ? WHERE id = ?", (note, play_id))
+        self.c.execute("UPDATE plays SET status = 'labelled', note = ? WHERE id = ?", (note, play_id))
         self.hold(play_id)
         self._count(play_id, +1)
         self._supersede(side_id)
@@ -408,11 +408,11 @@ class PrintStore:
     def _supersede(self, side_id):
         """Keep the best `keep` labelled plays of a side (qscore, then newest); a trusted play retires provisional ones."""
         if self._trusted_play(side_id):
-            for (tid,) in self.c.execute("SELECT id FROM takes WHERE side_id = ? AND status = 'labelled' AND "
+            for (tid,) in self.c.execute("SELECT id FROM plays WHERE side_id = ? AND status = 'labelled' AND "
                                          "note LIKE 'provisional:%'", (side_id,)).fetchall():
                 self._drop(tid, "superseded by a clean play (was provisional)")
                 self._gone.append(tid)
-        for (tid,) in self.c.execute("SELECT id FROM takes WHERE side_id = ? AND status = 'labelled' "
+        for (tid,) in self.c.execute("SELECT id FROM plays WHERE side_id = ? AND status = 'labelled' "
                                      "ORDER BY coalesce(qscore, 1.0) DESC, started DESC, id DESC LIMIT -1 OFFSET ?",
                                      (side_id, self.keep)).fetchall():
             self._drop(tid, "superseded by better / newer plays")
@@ -420,50 +420,50 @@ class PrintStore:
 
     def hold(self, play_id, quals=("short", "long", "cut")):
         """Prints of doubtful tracks out of matching (kept in held_fingerprints)."""
-        for r in self.c.execute(f"SELECT start_t, end_t FROM take_tracks WHERE take_id = ? AND quality IN "
+        for r in self.c.execute(f"SELECT start_t, end_t FROM play_tracks WHERE play_id = ? AND quality IN "
                                 f"({','.join('?' * len(quals))})", (play_id, *quals)).fetchall():
             lo, hi = max(0.0, r[0]) / STEP_S, (r[1] if r[1] is not None else 1e9) / STEP_S
-            self.c.execute("INSERT OR IGNORE INTO held_fingerprints SELECT hash, take_id, t FROM fingerprints "
-                           "WHERE take_id = ? AND t >= ? AND t < ?", (play_id, lo, hi))
-            self.c.execute("DELETE FROM fingerprints WHERE take_id = ? AND t >= ? AND t < ?", (play_id, lo, hi))
+            self.c.execute("INSERT OR IGNORE INTO held_fingerprints SELECT hash, play_id, t FROM fingerprints "
+                           "WHERE play_id = ? AND t >= ? AND t < ?", (play_id, lo, hi))
+            self.c.execute("DELETE FROM fingerprints WHERE play_id = ? AND t >= ? AND t < ?", (play_id, lo, hi))
 
     def unhold(self, play_id):
-        self.c.execute("INSERT OR IGNORE INTO fingerprints SELECT hash, take_id, t FROM held_fingerprints "
-                       "WHERE take_id = ?", (play_id,))
-        self.c.execute("DELETE FROM held_fingerprints WHERE take_id = ?", (play_id,))
+        self.c.execute("INSERT OR IGNORE INTO fingerprints SELECT hash, play_id, t FROM held_fingerprints "
+                       "WHERE play_id = ?", (play_id,))
+        self.c.execute("DELETE FROM held_fingerprints WHERE play_id = ?", (play_id,))
 
     def _count(self, play_id, sign):
         """A labelled play's hashes in (+1) or out of (-1) hash_counts. Before its prints are deleted."""
         if sign > 0:
-            self.c.execute("INSERT INTO hash_counts (hash, n) SELECT hash, count(*) FROM fingerprints WHERE take_id = ? "
+            self.c.execute("INSERT INTO hash_counts (hash, n) SELECT hash, count(*) FROM fingerprints WHERE play_id = ? "
                            "GROUP BY hash ON CONFLICT (hash) DO UPDATE SET n = n + excluded.n", (play_id,))
         else:
-            self.c.execute("UPDATE hash_counts SET n = n - (SELECT count(*) FROM fingerprints f WHERE f.take_id = ? "
-                           "AND f.hash = hash_counts.hash) WHERE hash IN (SELECT hash FROM fingerprints WHERE take_id = ?)",
+            self.c.execute("UPDATE hash_counts SET n = n - (SELECT count(*) FROM fingerprints f WHERE f.play_id = ? "
+                           "AND f.hash = hash_counts.hash) WHERE hash IN (SELECT hash FROM fingerprints WHERE play_id = ?)",
                            (play_id, play_id))
             self.c.execute("DELETE FROM hash_counts WHERE n <= 0")
         self._rare["at"] = 0.0
 
     def _retire(self, play_id):
         """Just rejected: stamp it; keep prints / marks retain_days unless it's a blip."""
-        self.c.execute("UPDATE takes SET rejected_at = ? WHERE id = ?", (self.clock(), play_id))
-        d = self.one("SELECT duration_s FROM takes WHERE id = ?", (play_id,))[0]
+        self.c.execute("UPDATE plays SET rejected_at = ? WHERE id = ?", (self.clock(), play_id))
+        d = self.one("SELECT duration_s FROM plays WHERE id = ?", (play_id,))[0]
         if (d or 0) < RETAIN_MIN_S:
-            for table in ("fingerprints", "held_fingerprints", "take_tracks"):
-                self.c.execute(f"DELETE FROM {table} WHERE take_id = ?", (play_id,))
+            for table in ("fingerprints", "held_fingerprints", "play_tracks"):
+                self.c.execute(f"DELETE FROM {table} WHERE play_id = ?", (play_id,))
 
     def _drop(self, play_id, note):
-        st = self.one("SELECT status FROM takes WHERE id = ?", (play_id,))[0]
+        st = self.one("SELECT status FROM plays WHERE id = ?", (play_id,))[0]
         if st == "labelled":
             self._count(play_id, -1)
-        self.c.execute("UPDATE takes SET status = 'rejected', note = ? WHERE id = ?", (note, play_id))
+        self.c.execute("UPDATE plays SET status = 'rejected', note = ? WHERE id = ?", (note, play_id))
         self._retire(play_id)
 
     # ---------- later decisions ----------
     def label_play(self, play_id, rec, side=None, how="manual"):
         """A person (or the catalog answering a question) says what a play was. -> play_closed."""
         with self.lock:
-            r = self.one("SELECT status, side_id, marks FROM takes WHERE id = ?", (play_id,))
+            r = self.one("SELECT status, side_id, marks FROM plays WHERE id = ?", (play_id,))
             if r is None:
                 raise Refused(404, f"no play {play_id}")
             if r["status"] == "building":
@@ -471,11 +471,11 @@ class PrintStore:
             self._gone = []
             if r["side_id"] is not None and r["status"] in ("labelled", "pending"):
                 self._detach_one(play_id, "re-filed by hand")
-                r = self.one("SELECT status, side_id, marks FROM takes WHERE id = ?", (play_id,))
+                r = self.one("SELECT status, side_id, marks FROM plays WHERE id = ?", (play_id,))
             marks = json.loads(r["marks"] or "[]")
             if not marks and not side:
                 raise Refused(409, f"play {play_id} has nothing heard to file: say which side it was")
-            self.c.execute("UPDATE takes SET status = 'pending', rejected_at = NULL WHERE id = ?", (play_id,))
+            self.c.execute("UPDATE plays SET status = 'pending', rejected_at = NULL WHERE id = ?", (play_id,))
             out = self._label(play_id, rec, marks, side, how)
             if out["status"] == "pending" and "record_id" not in out:
                 self.c.rollback()
@@ -487,7 +487,7 @@ class PrintStore:
         """A person sets a play aside (a skip, a dirty record): like a supersede, its prints stop counting and are kept
         retain_days (restore() brings it back). -> play_ref."""
         with self.lock:
-            r = self.one("SELECT status FROM takes WHERE id = ?", (play_id,))
+            r = self.one("SELECT status FROM plays WHERE id = ?", (play_id,))
             if r is None:
                 raise Refused(404, f"no play {play_id}")
             if r["status"] in ("building", "rejected"):
@@ -499,21 +499,21 @@ class PrintStore:
             return {"play_id": play_id}
 
     def _marks_of(self, play_id):
-        return [{"t": m["start_t"], "source": "gap" if m["source"] == "gap" else "shazam_offset",
+        return [{"t": m["start_t"], "source": "gap" if m["source"] == "gap" else "recognizer",
                  "title": m["title"], "artist": m["artist"], "key": m["shazam_key"]}
-                for m in self.c.execute("SELECT * FROM take_tracks WHERE take_id = ? AND source != 'length' "
+                for m in self.c.execute("SELECT * FROM play_tracks WHERE play_id = ? AND source != 'length' "
                                         "ORDER BY start_t", (play_id,))]
 
     def _detach_one(self, play_id, why):
-        r = self.one("SELECT status, side_id FROM takes WHERE id = ?", (play_id,))
+        r = self.one("SELECT status, side_id FROM plays WHERE id = ?", (play_id,))
         if r["status"] == "labelled":
             self._count(play_id, -1)
         self.unhold(play_id)
         marks = self._marks_of(play_id)
-        self.c.execute("DELETE FROM take_tracks WHERE take_id = ?", (play_id,))
-        self.c.execute("UPDATE takes SET status = 'pending', side_id = NULL, qscore = NULL, quality = NULL, marks = ?, "
+        self.c.execute("DELETE FROM play_tracks WHERE play_id = ?", (play_id,))
+        self.c.execute("UPDATE plays SET status = 'pending', side_id = NULL, qscore = NULL, quality = NULL, marks = ?, "
                        "note = ? WHERE id = ?", (json.dumps(marks, ensure_ascii=False), f"detached: {why}", play_id))
-        if r["side_id"] is not None and not self.one("SELECT 1 FROM takes WHERE side_id = ?", (r["side_id"],)):
+        if r["side_id"] is not None and not self.one("SELECT 1 FROM plays WHERE side_id = ?", (r["side_id"],)):
             self.c.execute("DELETE FROM side_tracks WHERE side_id = ?", (r["side_id"],))
             self.c.execute("DELETE FROM sides WHERE id = ?", (r["side_id"],))
 
@@ -521,7 +521,7 @@ class PrintStore:
         """Every labelled / pending play of a record back to unattributed. -> record_detached."""
         with self.lock:
             ids = [r[0] for r in self.c.execute(
-                "SELECT k.id FROM takes k JOIN sides s ON s.id = k.side_id WHERE s.record_id = ? "
+                "SELECT k.id FROM plays k JOIN sides s ON s.id = k.side_id WHERE s.record_id = ? "
                 "AND k.status IN ('labelled', 'pending')", (str(record_id),)).fetchall()]
             for tid in ids:
                 self._detach_one(tid, why)
@@ -534,18 +534,18 @@ class PrintStore:
     def restore(self, play_id):
         """A retained rejected play back, re-judged like a fresh label. -> play_ref."""
         with self.lock:
-            r = self.one("SELECT status, side_id, note FROM takes WHERE id = ?", (play_id,))
+            r = self.one("SELECT status, side_id, note FROM plays WHERE id = ?", (play_id,))
             if r is None:
                 raise Refused(404, f"no play {play_id}")
             if r["status"] != "rejected":
                 raise Refused(404, f"play {play_id} is {r['status']}, not rejected")
-            n = self.one("SELECT (SELECT count(*) FROM fingerprints WHERE take_id = ?) + "
-                         "(SELECT count(*) FROM held_fingerprints WHERE take_id = ?)", (play_id, play_id))[0]
+            n = self.one("SELECT (SELECT count(*) FROM fingerprints WHERE play_id = ?) + "
+                         "(SELECT count(*) FROM held_fingerprints WHERE play_id = ?)", (play_id, play_id))[0]
             if not n:
                 raise Refused(410, f"play {play_id}'s prints are no longer retained")
             self._gone = []
             note = re.sub(r"^(suspect|provisional): .*? \|\| ", "", r["note"] or "")
-            self.c.execute("UPDATE takes SET status = 'pending', rejected_at = NULL WHERE id = ?", (play_id,))
+            self.c.execute("UPDATE plays SET status = 'pending', rejected_at = NULL WHERE id = ?", (play_id,))
             if r["side_id"] is not None:
                 self.unhold(play_id)
                 q = self.assess(play_id)
@@ -562,14 +562,14 @@ class PrintStore:
             now = self.clock()
             cut, pcut = now - self.retain_days * 86400, now - max(self.retain_days, self.pending_days) * 86400
             old = [r[0] for r in self.c.execute(
-                "SELECT id FROM takes WHERE (status = 'rejected' AND coalesce(rejected_at, started) < ?) "
+                "SELECT id FROM plays WHERE (status = 'rejected' AND coalesce(rejected_at, started) < ?) "
                 "OR (status = 'pending' AND started < ?)", (cut, pcut))]
             for tid in old:
-                for table in ("fingerprints", "held_fingerprints", "take_tracks"):
-                    self.c.execute(f"DELETE FROM {table} WHERE take_id = ?", (tid,))
-                self.c.execute("DELETE FROM ns_plays WHERE play_id = ?", (tid,))
+                for table in ("fingerprints", "held_fingerprints", "play_tracks"):
+                    self.c.execute(f"DELETE FROM {table} WHERE play_id = ?", (tid,))
+                self.c.execute("DELETE FROM play_keys WHERE play_id = ?", (tid,))
                 self.c.execute("DELETE FROM segment_stats WHERE play_id = ?", (tid,))
-                self.c.execute("DELETE FROM takes WHERE id = ?", (tid,))
+                self.c.execute("DELETE FROM plays WHERE id = ?", (tid,))
             self.c.commit()
             return len(old)
 
@@ -577,7 +577,7 @@ class PrintStore:
         """Plays left building with no prints for idle_s (the identifier went away mid-side): rejected."""
         with self.lock:
             ids = [r[0] for r in self.c.execute(
-                "SELECT t.id FROM takes t LEFT JOIN ns_plays p ON p.play_id = t.id WHERE t.status = 'building' "
+                "SELECT t.id FROM plays t LEFT JOIN play_keys p ON p.play_id = t.id WHERE t.status = 'building' "
                 "AND coalesce(p.updated, t.started) < ?", (self.clock() - idle_s,))]
             for tid in ids:
                 self._finish(tid, "rejected", note="unfinished (the identifier went away)")
@@ -599,7 +599,7 @@ class PrintStore:
                 args.append(record_id)
                 limit = max(limit, 10000)
             rows = self.c.execute(
-                "SELECT k.*, s.record_id, s.side FROM takes k LEFT JOIN sides s ON s.id = k.side_id " +
+                "SELECT k.*, s.record_id, s.side FROM plays k LEFT JOIN sides s ON s.id = k.side_id " +
                 ("WHERE " + " AND ".join(where) + " " if where else "") + "ORDER BY k.id DESC LIMIT ?",
                 (*args, limit)).fetchall()
             out = []
@@ -623,7 +623,7 @@ class PrintStore:
                         until = (r["rejected_at"] or 0) + self.retain_days * 86400
                         if r["rejected_at"] and (r["duration_s"] or 0) >= RETAIN_MIN_S and until > self.clock():
                             p["retained_until"] = _iso(until)
-                for t in self.c.execute("SELECT start_t, title FROM take_tracks WHERE take_id = ? ORDER BY start_t",
+                for t in self.c.execute("SELECT start_t, title FROM play_tracks WHERE play_id = ? ORDER BY start_t",
                                         (r["id"],)):
                     p["tracks"].append({"offset_s": max(0.0, t[0]), **({"title": t[1]} if t[1] else {})})
                 out.append(p)
@@ -637,7 +637,7 @@ class PrintStore:
         a long play nothing named is `unknown` (kept: rarities no recognizer knows); only noise is `rejected`."""
         with self.lock:
             rows = self.c.execute("SELECT k.id, k.status, k.note, k.duration_s, k.qscore, k.joined_into, s.record_id, s.side "
-                                  "FROM takes k LEFT JOIN sides s ON s.id = k.side_id").fetchall()
+                                  "FROM plays k LEFT JOIN sides s ON s.id = k.side_id").fetchall()
         takes = {}
         for r in rows:
             q = r["qscore"]
@@ -656,12 +656,12 @@ class PrintStore:
         `joined`, so the keeper splices its audio onto play_id's). play_id is left pending with every song heard:
         label it next. -> {"play_id", "joined", "duration_s", "was"} (was = the record / side play_id had)."""
         with self.lock:
-            first = self.one("SELECT * FROM takes WHERE id = ?", (play_id,))
+            first = self.one("SELECT * FROM plays WHERE id = ?", (play_id,))
             if first is None:
                 raise Refused(404, f"no play {play_id}")
             rows = []
             for pid in later:
-                r = self.one("SELECT * FROM takes WHERE id = ?", (pid,))
+                r = self.one("SELECT * FROM plays WHERE id = ?", (pid,))
                 if r is None:
                     raise Refused(404, f"no play {pid}")
                 rows.append(r)
@@ -695,23 +695,23 @@ class PrintStore:
                 shift = r["started"] - first["started"]
                 steps = round(shift / STEP_S)
                 for table in ("fingerprints", "held_fingerprints"):
-                    self.c.execute(f"INSERT OR IGNORE INTO {table} (hash, take_id, t) SELECT hash, ?, t + ? FROM {table} "
-                                   f"WHERE take_id = ?", (play_id, steps, r["id"]))
-                    self.c.execute(f"DELETE FROM {table} WHERE take_id = ?", (r["id"],))
+                    self.c.execute(f"INSERT OR IGNORE INTO {table} (hash, play_id, t) SELECT hash, ?, t + ? FROM {table} "
+                                   f"WHERE play_id = ?", (play_id, steps, r["id"]))
+                    self.c.execute(f"DELETE FROM {table} WHERE play_id = ?", (r["id"],))
                 marks += [dict(m, t=round(m["t"] + shift, 2)) for m in self._stored_marks(r["id"])
                           if m["t"] + shift > 0.5 or m.get("title")]          # its "first sound" gap mark is no gap
                 duration = max(duration, shift + (r["duration_s"] or 0.0))
-                self.c.execute("DELETE FROM take_tracks WHERE take_id = ?", (r["id"],))
+                self.c.execute("DELETE FROM play_tracks WHERE play_id = ?", (r["id"],))
                 self.c.execute("DELETE FROM segment_stats WHERE play_id = ?", (r["id"],))
-                self.c.execute("UPDATE takes SET status = 'rejected', side_id = NULL, note = ?, joined_into = ?, "
+                self.c.execute("UPDATE plays SET status = 'rejected', side_id = NULL, note = ?, joined_into = ?, "
                                "fp_count = 0, marks = NULL, qscore = NULL, quality = NULL, rejected_at = ? WHERE id = ?",
                                (f"joined into {play_id}", play_id, self.clock(), r["id"]))
                 self.emit("play.rejected", {"play_id": r["id"], "reason": f"joined into play {play_id}"})
             marks.sort(key=lambda m: m["t"])
-            fp = self.one("SELECT (SELECT count(*) FROM fingerprints WHERE take_id = ?) + "
-                          "(SELECT count(*) FROM held_fingerprints WHERE take_id = ?)", (play_id, play_id))[0]
-            self.c.execute("DELETE FROM take_tracks WHERE take_id = ?", (play_id,))
-            self.c.execute("UPDATE takes SET status = 'pending', side_id = NULL, qscore = NULL, quality = NULL, "
+            fp = self.one("SELECT (SELECT count(*) FROM fingerprints WHERE play_id = ?) + "
+                          "(SELECT count(*) FROM held_fingerprints WHERE play_id = ?)", (play_id, play_id))[0]
+            self.c.execute("DELETE FROM play_tracks WHERE play_id = ?", (play_id,))
+            self.c.execute("UPDATE plays SET status = 'pending', side_id = NULL, qscore = NULL, quality = NULL, "
                            "rejected_at = NULL, duration_s = ?, fp_count = ?, marks = ?, note = ? WHERE id = ?",
                            (round(duration, 1), fp, json.dumps(marks, ensure_ascii=False),
                             "joined: " + ", ".join(str(r["id"]) for r in rows), play_id))
@@ -720,8 +720,8 @@ class PrintStore:
                     "was": {"record_id": was[0], "side": was[1]} if was else None}
 
     def _stored_marks(self, play_id):
-        """A closed play's marks: what take_tracks holds (a filed play), else the marks it was closed with."""
-        r = self.one("SELECT marks FROM takes WHERE id = ?", (play_id,))
+        """A closed play's marks: what play_tracks holds (a filed play), else the marks it was closed with."""
+        r = self.one("SELECT marks FROM plays WHERE id = ?", (play_id,))
         stored = json.loads(r[0]) if r and r[0] else []
         return stored or self._marks_of(play_id)
 
@@ -733,14 +733,14 @@ class PrintStore:
             status, _ = self._building(play_id)
             if status != "building":
                 raise Refused(409, f"play {play_id} is {status}, not building")
-            started = self.one("SELECT started FROM takes WHERE id = ?", (play_id,))[0]
-            new = self.c.execute("INSERT INTO takes (started) VALUES (?)", (started,)).lastrowid
+            started = self.one("SELECT started FROM plays WHERE id = ?", (play_id,))[0]
+            new = self.c.execute("INSERT INTO plays (started) VALUES (?)", (started,)).lastrowid
             lo = at_s / STEP_S
-            n = self.c.execute("UPDATE fingerprints SET take_id = ? WHERE take_id = ? AND t < ?",
+            n = self.c.execute("UPDATE fingerprints SET play_id = ? WHERE play_id = ? AND t < ?",
                                (new, play_id, lo)).rowcount
-            self.c.execute("UPDATE take_tracks SET take_id = ? WHERE take_id = ? AND start_t < ?", (new, play_id, at_s))
-            self.c.execute("UPDATE takes SET fp_count = ?, duration_s = ? WHERE id = ?", (n, at_s, new))
-            self.c.execute("UPDATE takes SET fp_count = max(0, fp_count - ?) WHERE id = ?", (n, play_id))
+            self.c.execute("UPDATE play_tracks SET play_id = ? WHERE play_id = ? AND start_t < ?", (new, play_id, at_s))
+            self.c.execute("UPDATE plays SET fp_count = ?, duration_s = ? WHERE id = ?", (n, at_s, new))
+            self.c.execute("UPDATE plays SET fp_count = max(0, fp_count - ?) WHERE id = ?", (n, play_id))
             self.c.commit()
             return {"play_id": new, "rest": play_id, "fp_count": n}
 
@@ -749,12 +749,12 @@ class PrintStore:
         with self.lock:
             out = []
             for r in self.c.execute(
-                    "SELECT s.id, s.side, count(DISTINCT k.id) FROM sides s JOIN takes k ON k.side_id = s.id "
+                    "SELECT s.id, s.side, count(DISTINCT k.id) FROM sides s JOIN plays k ON k.side_id = s.id "
                     "AND k.status = 'labelled' WHERE s.record_id = ? GROUP BY s.id ORDER BY s.side", (str(record_id),)):
                 d = {"side": r[1], "labelled": r[2]}
                 if r[1].startswith("?"):
                     lo, hi = self.one(
-                        "SELECT min(tt.pos), max(tt.pos) FROM take_tracks tt JOIN takes k ON k.id = tt.take_id "
+                        "SELECT min(tt.pos), max(tt.pos) FROM play_tracks tt JOIN plays k ON k.id = tt.play_id "
                         "AND k.status = 'labelled' WHERE k.side_id = ? AND tt.source != 'length' AND tt.pos IS NOT NULL",
                         (r[0],))
                     if lo is not None:
@@ -767,7 +767,7 @@ class PrintStore:
         with self.lock:
             out = []
             for r in self.c.execute(
-                    "SELECT id, marks, duration_s FROM takes WHERE side_id IS NULL AND marks IS NOT NULL "
+                    "SELECT id, marks, duration_s FROM plays WHERE side_id IS NULL AND marks IS NOT NULL "
                     "AND status = 'pending' AND fp_count > 0 ORDER BY id DESC").fetchall():
                 m = json.loads(r[1])
                 if any(x.get("title") for x in m):
@@ -782,7 +782,7 @@ class PrintStore:
                       else self.clock())
                 rows.append((ts, e["source"], e.get("play_id"), e.get("t"), e.get("match_play"), e.get("match_t"),
                              e.get("speed"), e.get("score"), e.get("second"), e.get("ms"), e["result"]))
-            self.c.executemany("INSERT INTO id_log (ts, source, take_id, t, match_take, match_t, speed, score, second, "
+            self.c.executemany("INSERT INTO id_log (ts, source, play_id, t, match_play, match_t, speed, score, second, "
                                "ms, result) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
             self.c.commit()
             return {"logged": len(rows)}
@@ -801,14 +801,14 @@ class PrintStore:
 
     def rebuild_counts(self):
         self.c.execute("DELETE FROM hash_counts")
-        self.c.execute("INSERT INTO hash_counts (hash, n) SELECT f.hash, count(*) FROM fingerprints f JOIN takes k ON "
-                       "k.id = f.take_id AND k.status = 'labelled' GROUP BY f.hash")
+        self.c.execute("INSERT INTO hash_counts (hash, n) SELECT f.hash, count(*) FROM fingerprints f JOIN plays k ON "
+                       "k.id = f.play_id AND k.status = 'labelled' GROUP BY f.hash")
         self.c.commit()
         self._rare["at"] = 0.0
 
     def side_ids(self, record_id):
         return [r[0] for r in self.c.execute(
-            "SELECT DISTINCT s.id FROM sides s JOIN takes k ON k.side_id = s.id AND k.status = 'labelled' "
+            "SELECT DISTINCT s.id FROM sides s JOIN plays k ON k.side_id = s.id AND k.status = 'labelled' "
             "WHERE s.record_id = ?", (str(record_id),))]
 
     def query(self, raws, record_id=None, exclude_play=None, learn=True, min_rare=None):
@@ -906,12 +906,12 @@ class PrintStore:
         now, pid, t = self.clock(), m["play_id"], m["t"]
         hits = [(pid, int(t // self.segment_s), True)]
         tr = m.get("track")
-        side = self.one("SELECT side_id FROM takes WHERE id = ?", (pid,))
+        side = self.one("SELECT side_id FROM plays WHERE id = ?", (pid,))
         if tr and tr.get("pos") and side and side[0] is not None:
             off = t - tr["start_t"]
             for r in self.c.execute(
-                    "SELECT tt.take_id, tt.start_t, tt.end_t FROM take_tracks tt JOIN takes k ON k.id = tt.take_id "
-                    "AND k.status = 'labelled' AND k.side_id = ? WHERE tt.pos = ? AND tt.take_id != ?",
+                    "SELECT tt.play_id, tt.start_t, tt.end_t FROM play_tracks tt JOIN plays k ON k.id = tt.play_id "
+                    "AND k.status = 'labelled' AND k.side_id = ? WHERE tt.pos = ? AND tt.play_id != ?",
                     (side[0], tr["pos"], pid)).fetchall():
                 t2 = r[1] + off
                 if t2 >= 0 and (r[2] is None or t2 < r[2]):
@@ -947,9 +947,9 @@ class PrintStore:
 
     def _with_track(self, m):
         r = self.one(
-            "SELECT tt.*, st.position, st.isrc, s.record_id, s.side FROM take_tracks tt JOIN takes k ON k.id = tt.take_id "
+            "SELECT tt.*, st.position, st.isrc, s.record_id, s.side FROM play_tracks tt JOIN plays k ON k.id = tt.play_id "
             "LEFT JOIN sides s ON s.id = k.side_id LEFT JOIN side_tracks st ON st.side_id = k.side_id AND st.pos = tt.pos "
-            "WHERE tt.take_id = ? AND tt.start_t <= ? AND (tt.end_t IS NULL OR tt.end_t > ?) "
+            "WHERE tt.play_id = ? AND tt.start_t <= ? AND (tt.end_t IS NULL OR tt.end_t > ?) "
             "ORDER BY tt.start_t DESC LIMIT 1", (m["play_id"], m["t"], m["t"]))
         out = {**m, "t": round(m["t"], 2), "track": None}
         if r is not None and r["title"] and r["record_id"] and r["pos"]:
@@ -967,10 +967,10 @@ def match_sql(rare_only, n_sides=0):
     """The lookup join, driven from the clip's hashes: each one is a seek on fingerprints' (hash, ...) key.
     CROSS JOIN fixes SQLite's join order. Left to itself the planner has no statistics for the clip's temp tables and
     scans all of fingerprints instead (2.7 s instead of 0.16 s on a 6M-print library, 2026-12-23)."""
-    sql = ("SELECT q.s, f.take_id, f.t - q.tq, k.side_id FROM " +
+    sql = ("SELECT q.s, f.play_id, f.t - q.tq, k.side_id FROM " +
            ("qr CROSS JOIN q ON q.hash = qr.hash " if rare_only else "q ") +
            "CROSS JOIN fingerprints f ON f.hash = q.hash "
-           "CROSS JOIN takes k ON k.id = f.take_id AND k.status = 'labelled' WHERE f.take_id IS NOT ?")
+           "CROSS JOIN plays k ON k.id = f.play_id AND k.status = 'labelled' WHERE f.play_id IS NOT ?")
     if n_sides:
         sql += f" AND k.side_id IN ({','.join('?' * n_sides)})"
     return sql

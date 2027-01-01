@@ -124,7 +124,7 @@ def test_the_library_is_followed_not_polled(tmp_path):
 
 def test_staging_mode_looks_plays_up_and_stores_nothing(tmp_path):
     first = labelled_first_play(tmp_path)
-    plays_before = first.svc.store.one("SELECT count(*) FROM takes")[0]
+    plays_before = first.svc.store.one("SELECT count(*) FROM plays")[0]
     feed = JsonlFeed(tmp_path / "staging-events.jsonl")
     state = tmp_path / "side.json"
     sh = Rig(tmp_path, svc=first.svc, mode="staging", feed=feed, data=tmp_path, side_state=state)
@@ -132,7 +132,7 @@ def test_staging_mode_looks_plays_up_and_stores_nothing(tmp_path):
     evs = [json.loads(x) for x in (tmp_path / "staging-events.jsonl").read_text().splitlines()]
     named = [e["data"]["track"]["title"] for e in evs if e["type"] == "track.identified"]
     assert named == UP_T
-    assert first.svc.store.one("SELECT count(*) FROM takes")[0] == plays_before      # nothing stored
+    assert first.svc.store.one("SELECT count(*) FROM plays")[0] == plays_before      # nothing stored
     assert sh.live.idlog == []                              # no identification log either
     looks = [json.loads(x) for x in (tmp_path / "lookups.jsonl").read_text().splitlines()]   # ...but its own file
     assert looks and all({"at", "result", "track_age"} <= set(x) for x in looks)
@@ -257,7 +257,7 @@ def test_a_store_that_is_down_when_a_play_starts_loses_nothing(tmp_path):
     pid = r.ev("play.started")[0]["play_id"]
     assert all(d["play_id"] == pid for d in r.ev("track.started"))
     assert r.ev("play.ended")[0]["status"] == "labelled"
-    fp = first.svc.store.one("SELECT fp_count FROM takes WHERE id = ?", (pid,))[0]
+    fp = first.svc.store.one("SELECT fp_count FROM plays WHERE id = ?", (pid,))[0]
     assert fp > 0
 
 
@@ -342,7 +342,7 @@ def test_a_record_change_on_one_play_splits_it(tmp_path):
     r.feed_bytes(b)
     assert len(r.ev("play.started")) == 1                  # a 5 s pause doesn't end a side
     assert any("split at" in x for x in r.logs)
-    rows = r.svc.store.c.execute("SELECT t.id, s.record_id, t.duration_s FROM takes t JOIN sides s ON s.id = t.side_id "
+    rows = r.svc.store.c.execute("SELECT t.id, s.record_id, t.duration_s FROM plays t JOIN sides s ON s.id = t.side_id "
                                  "ORDER BY t.id").fetchall()
     # the play keeps the record playing at its end; the part before the cut becomes a play of its own
     assert [tuple(x)[1:] for x in rows] == [(ML, 259.0), (UP, 134.0)]
@@ -583,7 +583,7 @@ def test_compare_reads_a_feed_without_statuses_labelled_by_another_source():
             ev("28:30", "play.ended", R, play_id=267, duration_s=998.5, quality="clean"),
             ev("28:30", "play.started", R, play_id=268),
             ev("28:40", "play.ended", R, play_id=268, duration_s=10.1, quality="clean"),
-            ev("29:23", "play.labelled", "legacy-identifier", play_id=267, record_id=rid, side="A")]
+            ev("29:23", "play.labelled", "prints", play_id=267, record_id=rid, side="A")]
     staging = [ev("11:49", "play.started", S, play_id=1),
               ev("11:49", "track.started", S, play_id=1, index=0, offset_s=0.0),
               ev("13:17", "track.identified", S, play_id=1, index=0, track=tr("Angel", record_id=rid), method="local"),

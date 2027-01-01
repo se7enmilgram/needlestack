@@ -25,11 +25,9 @@ def test_passes_on_valid_documents_and_config(tmp_path):
     assert "3/3 passed" in r.stdout
 
 
-def test_legacy_now_needs_allow_missing(tmp_path):
-    legacy = EX / "now" / "invalid" / "legacy-without-v-seq.json"
-    assert run(tmp_path, doc("now", "now", legacy)).returncode == 1
-    r = run(tmp_path, doc("now", "now", legacy, 'allow_missing = ["v", "seq"]\n'))
-    assert r.returncode == 0 and "still lacks" in r.stdout
+def test_now_without_v_and_seq_fails(tmp_path):
+    r = run(tmp_path, doc("now", "now", EX / "now" / "invalid" / "without-v-seq.json"))
+    assert r.returncode == 1 and "FAIL" in r.stdout
 
 
 def test_fails_on_invalid_document(tmp_path):
@@ -42,3 +40,40 @@ def test_fails_on_bad_config(tmp_path):
     bad.write_text('[exposure]\npublic_operations = ["labelPlay"]\n')
     r = run(tmp_path, doc("now", "now", EX / "now" / "idle.json"), "--config", str(bad))
     assert r.returncode == 1 and "FAIL  config" in r.stdout
+
+
+def test_status_check_on_an_endless_stream_returns(tmp_path):
+    """content_type = "audio/" on a stream that never ends: the check reads the headers only (it hung before)."""
+    import http.server
+    import threading
+
+    class Endless(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Type", "audio/mpeg")
+            self.end_headers()
+            try:
+                while True:
+                    self.wfile.write(b"\xff\xfb" * 512)
+            except OSError:
+                pass
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Endless)
+    srv.daemon_threads = True
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        url = f"http://127.0.0.1:{srv.server_address[1]}/live.mp3"
+        r = subprocess.run([sys.executable, str(ROOT / "tools" / "conformance.py"), str(_targets(tmp_path, url))],
+                           capture_output=True, text=True, timeout=30)
+        assert r.returncode == 0, r.stdout + r.stderr
+    finally:
+        srv.shutdown()
+
+
+def _targets(tmp_path, url):
+    t = tmp_path / "targets.toml"
+    t.write_text(f'[[check]]\nname = "stream"\nkind = "status"\nurl = "{url}"\ncontent_type = "audio/"\n')
+    return t

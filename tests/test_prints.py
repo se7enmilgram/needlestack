@@ -1,4 +1,4 @@
-"""The fingerprint store (decision 65): lifecycle, lookups, labelling, superseding, detaching, prototype tables, and
+"""The fingerprint store (decision 65): lifecycle, lookups, labelling, superseding, detaching, the schema stamp, and
 the HTTP operations against the contract. Synthetic prints only: seeded random peak triples per synthetic song."""
 import json
 import random
@@ -176,7 +176,7 @@ def test_a_cut_side_is_provisional_and_its_cut_track_is_held(store):
     pid, out = stored_play(store, "cut", prints=prints, duration=end)
     assert (out["status"], out["quality"]) == ("provisional", "suspect")
     assert out["tracks"][-1]["verdict"] == "cut"
-    assert store.one("SELECT count(*) FROM held_fingerprints WHERE take_id = ?", (pid,))[0] > 0
+    assert store.one("SELECT count(*) FROM held_fingerprints WHERE play_id = ?", (pid,))[0] > 0
     assert store.query(clip(side_a(), 300.0, 12))["match"]["play_id"] == pid         # clean track: matched
     assert store.query(clip(side_a(), sum(LENS[:5]) + 60, 12))["match"] is None       # the cut one: held
     clean, out2 = stored_play(store, "clean")
@@ -197,25 +197,24 @@ def test_close_is_idempotent(store):
     assert store.close_play(pid, sum(LENS), marks(), REC) == out
 
 
-def test_reads_a_prototype_library(tmp_path):
-    """A prototype fingerprints.db (before its later columns) opens as is; its take ids are the play ids."""
+def test_refuses_a_library_of_another_schema(tmp_path):
+    """A database that isn't this schema (no schema stamp, or another one) is refused, never changed in place."""
     db = tmp_path / "fingerprints.db"
     c = sqlite3.connect(db)
-    c.executescript("""
-CREATE TABLE sides (id INTEGER PRIMARY KEY, record_id TEXT NOT NULL, side TEXT NOT NULL, rpm INTEGER, created REAL NOT NULL, UNIQUE (record_id, side));
-CREATE TABLE takes (id INTEGER PRIMARY KEY, side_id INTEGER, started REAL NOT NULL, duration_s REAL, speed REAL,
-  fp_count INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'building', note TEXT);
-CREATE TABLE take_tracks (take_id INTEGER NOT NULL, start_t REAL NOT NULL, end_t REAL, pos INTEGER, artist TEXT,
-  title TEXT, shazam_key TEXT, source TEXT NOT NULL, PRIMARY KEY (take_id, start_t));
-INSERT INTO takes (id, started, status) VALUES (395, 1.0, 'pending');""")
+    c.executescript("CREATE TABLE takes (id INTEGER PRIMARY KEY, started REAL NOT NULL);")
     c.commit()
     c.close()
-    st = PrintStore(db)
-    assert st.list_plays()["plays"][0]["play_id"] == 395
-    cols = {r[1] for r in st.c.execute("PRAGMA table_info(takes)")}
-    assert {"quality", "qscore", "rejected_at", "marks"} <= cols
-    assert st.open_play("new", 2.0, ENG)["play_id"] == 396
+    with pytest.raises(RuntimeError, match="not a prints library"):
+        PrintStore(db)
+    assert {r[0] for r in sqlite3.connect(db).execute("SELECT name FROM sqlite_master")} == {"takes"}
 
+
+def test_a_new_library_is_stamped_and_reopens(tmp_path):
+    db = tmp_path / "fingerprints.db"
+    PrintStore(db).open_play("k", 1.0, ENG)
+    st = PrintStore(db)
+    assert st.one("SELECT v FROM meta WHERE k = 'schema'")[0] == "1"
+    assert st.open_play("k2", 2.0, ENG)["play_id"] == 2
 
 # ---------- the service and HTTP ----------
 

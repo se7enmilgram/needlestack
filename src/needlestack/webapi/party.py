@@ -2,7 +2,7 @@
 deck, prep mode. Everything public is an event (party.changed, request.added / voted / on_deck / closed), so /now and
 the feed carry it; who voted (a listener token, a salted network hash dropped when the party ends) stays here.
 
-Rules (ported from the prototype's web service, 2026-12-28):
+Rules:
 - A party is on while a record plays and `party_idle_minutes` after the music stops, or while held open by hand
   (mode `open`); mode `closed` refuses requests even while music plays and ends a running party.
 - Requests are catalog picks only (no free text reaches anyone's phone); a guest's record can't be requested.

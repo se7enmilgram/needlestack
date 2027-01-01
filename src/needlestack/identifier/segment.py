@@ -1,7 +1,7 @@
 """Levels and segmentation (docs/identifier.md section 1): 0.5 s windows of level in, plays and track starts out.
 
 Pure: give it each window's level in dBFS, in order; it keeps its own clock (window i covers [i*0.5, (i+1)*0.5)).
-Ported from the prototype's Tracker.feed, which every rule below was tuned on.
+Every rule below was tuned on real plays.
 """
 from __future__ import annotations
 

@@ -2,8 +2,7 @@
 
 targets.toml is site-specific (keep it in your overlay repo). Each [[check]] is one of:
 
-  kind = "document"  url|path, schema = "catalog"|"now"|..., mode = "strict"|"tolerant",
-                     allow_missing = ["v", "seq"]   # fields a not-yet-migrated producer may lack
+  kind = "document"  url|path, schema = "catalog"|"now"|..., mode = "strict"|"tolerant"
   kind = "status"    url, method = "GET", body = {...}, expect = "2xx" | "not-2xx" | [200, 404],
                      content_type = "audio/", contains = "text"
   kind = "sse"       url, timeout_s = 10           # first data: line must be JSON
@@ -54,14 +53,14 @@ def check(c):
     k = c["kind"]
     if k == "document":
         doc = json.loads(Path(c["path"]).read_text()) if "path" in c else json.loads(fetch(c["url"])[2])
-        missing = [f for f in c.get("allow_missing", []) if f not in doc]
-        shim = {**{"v": 1, "seq": 0}, **doc} if missing else doc
-        errs = vc.errors(c["schema"], shim, c.get("mode", "strict"))
-        errs = errs or vc.semantic_errors(c["schema"], shim)
-        note = f" (producer still lacks {missing})" if missing else ""
-        return (not errs), (f"valid {c['schema']}{note}" if not errs else "; ".join(errs[:5]))
+        errs = vc.errors(c["schema"], doc, c.get("mode", "strict"))
+        errs = errs or vc.semantic_errors(c["schema"], doc)
+        return (not errs), (f"valid {c['schema']}" if not errs else "; ".join(errs[:5]))
     if k == "status":
-        code, ctype, body, _ = fetch(c["url"], c.get("method", "GET"), c.get("body"))
+        # the body is read only when `contains` needs it: a stream (audio/*) never ends
+        code, ctype, body, r = fetch(c["url"], c.get("method", "GET"), c.get("body"), stream="contains" not in c)
+        if r is not None:
+            r.close()
         good = ok_status(code, c.get("expect", "2xx"))
         if good and "content_type" in c:
             good = ctype.startswith(c["content_type"])
@@ -72,8 +71,7 @@ def check(c):
         from needlestack.contracts.rss import NS, rss_errors
         code, ctype, body, _ = fetch(c["url"])
         errs = rss_errors(body, c.get("ns", NS)) if code == 200 else [f"HTTP {code}"]
-        note = " (legacy extension namespace)" if c.get("ns", NS) != NS else ""
-        return (not errs), (f"valid RSS, {body.count(b'<item>')} items{note}" if not errs else "; ".join(errs[:5]))
+        return (not errs), (f"valid RSS, {body.count(b'<item>')} items" if not errs else "; ".join(errs[:5]))
     if k == "sse":
         code, ctype, _, r = fetch(c["url"], timeout=c.get("timeout_s", 10), stream=True, accept="text/event-stream")
         if r is None or not ctype.startswith("text/event-stream"):

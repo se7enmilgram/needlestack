@@ -24,7 +24,7 @@ def test_a_record_change_splits_the_play(tmp_path):
     front = st.close_play(out["play_id"], cut, marks()[:3], REC)
     # half a side: judged like any play (36 % of side A: suspect), kept provisional while the side has no trusted play
     assert (front["status"], front["side"], [t["pos"] for t in front["tracks"]]) == ("provisional", "A", [1, 2, 3])
-    assert st.one("SELECT status FROM takes WHERE id = ?", (pid,))[0] == "building"
+    assert st.one("SELECT status FROM plays WHERE id = ?", (pid,))[0] == "building"
 
 
 def test_sides_say_what_the_library_can_recognise(tmp_path):
@@ -83,7 +83,7 @@ def test_backups_are_consistent_and_kept(tmp_path):
     snaps = sorted(d.glob("prints-[0-9]*"))
     assert len(snaps) == 2 and all((p / "manifest.json").exists() for p in snaps)            # backup_keep = 2
     copy = sqlite3.connect(snaps[-1] / "prints.sqlite3")
-    assert copy.execute("SELECT count(*) FROM takes WHERE status = 'labelled'").fetchone()[0] == 1
+    assert copy.execute("SELECT count(*) FROM plays WHERE status = 'labelled'").fetchone()[0] == 1
     assert comp.status()["active"]["state"] == "green"
     t[0] += 3 * 86400
     assert comp.status()["active"]["state"] == "yellow"
