@@ -11,6 +11,8 @@ Every component that keeps data backs itself up (decision 86):
 
 An empty `backup_dir` means `<data>/backup`: on the same disk as the data, which protects against mistakes but not
 against losing the disk. Point it at another disk or a NAS mount on the component's own host if you can (each component writes its own backups; none depends on another to keep them).
+Under Compose, mount the other disk at `/backup` (the commented line in `compose.yml`'s `x-component`) and set
+each `backup_dir` under it (`/backup/catalog`, ...).
 
 Nothing else needs one:
 - **archive** and **sessions** write their audio to their destination (normally a NAS) already.

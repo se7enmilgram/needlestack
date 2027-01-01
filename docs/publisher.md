@@ -63,7 +63,8 @@ in `exposure.cors_origins`; the shipped page takes public's address from its `ne
 [page.md](page.md)). Play counts in `catalog.json` are refreshed at most every `play_refresh_h`.
 
 A git target uses the work tree's own remotes, identity and ssh keys: nothing secret is in config. The `publisher`
-image target has git and ssh and runs as `PUBLISHER_UID` (1000), the owner of the work tree. A push that failed is
+image target has git and ssh and runs, like every image target, as `NEEDLESTACK_UID` (1000): make that the owner of
+the work tree, and mount the work tree and the ssh keys (with `known_hosts` filled in) into the container. A push that failed is
 pushed again on the next run even when nothing new changed.
 
 ## Status and actions

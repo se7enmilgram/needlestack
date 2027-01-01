@@ -10,3 +10,4 @@ needlestack.toml
 data
 console-data
 .env
+public.env

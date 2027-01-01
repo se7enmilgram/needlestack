@@ -91,19 +91,42 @@ Run it again at any time: your answers are the defaults. To change one component
 
 ## Run it with Docker Compose
 
+Needs Docker Compose 2.24 or later (`docker compose version`: optional env files, `required: false`).
+
 ```sh
 cp needlestack.example.toml needlestack.toml      # edit: [urls], [catalog], ...
-touch secrets.env && chmod 600 secrets.env        # NEEDLESTACK_ADMIN_TOKEN=..., see docs/credentials.md
+touch secrets.env public.env && chmod 600 secrets.env public.env   # see docs/credentials.md
+mkdir -p data/public data/site console-data && sudo chown -R 1000 data console-data   # the image's user
 docker compose --profile server up -d --build     # web-api :8080, catalog :8081, public :8094 (status :8095)
+docker compose ps                                 # each service turns healthy when its /component/status answers
 ```
+
+- **Ports are loopback-only by default.** Every published port is `127.0.0.1:<port>` until you set its
+  `NEEDLESTACK_<NAME>_BIND` in `.env` to an address with a trailing colon: `NEEDLESTACK_CATALOG_BIND=192.0.2.5:`
+  (that LAN address), or `0.0.0.0:` (every address). Open only what another machine or a browser needs: on several
+  hosts the turntable machine needs web-api and catalog, the server needs prints, the stream and the capture tap.
+  Keep `public` on 127.0.0.1 behind whatever takes it to the internet (Tailscale Funnel, a proxy), and its status port
+  (`NEEDLESTACK_PUBLIC_STATUS_BIND`) LAN-only at most. Every port: [docs/ports.md](docs/ports.md).
+- **Secrets.** Every service reads `secrets.env` except `public`, the internet-facing one, which reads only
+  `public.env`: `NEEDLESTACK_PUBLIC_TOKEN` (the same value goes in `secrets.env`: web-api checks it),
+  `NEEDLESTACK_PURGE_TOKEN` with a CDN, and `NEEDLESTACK_ADMIN_TOKEN` only if you use its status-port actions
+  (purge, places update, restart; the publisher's purge after a publish). Without it those answer 401.
+- **The user.** The image runs as uid 1000 (`needlestack`), never root, with a read-only root filesystem, no
+  capabilities and `no-new-privileges`; it writes only to `/data` (its mounts) and a tmpfs `/tmp`. For another uid, set
+  `NEEDLESTACK_UID` in `.env` (it is both the build argument and the services' `user:`) and `chown` to it. A directory
+  Docker creates for a missing mount source is root's, and the services can't write it: make them first (above, and
+  `archive`, `sessions` for those profiles).
+- **Backups** land in `/data/backup` (each component's empty `backup_dir`): the same disk as the data. Mount another
+  disk at `/backup` (the commented line in `compose.yml`) and set the `backup_dir` keys under it
+  ([docs/backups.md](docs/backups.md)).
 
 Pick components with profiles; on several hosts, run the same `compose.yml` on each with that host's profiles and
 point `[urls]` in `needlestack.toml` at the others. Ports, the data directory and the image come from `.env`
-(`NEEDLESTACK_WEB_API_PORT`, `NEEDLESTACK_CATALOG_PORT`, `NEEDLESTACK_DATA`, `NEEDLESTACK_IMAGE`). Profiles: `server` (web-api, catalog,
-public), `console` (the private admin UI on :8090: set `[console] allow` to the networks you trust, and
-`NEEDLESTACK_CONSOLE_BIND=<lan-address>:` to publish it on one address only), `prints`, `stream`, `publisher`,
-`intake`, `archive`, `sessions`, `hls`, `relay`, `outputs`, `ha` and `mqtt`. Capture, the recorder, the identifier
-and the panel need the turntable's audio device or screen and run outside Compose (`./setup.sh` on the Pi).
+(`NEEDLESTACK_WEB_API_PORT`, `NEEDLESTACK_WEB_API_BIND`, `NEEDLESTACK_DATA`, `NEEDLESTACK_IMAGE`). Profiles: `server`
+(web-api, catalog, public), `console` (the private admin UI on :8090: set `[console] allow` to the networks you trust,
+and read [the Docker note](docs/console.md#behind-docker) first), `prints`, `stream`, `publisher`, `intake`, `archive`,
+`sessions`, `hls`, `relay`, `outputs`, `ha` and `mqtt`. Capture, the recorder, the identifier and the panel need the
+turntable's audio device or screen and run outside Compose (`./setup.sh` on the Pi).
 
 ## Try the catalog without installing
 

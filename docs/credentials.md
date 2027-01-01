@@ -9,6 +9,12 @@ shows where it came from. `setup.sh` ([setup.md](setup.md)) walks through each o
 - it reads it without echo;
 - it keeps it only in `~/.config/needlestack/secrets.env` (mode 600).
 
+Under Compose, the internet-facing `public` service doesn't read `secrets.env`: it has its own `public.env`
+(`NEEDLESTACK_PUBLIC_SECRETS`) with only `NEEDLESTACK_PUBLIC_TOKEN` (also in `secrets.env`: web-api checks it),
+`NEEDLESTACK_PURGE_TOKEN` when a CDN is purged, `NEEDLESTACK_ICECAST_ADMIN_PASSWORD` with `[public] stream_readers =
+"icecast"`, and `NEEDLESTACK_ADMIN_TOKEN` only if its status port's actions are used (purge, places update,
+restart, and the publisher's purge after a publish: without it they answer 401).
+
 `needlestack.toml` refers to credentials by name, never by value. Run `./setup.sh --status` to list which ones are set.
 It doesn't print them.
 
