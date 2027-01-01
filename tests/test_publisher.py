@@ -45,7 +45,7 @@ class Catalog:
         return 404, b"", {}
 
 
-def make(tmp_path, targets, doc=None, page="", purge=None, clock=lambda: 1000.0):
+def make(tmp_path, targets, doc=None, page="none", purge=None, clock=lambda: 1000.0):
     cfg = vc.load_config({"urls": {"catalog": "http://catalog:8081"},
                           "publisher": {"enabled": True, "data": str(tmp_path / "state"), "page": page}})
     c = Catalog(doc or cat())

@@ -27,7 +27,7 @@ shazam = ["shazamio>=0.6"]  # the opt-in recognizer: an unofficial API, personal
 where = ["src"]
 
 [tool.setuptools.package-data]
-needlestack = ["*/setup.toml"]   # each component's setup manifest (decision 101)
+needlestack = ["*/setup.toml", "publisher/page/*"]   # each component's setup manifest (decision 101); the shipped page (docs/page.md)
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

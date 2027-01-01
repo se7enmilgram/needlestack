@@ -70,7 +70,9 @@ git clone https://github.com/se7enmilgram/needlestack && cd needlestack
 - each component's own questions: the **audio input** (ALSA capture devices, USB first, with a level test while a
   record plays), where record details and covers come from, a **Discogs token** if you list Discogs, broker and
   webhook credentials;
-- systemd services for the components on this machine, which start at boot.
+- systemd services for the components on this machine, which start at boot. Where public runs, the publisher
+  writes the site it serves, with the page Needlestack ships ([docs/page.md](docs/page.md)). At the end setup says
+  what isn't running yet and why (the identifier until Olaf is built).
 
 Each component describes its own setup in its package's `setup.toml`, so the wizard knows about every component.
 Your config is `~/.config/needlestack/needlestack.toml`, edited in place: setup changes only the keys it asks about,

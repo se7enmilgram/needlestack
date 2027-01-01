@@ -11,12 +11,25 @@ def olaf_suggest(ctx):
     return str(ctx.paths.data / "olaf")
 
 
+def _has_build(d):
+    return d.is_dir() and bool(list(d.glob("libolaf*"))) and bool(list(d.glob("olaf_cffi*")))
+
+
+def ready(ctx):
+    """The identifier can't start without Olaf (engine.factory raises): its unit waits until olaf_dir holds a build."""
+    d = ctx.get("identifier.olaf_dir")
+    if d and _has_build(Path(d).expanduser()):
+        return None
+    return ("not started: it needs Olaf. Run `needlestack setup identifier` and answer yes to the build "
+            "(or python -m needlestack.identifier.olaf_build --out DIR, then set [identifier] olaf_dir)")
+
+
 def olaf_dir(value, ctx, build=None):
     """The directory must hold Olaf's library and cffi module; setup offers to build the pinned commit there (decision 103)."""
     if not value:
         return "no Olaf yet: the identifier can't make prints until it's set (docs/identifier.md)"
     d = Path(value).expanduser()
-    if not (d.is_dir() and list(d.glob("libolaf*")) and list(d.glob("olaf_cffi*"))):
+    if not _has_build(d):
         if ctx is None:
             raise SetupCheckFailed(f"{value} has no Olaf build (libolaf + olaf_cffi): "
                                    "python -m needlestack.identifier.olaf_build --out DIR")

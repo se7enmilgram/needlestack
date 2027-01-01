@@ -8,7 +8,10 @@ roles = ["single", "turntable"]
 url = "identifier"
 needs = ["web_api", "catalog", "prints", "stream"]
 extras = ["identifier"]
+extras_when = { shazam = "'shazam' in identifier.recognizers" }   # the opt-in recognizer's client
+commands = { git = "git", make = "make", gcc = "gcc", python3-config = "python3-dev" }   # building Olaf (python3-dev: Python's headers)
 notes = ["Olaf (the print engine, AGPL-3.0) isn't shipped with Needlestack: setup builds a pinned commit (needs git, make, gcc, python3-dev)."]
+ready = "needlestack.identifier.setup_checks:ready"   # no Olaf build: its unit waits
 run = { module = "needlestack.identifier.server", port = 8082, after = ["prints", "capture"], nice = 5 }
 
 [[component.ask]]
@@ -27,7 +30,7 @@ check = "needlestack.identifier.setup_checks:olaf_dir"
 key = "identifier.recognizers"
 kind = "ordered"
 prompt = "Recognizers besides your own prints (opt-in; Enter for none)"
-help = ["shazam uses an unofficial API (personal use only) and needs needlestack[shazam]."]
+help = ["shazam uses an unofficial API (personal use only); setup installs its client (needlestack[shazam])."]
 
 [[component.ask]]
 key = "catalog.commit_rule"

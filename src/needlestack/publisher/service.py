@@ -32,12 +32,22 @@ def http_purge(status_url, token, timeout=30):
         return json.load(r).get("message") or "purged"
 
 
+SHIPPED_PAGE = Path(__file__).resolve().parent / "page"    # the reference page (docs/page.md), inside the package
+
+
+def page_dir(page):
+    """[publisher] page -> the directory to publish: "" = the page Needlestack ships, "none" = no page (each target
+    keeps its own), else the directory named."""
+    if page == "none":
+        return None
+    return Path(page).expanduser() if page else SHIPPED_PAGE
+
+
 def page_files(page):
-    """The page bundle: every file under the page directory (relative path, bytes). "" = none (the target keeps its
-    own page)."""
-    if not page:
+    """The page bundle: every file under the page directory (relative path, bytes); [] with page = "none"."""
+    root = page_dir(page)
+    if root is None:
         return []
-    root = Path(page)
     return [(str(p.relative_to(root)), p.read_bytes()) for p in sorted(root.rglob("*"))
             if p.is_file() and not any(part.startswith(".") for part in p.relative_to(root).parts)]
 

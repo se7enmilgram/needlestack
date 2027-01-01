@@ -10,9 +10,11 @@ enable = "hls.enabled"
 url = "hls"
 needs = ["stream"]
 commands = { ffmpeg = "ffmpeg" }
+places = ["hls.dir"]                     # Compose mounts /hls; here it is <data>/hls
+links = { "public.hls_dir" = "hls.dir" }   # public on this machine serves it
 run = { module = "needlestack.hls.server", port = 8097 }
 
 [[component.ask]]
 key = "hls.dir"
 kind = "text"
-prompt = "Where the playlist and segments go (a tmpfs is best; set the same path as [public] hls_dir)"
+prompt = "Where the playlist and segments go (a tmpfs is best; public on this machine is set to serve it)"

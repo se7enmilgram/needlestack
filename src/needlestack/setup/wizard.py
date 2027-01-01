@@ -592,6 +592,7 @@ def choose(mans, state, role, named, io, cfg):
     """-> (components on this machine, the ones to walk now)."""
     byname = {c["name"]: c for c in mans}
     here = set(state.get("components") or [])
+    before = set(here)
     first = not state.get("components")
     if named:
         unknown = [n for n in named if n not in byname]
@@ -608,6 +609,9 @@ def choose(mans, state, role, named, io, cfg):
             continue
         on_now = c["name"] in here or (bool(cfg.get(c["enable"])) if c.get("enable") else False)
         default = on_now if not first else (on_now or c.get("default_on", False))
+        f = c.get("follows")
+        if f and f in here and (first or f not in before):        # the publisher goes with public
+            default = True
         if io.yesno(f"component:{c['name']}", f"Run {c['name']} here? {c['summary']}", default):
             here.add(c["name"])
         else:
@@ -660,23 +664,37 @@ def _example(default_url, provider):
     return urllib.parse.urlunsplit((u.scheme, f"{host}:{u.port}" if u.port else host, u.path, "", ""))
 
 
-def admin_token(role, secrets, io):
-    """One admin token for the whole install: a second machine takes the first one's (components check each other's
+ADMIN_TOKEN = "NEEDLESTACK_ADMIN_TOKEN"
+TOKEN_LABELS = {ADMIN_TOKEN: "admin token", "NEEDLESTACK_PUBLIC_TOKEN": "public token"}
+
+
+def shared_names(mans, here):
+    """The admin token, then the tokens shared by components on this machine (public's, which web-api checks)."""
+    return [ADMIN_TOKEN] + sorted({n for c in mans if c["name"] in here for n in c.get("shared_secrets", [])} - {ADMIN_TOKEN})
+
+
+def shared_token(name, role, secrets, io):
+    """One token for the whole install: a second machine takes the first one's (components check each other's
     requests with it)."""
-    if secrets.get("NEEDLESTACK_ADMIN_TOKEN"):
+    if secrets.get(name):
         return
+    label = TOKEN_LABELS.get(name, name)
     if role != "single":
-        io.say("The admin token")
+        io.say(f"The {label}")
         io.note("Every machine of this install uses the same one. If another machine is set up already, paste its")
-        io.note("NEEDLESTACK_ADMIN_TOKEN (its secrets.env; `needlestack setup --status` shows a fingerprint to compare).")
-        v = io.secret("NEEDLESTACK_ADMIN_TOKEN", "Token (Enter = make one here, then copy it to the others)").strip()
+        io.note(f"{name} (its secrets.env; `needlestack setup --status` shows a fingerprint to compare).")
+        v = io.secret(name, "Token (Enter = make one here, then copy it to the others)").strip()
         if v:
-            secrets.set("NEEDLESTACK_ADMIN_TOKEN", v)
+            secrets.set(name, v)
             io.note(f"saved (fingerprint {token_fingerprint(v)})")
             return
-    secrets.set("NEEDLESTACK_ADMIN_TOKEN", _secrets.token_hex(24))
-    io.note(f"made an admin token (secrets.env, fingerprint {token_fingerprint(secrets.get('NEEDLESTACK_ADMIN_TOKEN'))})"
+    secrets.set(name, _secrets.token_hex(24))
+    io.note(f"made {'an' if label[0] in 'aeiou' else 'a'} {label} (secrets.env, fingerprint {token_fingerprint(secrets.get(name))})"
             + ("; copy its line to this install's other machines" if role != "single" else ""))
+
+
+def admin_token(role, secrets, io):
+    shared_token(ADMIN_TOKEN, role, secrets, io)
 
 
 def token_fingerprint(token):
@@ -699,6 +717,21 @@ def place_data(comp, cfg, paths):
         key = f"{sec}.{k}"
         if isinstance(d, str) and d.startswith("/data/") and cfg.get(key) == d:
             cfg.set(key, str(paths.data / d[len("/data/"):]))
+    for key in comp.get("places", []):                 # a Compose mount of its own (/hls): <data>/hls
+        d = cfg.default(key)
+        if isinstance(d, str) and cfg.get(key) == d:
+            cfg.set(key, str(paths.data / Path(d).name))
+
+
+def link(mans, here, cfg, io):
+    """Keys one component on this machine takes from another's (public.hls_dir = hls.dir)."""
+    owner = {c["section"]: c["name"] for c in mans if c.get("section")}
+    for c in mans:
+        if c["name"] not in here:
+            continue
+        for key, src in (c.get("links") or {}).items():
+            if owner.get(key.split(".")[0]) in here and cfg.set(key, cfg.get(src)):
+                io.note(f"{key} = {cfg.get(src)} (the same as {src})")
 
 
 # ---------- running them ----------
@@ -754,11 +787,26 @@ def _root_cmd(cmd, dry, io):
     return subprocess.run(full).returncode
 
 
-def install_units(mans, here, walk, dropped, cfg, paths, io, dry):
+def waiting(comps, ctx):
+    """{name: what's left} for the components that can't start yet (their manifest's `ready`)."""
+    out = {}
+    for c in comps:
+        if c.get("run") and c.get("ready"):
+            why = S.resolve(c["ready"])(ctx)
+            if why:
+                out[c["name"]] = why
+    return out
+
+
+def install_units(mans, here, walk, dropped, cfg, paths, io, dry, wait=None, before=()):
+    """Write and install each unit; enable and (re)start the ones that are ready. One that isn't (wait) is stopped if
+    an earlier run started it, so it never crash-loops."""
     import pwd
     user = pwd.getpwuid(os.getuid()).pw_name
+    wait = wait or {}
     paths.units.mkdir(parents=True, exist_ok=True)
     names = []
+    held = []
     for c in walk:
         if not c.get("run"):
             continue
@@ -769,11 +817,18 @@ def install_units(mans, here, walk, dropped, cfg, paths, io, dry):
             io.note(f"[dry-run] would install {f}")
         else:
             _root_cmd(["install", "-m", "644", str(f), f"/etc/systemd/system/{name}"], dry, io)
-        names.append(name)
+        if c["name"] in wait:
+            if c["name"] in before:
+                held.append(name)
+        else:
+            names.append(name)
     for n in dropped:
         _root_cmd(["systemctl", "disable", "--now", f"needlestack-{n}.service"], dry, io)
-    if names:
+    if names or held:
         _root_cmd(["systemctl", "daemon-reload"], dry, io)
+    for n in held:
+        _root_cmd(["systemctl", "disable", "--now", n], dry, io)
+    if names:
         _root_cmd(["systemctl", "enable", "--now", *names], dry, io)
         _root_cmd(["systemctl", "restart", *names], dry, io)
 
@@ -787,8 +842,19 @@ def install_system_files(files, io, dry, today=None):
         _root_cmd(["install", "-m", "644", str(src), str(dest)], dry, io)
 
 
-def install_extras(mans, here, paths, io, dry):
-    extras = sorted({e for c in mans if c["name"] in here for e in c.get("extras", [])})
+def extras_for(mans, here, cfg):
+    """The pip extras of the components here, with those only some answers need (shazam when it's a recognizer)."""
+    out = set()
+    for c in mans:
+        if c["name"] in here:
+            out |= set(c.get("extras", []))
+            out |= {e for e, expr in (c.get("extras_when") or {}).items() if S.when(expr, cfg.get)}
+    return sorted(out)
+
+
+def install_extras(mans, here, paths, io, dry, cfg=None):
+    extras = extras_for(mans, here, cfg) if cfg is not None else \
+        sorted({e for c in mans if c["name"] in here for e in c.get("extras", [])})
     if not extras:
         return
     spec = f"{paths.repo}[{','.join(extras)}]" if paths.repo else None
@@ -835,8 +901,10 @@ def status(mans, state, cfg, secrets, paths, io, probe=None):
         if sec:
             line += "; " + ", ".join(f"{a['env']} {'set' if secrets.get(a['env']) else 'not set'}" for a in sec)
         io.note(line)
-    tok = secrets.get("NEEDLESTACK_ADMIN_TOKEN")
-    io.note(f"admin token: {'set, fingerprint ' + token_fingerprint(tok) if tok else 'not set'} (secrets.env; the same on every machine)")
+    for name in shared_names(mans, here):
+        tok = secrets.get(name)
+        io.note(f"{TOKEN_LABELS.get(name, name)}: {'set, fingerprint ' + token_fingerprint(tok) if tok else 'not set'}"
+                " (secrets.env; the same on every machine)")
     return 0 if ok else 1
 
 
@@ -905,6 +973,12 @@ def main(argv=None, inp=None, out=None, env=None):
     ctx = Ctx(cfg, secrets, io, paths)
     ctx.here = here
     wire(mans, here, walk, role, cfg, io)
+    miss = missing_commands([c for c in mans if c["name"] in here])
+    if miss:                                           # before the questions: a check may need them (Olaf's build)
+        pkgs = sorted(set(miss.values()))
+        io.warn(f"not installed: {', '.join(sorted(miss))}")
+        if io.yesno("apt", f"Install {' '.join(pkgs)} with apt?", True):
+            _root_cmd(["apt-get", "install", "-y", "-q", *pkgs], a.dry_run, io)
     for c in walk:
         ctx.component = c["name"]
         io.say(f"{c['name']}: {c['summary']}")
@@ -926,7 +1000,9 @@ def main(argv=None, inp=None, out=None, env=None):
                 except S.SetupCheckFailed as e:
                     io.warn(str(e))
 
-    admin_token(role, secrets, io)
+    link(mans, here, cfg, io)
+    for name in shared_names(mans, here):
+        shared_token(name, role, secrets, io)
     try:
         cfg.validate()
     except vc.ContractError as e:
@@ -940,17 +1016,14 @@ def main(argv=None, inp=None, out=None, env=None):
     state = {**state, "role": role, "components": sorted(here),
              "updated": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")}
     _atomic(paths.state, json.dumps(state, indent=1, sort_keys=True) + "\n")
-    miss = missing_commands([c for c in mans if c["name"] in here])
-    if miss:
-        pkgs = sorted(set(miss.values()))
-        io.warn(f"not installed: {', '.join(sorted(miss))}")
-        if io.yesno("apt", f"Install {' '.join(pkgs)} with apt?", True):
-            _root_cmd(["apt-get", "install", "-y", "-q", *pkgs], a.dry_run, io)
-    install_extras(mans, here, paths, io, a.dry_run)
+    install_extras(mans, here, paths, io, a.dry_run, cfg)
     install_system_files(ctx.system_files, io, a.dry_run)
-    install_units(mans, here, [c for c in mans if c["name"] in here] if not named else walk, dropped, cfg, paths, io,
-                  a.dry_run)
-    io.say("Done")
+    units = [c for c in mans if c["name"] in here] if not named else walk
+    wait = waiting(units, ctx)
+    install_units(mans, here, units, dropped, cfg, paths, io, a.dry_run, wait, before)
+    io.say("Done" if not wait else "Done, but not everything runs yet")
+    for n, why in wait.items():
+        io.warn(f"{n} {why}")
     io.note("Later: needlestack setup NAME (one component), --status, --list. Docs: docs/setup.md")
     return 0
 

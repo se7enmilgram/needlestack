@@ -72,6 +72,11 @@
           "default": false,
           "description": "An optional component's answer on a first run."
         },
+        "follows": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "description": "An optional component that goes with another: its \"run it here?\" answer defaults to yes when that one runs here (on a first run, or when that one is new here). The publisher follows public: it writes the site public serves."
+        },
         "enable": {
           "$ref": "#/$defs/key",
           "description": "A boolean key set true when it runs here and false when it's dropped."
@@ -94,12 +99,44 @@
           },
           "description": "pip extras (pyproject optional-dependencies) it needs."
         },
+        "extras_when": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "pip extras it needs only for some answers: extra = a `when` expression (shazam when it's one of the recognizers)."
+        },
         "commands": {
           "type": "object",
           "additionalProperties": {
             "type": "string"
           },
           "description": "Programs it runs, each with the Debian package that has it (command = package)."
+        },
+        "places": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/key"
+          },
+          "description": "Keys whose default is an absolute path outside /data (a Compose mount such as /hls): under setup they go in the data directory, <data>/<the default's last part>."
+        },
+        "links": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/key"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/key"
+          },
+          "description": "Another component's key = one of this component's keys, set when both run on this machine (public serves hls's directory: public.hls_dir = hls.dir)."
+        },
+        "shared_secrets": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]*$"
+          },
+          "description": "Tokens every machine of the install shares, like the admin token: made on the first machine, pasted on the others, shown by fingerprint only."
         },
         "notes": {
           "type": "array",
@@ -110,6 +147,10 @@
         },
         "run": {
           "$ref": "#/$defs/run"
+        },
+        "ready": {
+          "$ref": "#/$defs/ref",
+          "description": "fn(ctx) -> None when it can start, else what's left (a sentence starting 'not started: '). Its unit is written but not started until it is ready, and setup says so when it's done."
         },
         "ask": {
           "type": "array",

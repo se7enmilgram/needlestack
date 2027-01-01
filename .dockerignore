@@ -5,3 +5,8 @@
 tests
 docs
 *.egg-info
+secrets.env
+needlestack.toml
+data
+console-data
+.env

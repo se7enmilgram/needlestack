@@ -6,6 +6,7 @@ summary = "Publishes the catalog as a site: to a directory public serves, and/or
 section = "publisher"
 roles = ["single", "server"]
 optional = true
+follows = "public"                     # it writes the site public serves
 enable = "publisher.enabled"
 needs = ["catalog"]
 commands = { git = "git" }
@@ -14,8 +15,8 @@ run = { module = "needlestack.publisher", port = 8099 }
 [[component.ask]]
 key = "publisher.page"
 kind = "text"
-prompt = "The page's folder (index.html and scripts; empty = targets keep their own)"
-check = "needlestack.setup.checks:directory"
+prompt = "The page's folder (index.html and scripts; empty = the page Needlestack ships; none = targets keep their own)"
+check = "needlestack.publisher.setup_checks:page"
 
 [[component.ask]]
 key = "publisher.targets"

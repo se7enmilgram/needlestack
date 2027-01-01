@@ -20,6 +20,26 @@ def test_empty_config_is_the_zero_setup_default():
 def test_example_toml_loads():
     c = vc.load_config(ROOT / "needlestack.example.toml")
     assert c["identifier"]["recognizers"] == ["shazam"] and c["catalog"]["handful"] == 3
+    d = vc.load_config({})
+    assert c["urls"]["stream"].endswith(":8092/stream.mp3") and c["urls"]["stream"].split(":")[-1] == d["urls"]["stream"].split(":")[-1]
+    assert c["urls"]["capture"].endswith(":8084")
+    assert c["capture"]["device"] == "turntable"          # the dsnoop share setup writes (decision 108)
+
+
+def test_example_toml_commented_sections_load_too():
+    """Every commented-out optional section is valid once uncommented, and names secrets the way setup does."""
+    import re
+    import tomllib
+    text = (ROOT / "needlestack.example.toml").read_text()
+    lines = [re.sub(r"^# ?", "", ln) for ln in text.splitlines()
+             if ln.startswith("# [") or re.match(r"^# [a-z_]+ *=", ln)]
+    doc = tomllib.loads("\n".join(lines))
+    plain = tomllib.loads(text)
+    for k, v in doc.items():                               # merge: a commented key may sit under a live section
+        plain.setdefault(k, {}).update(v)
+    c = vc.load_config(plain)
+    assert c["ha"]["now_playing"] == "env:NEEDLESTACK_HA_NOW_PLAYING"    # ha/setup.toml's name
+    assert c["intake"]["reader"]["kind"] == "openai_compat"
 
 
 def test_partial_section_keeps_other_defaults():

@@ -14,7 +14,11 @@ It doesn't print them.
 
 | Credential | Needed for | Where to get it | `./setup.sh ...` | Checked by |
 |---|---|---|---|---|
-| `NEEDLESTACK_ADMIN_TOKEN` | the CLI and admin API | generated on the machine | any run (automatic) | |
+| `NEEDLESTACK_ADMIN_TOKEN` | the CLI and admin API | generated on the first machine; pasted on the others | any run (automatic) | |
+| `NEEDLESTACK_PUBLIC_TOKEN` | web-api believing the public component (listener addresses, listener events; not an admin token, [public.md](public.md)) | generated where public runs; the same on public's and web-api's machine | `public` (automatic) | |
+| `NEEDLESTACK_PURGE_TOKEN` | purging a CDN in front of public (`[public.purge] kind = "fastly"`) | Fastly → Account → API tokens: a token with the `purge_select` scope, limited to that one service | `public`, only with `fastly` | not checked: a test purge would purge |
+| `NEEDLESTACK_INTAKE_API_KEY` | a hosted vision API reading intake photos (`[intake.reader] api_key_env`; a local server needs none) | the API's provider | `intake`, only with `openai_compat` | listing the server's models |
+| `NEEDLESTACK_ICECAST_ADMIN_PASSWORD` | only with an Icecast mount instead of the stream component: stream titles (`[outputs] stream_titles` with `target = "icecast"`) and listener counts (`[public] stream_readers = "icecast"`) | your Icecast server's admin password | not asked: add it to `secrets.env` by hand | |
 | `NEEDLESTACK_CONSOLE_PASSPHRASE` | logging in to the console | your choice (long); without it the console takes the admin token | `console` | |
 | `NEEDLESTACK_DISCOGS_TOKEN` | Discogs links, imports, lookups | discogs.com → Settings → Developers → *Generate new token* | `catalog` | asking Discogs whose token it is |
 | `NEEDLESTACK_MQTT_PASSWORD` (+ user in `outputs.events.mqtt` or `[mqtt] broker`) | events → MQTT, the MQTT device | a new broker user that may publish under one prefix (see below) | `outputs`, `mqtt` | an MQTT login (CONNECT/DISCONNECT): nothing is published |
@@ -43,4 +47,5 @@ network* on. Each event arrives as the JSON body (`trigger.json` in the automati
 1. Make a new credential, then run its component again (`./setup.sh catalog`, `./setup.sh outputs`).
 2. Revoke the old one where it was issued.
 
-To replace the admin token, delete its line from `secrets.env` and run `./setup.sh --yes`.
+To replace the admin token (or the public token), delete its line from `secrets.env` and run `./setup.sh --yes`, then
+copy the new line to the install's other machines.
