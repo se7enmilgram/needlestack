@@ -11,6 +11,11 @@ def olaf_suggest(ctx):
     return str(ctx.paths.data / "olaf")
 
 
+def audio_suggest(ctx):
+    """One machine without the stream component: listen to the input itself."""
+    return "device" if ctx.role == "single" and "stream" not in ctx.here else None
+
+
 def _has_build(d):
     return d.is_dir() and bool(list(d.glob("libolaf*"))) and bool(list(d.glob("olaf_cffi*")))
 
@@ -40,15 +45,18 @@ def olaf_dir(value, ctx, build=None):
 
 def _build(d, ctx, build=None):
     from needlestack.identifier import olaf_build as ob
-    if ctx.offline:
-        raise SetupCheckFailed(f"{d} has no Olaf build, and building one fetches {ob.OLAF_REPO} (setup is offline)")
-    if not ctx.io.yesno("identifier.olaf_dir:build",
-                        f"Build Olaf {ob.OLAF_COMMIT} into {d} now? (fetches {ob.OLAF_REPO}; a few minutes)", True):
+    src, repo = ctx.paths.data / "src/Olaf", ctx.paths.olaf_src or ob.OLAF_REPO
+    if ctx.offline and not ctx.paths.olaf_src and not (src / ".git").is_dir():
+        raise SetupCheckFailed(f"{d} has no Olaf build, and building one fetches {ob.OLAF_REPO} (setup is offline): "
+                               "give setup a copy of Olaf's repository with --olaf-src DIR (docs/minimal.md)")
+    where = f"from {repo}" if ctx.paths.olaf_src else ("from " + str(src) if (src / ".git").is_dir() else f"fetches {repo}")
+    if not ctx.io.yesno("identifier.olaf_dir:build", f"Build Olaf {ob.OLAF_COMMIT[:12]} into {d} now? ({where}; a few minutes)", True):
         raise SetupCheckFailed(f"{d} has no Olaf build: answer yes to build it, or give a directory that has one")
     need = ob.missing()
     if need:
         raise SetupCheckFailed(f"building Olaf needs {' '.join(need)}: sudo apt-get install {' '.join(need)}")
     try:
-        (build or ob.build)(d, ctx.paths.data / "src/Olaf", python=str(ctx.paths.python), log=ctx.note)
+        (build or ob.build)(d, src, python=str(ctx.paths.python), log=ctx.note, repo=repo, offline=ctx.offline,
+                            wheels=ctx.paths.wheels)
     except (ob.BuildFailed, OSError) as e:
         raise SetupCheckFailed(f"the Olaf build failed: {e}")

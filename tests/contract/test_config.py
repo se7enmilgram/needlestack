@@ -68,5 +68,5 @@ def test_auto_commit_without_a_recognizer_is_inert_but_allowed():
 def test_sources_are_an_ordered_preference():
     c = vc.load_config({"catalog": {"lookups": ["discogs", "musicbrainz"], "artwork": ["apple", "musicbrainz"]}})
     assert c["catalog"]["lookups"][0] == "discogs" and c["catalog"]["artwork"][0] == "apple"
-    assert not vc.is_valid("config", {"catalog": {"lookups": []}})
+    assert vc.is_valid("config", {"catalog": {"lookups": [], "artwork": []}})      # none: details typed by hand (docs/minimal.md)
     assert not vc.is_valid("config", {"catalog": {"artwork": ["musicbrainz", "musicbrainz"]}})

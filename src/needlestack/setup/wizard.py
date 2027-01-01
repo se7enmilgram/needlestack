@@ -9,11 +9,15 @@
     --yes            keep the current answer to every question
     --answers FILE   answers by id (a TOML or JSON table: key, env name, component:NAME, test:NAME.ID, url:NAME, role)
     --dry-run        change nothing outside the config directory: print the systemd and pip steps instead
+    --offline        reach nothing outside this machine: no checks that call out, no fetching Olaf, apt off by default
+    --wheels DIR     pip installs from these wheels only (--no-index), for an offline install (docs/minimal.md)
+    --olaf-src DIR   a copy of Olaf's git repository to build the identifier's engine from, instead of fetching it
     --config FILE    the needlestack.toml to update (default: NEEDLESTACK_CONFIG, else <config dir>/needlestack.toml)
 
 needlestack.toml is updated in place: only the keys asked about change, comments and hand edits stay. Secrets go to
 secrets.env (mode 600) and the config names them (env:NAME). The config directory is NEEDLESTACK_CONF_DIR
-(~/.config/needlestack), the data directory NEEDLESTACK_DATA_DIR (~/.local/share/needlestack)."""
+(~/.config/needlestack), the data directory NEEDLESTACK_DATA_DIR (~/.local/share/needlestack). --offline, --wheels and
+--olaf-src can be given as NEEDLESTACK_SETUP_OFFLINE=1, NEEDLESTACK_WHEELS and NEEDLESTACK_OLAF_SRC."""
 from __future__ import annotations
 
 import argparse
@@ -54,6 +58,8 @@ class Paths:
         self.python = Path(env.get("NEEDLESTACK_VENV") or sys.prefix) / "bin" / "python"
         self.repo = Path(env["NEEDLESTACK_REPO"]) if env.get("NEEDLESTACK_REPO") else None
         self.offline = env.get("NEEDLESTACK_SETUP_OFFLINE") == "1"
+        self.wheels = Path(env["NEEDLESTACK_WHEELS"]) if env.get("NEEDLESTACK_WHEELS") else None   # pip: these only
+        self.olaf_src = Path(env["NEEDLESTACK_OLAF_SRC"]) if env.get("NEEDLESTACK_OLAF_SRC") else None
         self.asound = Path(env.get("NEEDLESTACK_ASOUND_CONF") or "/etc/asound.conf")      # decision 108 (tests move it)
 
 
@@ -65,6 +71,12 @@ def _atomic(path, text, mode=None):
     if mode is not None:
         os.chmod(tmp, mode)
     os.replace(tmp, path)
+
+
+def pip_install(paths, *args):
+    """pip install, from the wheelhouse only when there is one (an offline install)."""
+    index = ["--no-index", "--find-links", str(paths.wheels)] if paths.wheels else []
+    return [str(paths.python), "-m", "pip", "install", "-q", *index, *args]
 
 
 # ---------- questions ----------
@@ -240,6 +252,7 @@ class Ctx:
         self.offline = paths.offline
         self.component = ""
         self.here = set()
+        self.role = "single"
         self.system_files = []                       # (file in the config dir, where it goes): installed with the units
 
     def system_file(self, name, text, dest):
@@ -301,7 +314,8 @@ def ask_one(ask, cfg, secrets, io, ctx):
     default = cur
     if ask.get("suggest") and cur == cfg.default(key):
         try:
-            default = S.resolve(ask["suggest"])(ctx) or cur
+            s = S.resolve(ask["suggest"])(ctx)
+            default = cur if s is None or s == "" else s      # a suggested False (no encoder) counts
         except Exception:
             default = cur
     prompt = _prompt(ask)
@@ -622,32 +636,51 @@ def choose(mans, state, role, named, io, cfg):
 
 
 def wire(mans, here, walk, role, cfg, io):
-    """[urls]: 127.0.0.1 for what runs here; asked for what this machine's components need from elsewhere."""
-    providers = {c["url"]: c for c in mans if c.get("url")}
+    """[urls]: 127.0.0.1 for what runs here; asked for what this machine's components need from elsewhere. The needs
+    that depend on an answer (`needs_when`) are asked after their component's questions (wire_when). -> what was asked."""
     for c in mans:
         if c["name"] in here and c.get("url") and c.get("run"):
             cfg.set(f"urls.{c['url']}", _here_url(c, cfg))
     needs = sorted({n for c in walk for n in c.get("needs", [])})
     for n in needs:
-        p = providers.get(n)
-        if p and p["name"] in here:
-            continue
-        key, cur = f"urls.{n}", cfg.get(f"urls.{n}")
-        compose = cur == cfg.default(key)              # still the Compose name (http://catalog:8081): no use elsewhere
-        if role == "single" or (role == "turntable" and p is None):    # a need nobody here provides: this machine
-            default = _local(cur, cur) if compose else cur
-        else:
-            default = "" if compose else cur
-        who = f"the {p['name']} component" if p else _url_label(key, n)
-        example = _example(cfg.default(key), p)
-        v = io.ask(f"url:{n}", f"Where is {who}? (e.g. {example})", default).strip()
-        u = urllib.parse.urlsplit(v)
-        if u.scheme in ("http", "https") and u.hostname:
-            cfg.set(key, v)
-        elif not v:
-            io.warn(f"not set: [urls] {n} stays {cur}, which only works inside Compose. Run setup again to set it")
-        else:
-            io.warn(f"{v} isn't an http(s) URL: keeping {cur}")
+        ask_url(n, mans, here, role, cfg, io)
+    return set(needs)
+
+
+def needs_of(comp, cfg):
+    """A component's [urls] needs: always, and those its answers call for (needs_when)."""
+    return list(comp.get("needs", [])) + [n for n, expr in (comp.get("needs_when") or {}).items() if S.when(expr, cfg.get)]
+
+
+def wire_when(comp, asked, mans, here, role, cfg, io):
+    """The needs that depend on comp's answers (the identifier's stream, only with identifier.audio = stream)."""
+    for n in needs_of(comp, cfg):
+        if n not in asked:
+            asked.add(n)
+            ask_url(n, mans, here, role, cfg, io)
+
+
+def ask_url(n, mans, here, role, cfg, io):
+    """Where [urls] n is, unless a component on this machine provides it."""
+    p = next((c for c in mans if c.get("url") == n), None)
+    if p and p["name"] in here:
+        return
+    key, cur = f"urls.{n}", cfg.get(f"urls.{n}")
+    compose = cur == cfg.default(key)              # still the Compose name (http://catalog:8081): no use elsewhere
+    if role == "single" or (role == "turntable" and p is None):    # a need nobody here provides: this machine
+        default = _local(cur, cur) if compose else cur
+    else:
+        default = "" if compose else cur
+    who = f"the {p['name']} component" if p else _url_label(key, n)
+    example = _example(cfg.default(key), p)
+    v = io.ask(f"url:{n}", f"Where is {who}? (e.g. {example})", default).strip()
+    u = urllib.parse.urlsplit(v)
+    if u.scheme in ("http", "https") and u.hostname:
+        cfg.set(key, v)
+    elif not v:
+        io.warn(f"not set: [urls] {n} stays {cur}, which only works inside Compose. Run setup again to set it")
+    else:
+        io.warn(f"{v} isn't an http(s) URL: keeping {cur}")
 
 
 def _url_label(key, name):
@@ -732,6 +765,26 @@ def link(mans, here, cfg, io):
         for key, src in (c.get("links") or {}).items():
             if owner.get(key.split(".")[0]) in here and cfg.set(key, cfg.get(src)):
                 io.note(f"{key} = {cfg.get(src)} (the same as {src})")
+
+
+def console_components(mans, here, role, cfg):
+    """[console] components: what runs on this machine (at its status port), and on an install of several machines
+    the components elsewhere that [urls] has an address for (asked by setup, or set by hand). Not the console itself,
+    and not a stream elsewhere at another path than the component's (an Icecast mount isn't a component)."""
+    out = {c["name"]: f"http://127.0.0.1:{c['run'].get('url_port', c['run']['port'])}"
+           for c in mans if c["name"] in here and c.get("run") and c["name"] != "console"}
+    if role == "single":
+        return dict(sorted(out.items()))
+    for c in mans:
+        n = c.get("url")
+        if not n or not c.get("run") or c["name"] in here or c["name"] in out:
+            continue
+        url, default = cfg.get(f"urls.{n}"), cfg.default(f"urls.{n}")
+        u = urllib.parse.urlsplit(url or "")
+        if not url or url == default or not u.hostname or (n == "stream" and u.path != urllib.parse.urlsplit(default).path):
+            continue
+        out[c["name"]] = urllib.parse.urlunsplit((u.scheme, u.netloc, "", "", ""))
+    return dict(sorted(out.items()))
 
 
 # ---------- running them ----------
@@ -861,11 +914,12 @@ def install_extras(mans, here, paths, io, dry, cfg=None):
     if not spec:
         io.note(f"needs the extras {', '.join(extras)}: pip install 'needlestack[{','.join(extras)}]'")
         return
+    cmd = pip_install(paths, "-e", spec)
     if dry:
-        io.note(f"[dry-run] {paths.python} -m pip install -q -e '{spec}'")
+        io.note(f"[dry-run] {' '.join(cmd[:-1])} '{spec}'")
         return
-    io.note(f"installing extras: {', '.join(extras)}")
-    subprocess.run([str(paths.python), "-m", "pip", "install", "-q", "-e", spec], check=False)
+    io.note(f"installing extras: {', '.join(extras)}" + (f" (from {paths.wheels})" if paths.wheels else ""))
+    subprocess.run(cmd, check=False)
 
 
 def missing_commands(walk, which=None):
@@ -925,6 +979,9 @@ def parser():
     ap.add_argument("--yes", "-y", action="store_true")
     ap.add_argument("--answers")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--offline", action="store_true")
+    ap.add_argument("--wheels")
+    ap.add_argument("--olaf-src")
     ap.add_argument("--config")
     ap.add_argument("--status", action="store_true")
     ap.add_argument("--list", action="store_true")
@@ -935,6 +992,11 @@ def main(argv=None, inp=None, out=None, env=None):
     a = parser().parse_args(argv)
     io = IO(a.yes, _load_answers(a.answers), inp, out)
     paths = Paths(a.config, env)
+    paths.offline = paths.offline or a.offline
+    if a.wheels:
+        paths.wheels = Path(a.wheels).expanduser().resolve()
+    if a.olaf_src:
+        paths.olaf_src = Path(a.olaf_src).expanduser().resolve()
     mans = S.manifests()
     if a.list:
         for c in mans:
@@ -971,13 +1033,15 @@ def main(argv=None, inp=None, out=None, env=None):
     dropped = sorted(n for n in before - here if any(c["name"] == n and c.get("run") for c in mans))
 
     ctx = Ctx(cfg, secrets, io, paths)
-    ctx.here = here
-    wire(mans, here, walk, role, cfg, io)
+    ctx.here, ctx.role = here, role
+    asked = wire(mans, here, walk, role, cfg, io)
     miss = missing_commands([c for c in mans if c["name"] in here])
     if miss:                                           # before the questions: a check may need them (Olaf's build)
         pkgs = sorted(set(miss.values()))
         io.warn(f"not installed: {', '.join(sorted(miss))}")
-        if io.yesno("apt", f"Install {' '.join(pkgs)} with apt?", True):
+        if paths.offline:
+            io.note("offline: apt can install them only from its cache or a local mirror (docs/minimal.md)")
+        if io.yesno("apt", f"Install {' '.join(pkgs)} with apt?", not paths.offline):
             _root_cmd(["apt-get", "install", "-y", "-q", *pkgs], a.dry_run, io)
     for c in walk:
         ctx.component = c["name"]
@@ -999,8 +1063,11 @@ def main(argv=None, inp=None, out=None, env=None):
                     io.note(S.resolve(t["run"])(ctx) or "done")
                 except S.SetupCheckFailed as e:
                     io.warn(str(e))
+        wire_when(c, asked, mans, here, role, cfg, io)
 
     link(mans, here, cfg, io)
+    if "console" in here and cfg.set("console.components", console_components(mans, here, role, cfg)):
+        io.note(f"the console shows: {', '.join(cfg.get('console.components')) or 'nothing else'}")
     for name in shared_names(mans, here):
         shared_token(name, role, secrets, io)
     try:

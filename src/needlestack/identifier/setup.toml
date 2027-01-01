@@ -6,11 +6,13 @@ summary = "Hears the turntable: plays, tracks, and which record is on"
 section = "identifier"
 roles = ["single", "turntable"]
 url = "identifier"
-needs = ["web_api", "catalog", "prints", "stream"]
+needs = ["web_api", "catalog", "prints"]
+needs_when = { stream = "identifier.audio == 'stream'" }   # the input itself ([capture] device) needs no stream
 extras = ["identifier"]
 extras_when = { shazam = "'shazam' in identifier.recognizers" }   # the opt-in recognizer's client
 commands = { git = "git", make = "make", gcc = "gcc", python3-config = "python3-dev" }   # building Olaf (python3-dev: Python's headers)
-notes = ["Olaf (the print engine, AGPL-3.0) isn't shipped with Needlestack: setup builds a pinned commit (needs git, make, gcc, python3-dev)."]
+notes = ["Olaf (the print engine, AGPL-3.0) isn't shipped with Needlestack: setup builds a pinned commit (needs git, make, gcc, python3-dev).",
+         "Offline: give setup a copy of Olaf's repository with --olaf-src DIR (docs/minimal.md)."]
 ready = "needlestack.identifier.setup_checks:ready"   # no Olaf build: its unit waits
 run = { module = "needlestack.identifier.server", port = 8082, after = ["prints", "capture"], nice = 5 }
 
@@ -18,6 +20,7 @@ run = { module = "needlestack.identifier.server", port = 8082, after = ["prints"
 key = "identifier.audio"
 kind = "choice"
 prompt = "Listen to the stream ([urls] stream) or the input itself ([capture] device)"
+suggest = "needlestack.identifier.setup_checks:audio_suggest"   # device on one machine with no stream
 
 [[component.ask]]
 key = "identifier.olaf_dir"

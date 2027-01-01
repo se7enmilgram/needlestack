@@ -89,6 +89,12 @@ def level_test(ctx, seconds=5):
     return f"peak {x['peak_db']} dBFS, average {x['rms_db']} dBFS: {x['advice']}"
 
 
+def encode_suggest(ctx):
+    """Encode for the stream component when it runs here, or may run on another machine of the install; a single
+    machine without it has nothing to encode for."""
+    return "stream" in ctx.here or ctx.role != "single"
+
+
 def side_state(ctx):
     """Where the identifier writes its side state for the recorder: <data>/side.json."""
     return str(ctx.paths.data / "side.json")

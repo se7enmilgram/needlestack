@@ -571,7 +571,6 @@
         "lookups": {
           "type": "array",
           "uniqueItems": true,
-          "minItems": 1,
           "default": [
             "musicbrainz"
           ],
@@ -589,7 +588,6 @@
         "artwork": {
           "type": "array",
           "uniqueItems": true,
-          "minItems": 1,
           "default": [
             "musicbrainz"
           ],

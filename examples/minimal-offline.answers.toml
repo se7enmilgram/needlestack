@@ -1,0 +1,43 @@
+# A minimal, offline install on one machine (docs/minimal.md):
+#
+#   ./setup.sh --answers examples/minimal-offline.answers.toml
+#   ./setup.sh --offline --wheels /media/usb/wheels --olaf-src /media/usb/Olaf --answers examples/minimal-offline.answers.toml
+#
+# One Raspberry Pi hears the turntable and names what plays from your own fingerprints only. Records are catalogued
+# from photos in the console's Intake page, typed in by hand. Nothing streams, nothing is archived, and nothing at
+# run time talks to anything outside this machine. Setup still asks what only you know: the site's name and time zone,
+# which input is the turntable (and whether to share it), the level test, and the console's passphrase.
+# The result looks like examples/minimal-offline.needlestack.toml.
+
+role = "single"
+
+# What runs: web-api, catalog, prints, capture, identifier (always, on a single machine), intake and the console.
+"component:stream" = false      # no MP3 stream, so no public page, HLS or relay to read it
+"component:public" = false
+"component:publisher" = false
+"component:hls" = false
+"component:relay" = false
+"component:recorder" = false    # no archiving
+"component:archive" = false
+"component:sessions" = false
+"component:outputs" = false     # no webhooks, no MQTT, no Home Assistant
+"component:ha" = false
+"component:mqtt" = false
+"component:panel" = false       # the touch screen: true if you have one
+"component:intake" = true
+"component:console" = true
+
+# capture: no encoder (nothing reads /encoded.mp3 without the stream)
+"capture.encode" = false
+
+# identifier: the input itself, your own prints only (no recognizer), Olaf built here
+"identifier.audio" = "device"
+"identifier.recognizers" = []
+"identifier.olaf_dir:build" = true
+
+# catalog: no online sources; you type the details and add your own covers
+"catalog.lookups" = []
+"catalog.artwork" = []
+
+# intake: you read the label and type what it says (no vision model)
+"intake.reader.kind" = "manual"
