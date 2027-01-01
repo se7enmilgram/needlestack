@@ -76,11 +76,11 @@ def test_post_event_responses(server):
 
 
 def test_events_page_contract(server):
-    _, base = server()
+    api, base = server()
     publish_evening(base)
     code, _, raw = call(base, "/events?since=5&limit=3")
     page = json.loads(raw)
-    assert code == 200 and vc.is_valid("api#/$defs/events_page", page)
+    assert code == 200 and vc.is_valid("api#/$defs/events_page", page) and page["log"] == api.log.log_id
     assert [e["seq"] for e in page["events"]] == [6, 7, 8]
     assert call(base, "/events?limit=5000")[0] == 422
 
@@ -91,7 +91,7 @@ def test_sse_backlog_then_live_with_resume(server):
     req = urllib.request.Request(base + "/events", headers={"Accept": "text/event-stream", "Last-Event-ID": "40"})
     got = []
     with urllib.request.urlopen(req, timeout=5) as r:
-        assert r.headers["Content-Type"].startswith("text/event-stream")
+        assert r.headers["Content-Type"].startswith("text/event-stream") and r.headers["X-Event-Log"]
         total = len(scenario.evening())
         live = {"v": 1, "type": "listeners.changed", "source": "web-api", "data": {"count": 7}}
         threading.Timer(0.3, lambda: call(base, "/events", live)).start()

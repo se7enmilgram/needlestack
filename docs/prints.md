@@ -113,8 +113,15 @@ played while the store is down is named by the recognizer or not at all.
 The library is one SQLite file (`fingerprints.db` in `[prints] data`): `sides` and `side_tracks` (what each record side
 holds), `plays` and `play_tracks` (every play and where its songs sit; a play id is a row of `plays`), `fingerprints`,
 `held_fingerprints` and `hash_counts` (the prints), `play_keys` (openPlay keys and batches), `outbox` (events not yet
-sent), `id_log`, `segment_stats` and `meta`. `meta` carries the schema version; the store refuses a database of any
-other schema rather than change it in place.
+sent), `id_log`, `segment_stats` and `meta`. `meta` carries the schema version (2); the store refuses a database of
+any other schema rather than change it in place.
+
+**Play ids are never reused.** Every other component keys on a play id forever (catalog counts and questions, the
+archive's take files), so `plays.id` is AUTOINCREMENT (purging the newest play doesn't free its id), and the highest id
+ever handed out is also written beside the database, in `<db>.highwater` (one number, rewritten as each play is
+opened). Backups copy only the database, so after a restore the file is still ahead; on start the store numbers new
+plays above the larger of the two. Leave the file in place when restoring; if it is lost, the database's own counter
+is used.
 
 ## <a id="tunables"></a>Tunables
 

@@ -359,7 +359,8 @@ class CatalogStore:
         return {k: r[k] for k in r.keys()}
 
     def questions(self, status="open", play_id=None):
-        q, args = "SELECT * FROM questions WHERE status = ?", [status]
+        """status None: every question, whatever became of it."""
+        q, args = "SELECT * FROM questions WHERE coalesce(?, status) = status", [status]
         if play_id is not None:
             q, args = q + " AND play_id = ?", args + [play_id]
         return [{k: r[k] for k in r.keys()} for r in self.db.execute(q + " ORDER BY created, id", args)]

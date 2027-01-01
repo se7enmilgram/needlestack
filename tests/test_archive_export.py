@@ -3,6 +3,7 @@ can't be split."""
 import json
 import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -279,3 +280,30 @@ def test_ffmpeg_fades_the_ends_it_is_asked_to(tmp_path):
                                      capture_output=True, check=True).stdout, np.int16).astype(float)
     assert abs(len(x) / 44100 - 3.0) < 0.01
     assert np.abs(x[:20]).max() < 0.05 * np.abs(x[44100:44200]).max() and np.abs(x[-20:]).max() < 0.05 * np.abs(x[44100:44200]).max()
+
+
+def test_one_failed_encode_skips_that_file_and_the_rest_still_go(tmp_path):
+    takes = [take(214, "rg:galaxy", "A"), take(213, "rg:galaxy", "B"), take(9, "rg:lp", "A", trim=None)]
+    run(tmp_path, takes)
+    B = "War/Galaxy (1977)/02 - Galaxy (Instrumental).flac"
+    old = (tmp_path / "lib" / B).read_bytes()
+    calls, logs = [], []
+
+    def writer(src, dest, trim, tags):
+        calls.append(Path(src).name)
+        dest.write_bytes(b"half")
+        if calls[-1] == "take-223.flac":
+            raise subprocess.CalledProcessError(1, "ffmpeg")
+        dest.write_bytes(b"fLaC2")
+    ex = Exporter(tmp_path / "lib", writer=writer, fetch=lambda s: b"\xff\xd8jpeg", log=logs.append)
+    better = [take(224, "rg:galaxy", "A"), take(223, "rg:galaxy", "B"), take(9, "rg:lp", "A", trim=None)]
+    renamed = json.loads(json.dumps(CATALOG))
+    renamed["albums"][1]["title"] = "Back in Black"                   # a removal in the same run still happens
+    rep = ex.run([(tmp_path / t["audio"]["file"], t) for t in better], renamed, catalog_src=str(tmp_path / "c.json"))
+    assert (rep["written"], rep["failed"], rep["removed"], rep["failures"]) == (2, 1, 1, [B])
+    assert calls == ["take-224.flac", "take-223.flac", "take-9.flac"] and any("not written" in m for m in logs)
+    assert (tmp_path / "lib" / B).read_bytes() == old and not any(".part" in f for f in files(tmp_path))
+    assert "AC_DC/Back in Black/01 - Side A_ Hells Bells _ Shoot to Thrill.flac" in files(tmp_path)
+    state = json.loads((tmp_path / "lib/.needlestack-export.json").read_text())
+    rep = ex.run([(tmp_path / t["audio"]["file"], t) for t in better], renamed, catalog_src=str(tmp_path / "c.json"))
+    assert B in state["files"] and calls[-1] == "take-223.flac" and rep["failed"] == 1   # tried again next run

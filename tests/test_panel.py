@@ -415,3 +415,15 @@ def test_feed_source_starts_from_now_and_follows_its_seq():
 def test_feed_source_start_unreachable_is_none():
     from needlestack.panel.feed import FeedSource
     assert FeedSource("http://x", call=lambda *a, **k: (502, None)).start() is None
+
+
+def test_feed_source_carries_on_after_web_api_restarts_with_another_log():
+    page = {"events": [], "last_seq": 5, "oldest_seq": 1, "log": "a"}
+    from needlestack.panel.feed import FeedSource
+    src = FeedSource("http://x", call=lambda base, method, path, *a, **k: (200, page))
+    src.since = 9                                     # past the end of the log it now holds
+    assert src.poll() == [] and src.since == 5
+    page.update(events=[{"seq": 6}], last_seq=6)
+    assert src.poll() == [{"seq": 6}]
+    page.update(events=[{"seq": 1}], last_seq=1, log="b")
+    assert src.poll() == [] and src.since == 1

@@ -106,3 +106,70 @@ def test_needs_are_declared():
     assert need_of(w) == "every"
     f = OutputsFollower(Feed([]), [w])
     assert f.needs_every()
+
+
+def test_a_restored_web_api_log_is_followed_without_skipping(tmp_path):
+    """Restoring web-api's backup (docs/backups.md): seq carries on above everything handed out (the high-water
+    file), so a follower past the restored copy's end still reads what comes next."""
+    import os
+    import shutil
+    from needlestack.webapi.eventlog import EventLog
+    p = str(tmp_path / "events.sqlite3")
+    log = EventLog(p)
+    pub = lambda n: log.publish({"v": 1, "type": "listeners.changed", "source": "public", "data": {"count": n, "where": []}})
+    for i in range(3):
+        pub(i)
+    log._db.execute("PRAGMA wal_checkpoint(FULL)")
+    shutil.copy(p, p + ".bak")
+    for i in range(3):
+        pub(i)
+    got, pos = Got(), FilePosition(tmp_path / "cursor.json")
+    Follower(lambda s, l=500: log.since(s, l), [got], pos, first="start").step()
+    assert got.seen == [1, 2, 3, 4, 5, 6]
+    log.close()
+    for s in ("-wal", "-shm"):
+        if os.path.exists(p + s):
+            os.remove(p + s)
+    shutil.copy(p + ".bak", p)
+    log = EventLog(p)
+    for i in range(3):
+        pub(10 + i)
+    got.seen.clear()
+    f = Follower(lambda s, l=500: log.since(s, l), [got], FilePosition(tmp_path / "cursor.json"), first="start")
+    f.step()
+    assert got.seen == [7, 8, 9] and f.error is None
+
+
+class LogFeed(Feed):
+    def __init__(self, events, log="a", last=None):
+        super().__init__(events)
+        self.log, self.last = log, last
+
+    def __call__(self, since, limit=500):
+        page = super().__call__(since, limit)
+        return {**page, "log": self.log, **({"last_seq": self.last} if self.last is not None else {})}
+
+
+def test_a_new_log_is_read_from_its_start_and_the_log_id_is_kept(tmp_path):
+    logs, got = [], Got()
+    pos = FilePosition(tmp_path / "c.json")
+    f = Follower(LogFeed([ev(1), ev(2), ev(3)]), [got], pos, first="end", name="x", log=logs.append)
+    f.step()
+    assert json.loads((tmp_path / "c.json").read_text()) == {"since": 3, "log": "a"}
+    f.fetch = LogFeed([ev(1), ev(2)], log="b")             # web-api's database was replaced
+    f.step()
+    assert got.seen == [1, 2] and logs[-1] == "x: web-api's event log changed (a -> b); reading it from its start"
+    assert json.loads((tmp_path / "c.json").read_text()) == {"since": 2, "log": "b"}
+
+
+def test_a_position_past_the_end_of_the_same_log_moves_back(tmp_path):
+    logs, got = [], Got()
+    kv = {"feed_seq": "9", "feed_log": "a"}
+    pos = KvPosition(kv.get, kv.__setitem__)
+    feed = LogFeed([ev(1), ev(2), ev(3)])
+    f = Follower(feed, [got], pos, name="x", log=logs.append)
+    f.step()
+    assert got.seen == [] and kv["feed_seq"] == "3" and "past the event log's end (3)" in logs[-1]
+    feed.events.append(ev(4))
+    f.step()
+    assert got.seen == [4]

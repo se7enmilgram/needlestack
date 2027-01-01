@@ -212,7 +212,7 @@ class Exporter:
         files, covers = st.get("files", {}), st.get("covers", {})
         splits, cache = self._splits(manifests, catalog, st.get("splits", {}))
         jobs, skipped = plan(manifests, catalog, splits)
-        report = {"written": 0, "unchanged": 0, "removed": 0, "skipped": len(skipped), "covers": 0,
+        report = {"written": 0, "unchanged": 0, "removed": 0, "skipped": len(skipped), "covers": 0, "failed": 0,
                   "split": sum(1 for r in splits.values() if r.get("songs")),
                   "whole": sum(1 for j in jobs.values() if "not split:" in j["tags"]["COMMENT"]),
                   "estimated": sum(1 for r in splits.values() for sg in r.get("songs", []) if sg["cut"] == "estimated")}
@@ -224,8 +224,16 @@ class Exporter:
                 continue
             dest.parent.mkdir(parents=True, exist_ok=True)
             tmp = dest.with_name(f".{dest.name}.part")
-            self.writer(job["src"], tmp, job["trim"], job["tags"])
-            os.replace(tmp, dest)
+            try:
+                self.writer(job["src"], tmp, job["trim"], job["tags"])
+                os.replace(tmp, dest)
+            except Exception as e:                              # one bad take: the rest of the library still goes
+                tmp.unlink(missing_ok=True)
+                self.log(f"archive export: {rel} not written ({type(e).__name__}: {e}); its old file stays, next run "
+                         "tries again")
+                report["failed"] += 1
+                report.setdefault("failures", []).append(rel)
+                continue
             files[rel] = job["sig"]
             report["written"] += 1
         for rel in [r for r in files if r not in jobs]:          # its side moved, was renamed or left the catalog
@@ -258,7 +266,8 @@ class Exporter:
         tmp = self.out / f"{STATE}.tmp"
         tmp.write_text(json.dumps({"files": files, "covers": covers, "splits": cache}, indent=1, sort_keys=True))
         os.replace(tmp, self.out / STATE)
-        self.log(f"archive export: {report['written']} file(s) written, {report['unchanged']} unchanged, "
+        self.log(f"archive export: {report['written']} file(s) written, {report['failed']} failed, "
+                 f"{report['unchanged']} unchanged, "
                  f"{report['removed']} removed, {report['covers']} cover(s); {report['split']} side(s) split into songs "
                  f"({report['estimated']} cut(s) estimated), {report['whole']} multi-song side(s) kept whole; {report['skipped']} best "
                  "take(s) not in the catalog yet")

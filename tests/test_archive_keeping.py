@@ -155,3 +155,17 @@ def test_the_loop_ticks_at_start_then_on_a_wake(tmp_path):
             break
         threading.Event().wait(0.01)
     assert f.calls.count(("settle",)) == 2 and k.last["keep"]["why"] == "asked for"
+
+
+def test_an_export_that_could_not_write_some_files_is_yellow(tmp_path):
+    root = tmp_path / "archive"
+    root.mkdir()
+    f = Fake(gate=(True, "changed"))
+    f.export = lambda *a, **k: {"written": 2, "failed": 1, "failures": ["War/Galaxy/02 - B.flac"], "removed": 0}
+    svc = server.ArchiveService(cfg(root, library=str(tmp_path / "lib")), clock=lambda: NOW)
+    svc.keeping = keeping(root, f, library=str(tmp_path / "lib"))
+    svc.keeping.once()
+    st = server.component(svc, every_s=0).status()
+    assert st["active"]["state"] == "yellow" and "couldn't write 1 file(s) (e.g. War/Galaxy/02 - B.flac)" in \
+        st["active"]["reason"]
+    assert "2 written, 1 failed" in {d["label"]: d["value"] for d in st["details"]}["last export"]

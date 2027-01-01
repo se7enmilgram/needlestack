@@ -305,3 +305,23 @@ def test_catalog_and_web_api_together(tmp_path):
     finally:
         wsrv.shutdown()
         wsrv.server_close()
+
+
+@pytest.mark.parametrize("ans", [None, "skip"])
+def test_a_replayed_log_changes_nothing(tmp_path, ans):
+    """web-api's log changed (a new log id): the follower reads it again from its start. Events the catalog already
+    holds (same seq) count once, and a question is not asked again, answered or not."""
+    svc, out, _ = make(tmp_path)
+    own(svc)
+    src = upstream()
+    FeedFollower(svc, src.since).step()
+    if ans:
+        svc.answerQuestion("q-1", {"answer": ans})
+    svc.flush()
+    plays, n_out, n_feed = svc.plays(), len(out.log), len(svc.store.feed_all())
+    src.log_id = "another-log"
+    f = FeedFollower(svc, src.since, log=lambda m: None)
+    assert f.step() == len(src.log) and svc.store.kv_get("feed_log") == "another-log"
+    svc.flush()
+    assert svc.plays() == plays and len(svc.store.feed_all()) == n_feed
+    assert [e["type"] for e in out.log[n_out:]] == [] and len(svc.listQuestions()[1]["questions"]) == (0 if ans else 1)

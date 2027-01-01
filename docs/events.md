@@ -10,8 +10,13 @@ Contract: [`contracts/schemas/event.schema.json`](../contracts/schemas/event.sch
 ```
 
 - `seq` is assigned by **web-api** when it accepts the event (`POST /events`): strictly increasing, never reused, even
-  after retention purges. Consumers resume with `GET /events?since=<seq>`; if `since < oldest_seq - 1` they missed
-  events and refetch `GET /now`.
+  after retention purges or restoring an older backup of web-api (the highest seq is also kept in
+  `events.sqlite3.highwater` beside the database). Consumers resume with `GET /events?since=<seq>`; if
+  `since < oldest_seq - 1` they missed events and refetch `GET /now`.
+- Every events page carries `log`, the event log's id (made with web-api's database; the SSE response has it as
+  `X-Event-Log`). A new id is a different log: the shared follower (`needlestack.follow`) keeps the id with its
+  position and, when it changes, reads the new log from its start. A position past `last_seq` under the same id
+  moves back to `last_seq`.
 - `source` is a component (`identifier`, `catalog`, `web-api`, `cli`) or an overlay name (e.g. `ha`).
 - Producers send **strict** events (closed objects). Consumers read **tolerantly** (`needlestack.contracts.receive_event`):
   unknown fields ignored, unknown types skipped, `x-open-enum` values accepted.

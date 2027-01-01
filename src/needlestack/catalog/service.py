@@ -149,7 +149,8 @@ class CatalogService:
         t, d = ev["type"], ev["data"]
         if t in feedmod.KEEP:
             self.store.feed_put(ev)
-        if t == "play.ended" and d.get("status") == "pending" and not self.store.questions("open", d["play_id"]):
+        if t == "play.ended" and d.get("status") == "pending" and not any(    # asked once, even on a replayed feed
+                q["status"] == "open" or q["kind"] == "what_record" for q in self.store.questions(None, d["play_id"])):
             evs = self.store.feed_play(d["play_id"])
             started = next((e["ts"] for e in evs if e["type"] == "play.started"), ev["ts"])
             if not any(e["type"] == "play.labelled" for e in evs):
@@ -404,7 +405,7 @@ class CatalogService:
 
     def _which_side_question(self, play_id, r, title=None):
         """Ask which side a play was, when its song is on more than one side of r (and nobody asked yet)."""
-        if any(q["kind"] == "which_side" for q in self.store.questions("open", play_id)):
+        if any(q["kind"] == "which_side" for q in self.store.questions(None, play_id)):   # answered too: a replay
             return None
         if title is None:
             p_ = self._side_of_play(play_id)

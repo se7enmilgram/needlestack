@@ -59,6 +59,14 @@
                   "type": "string"
                 }
               }
+            },
+            "headers": {
+              "X-Event-Log": {
+                "description": "The event log's id (the same as an events page's log): SSE readers see a new log by it.",
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           }
         },

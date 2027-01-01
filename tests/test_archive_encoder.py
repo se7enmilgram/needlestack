@@ -1,6 +1,9 @@
 """Decision 107: capture's MP3 encoder (arecord | ffmpeg into a fan-out), its restarts, status and /encoded.mp3."""
 import io
 import json
+import os
+import subprocess
+import sys
 import threading
 import time
 import urllib.request
@@ -11,13 +14,42 @@ from needlestack.archive import encoder as E
 
 
 class Proc:
-    def __init__(self, out=b"", err=b""):
-        self.stdout = io.BytesIO(out)
-        self.stderr = io.BytesIO(err)
+    """A child's pipes as a real one has them: stderr is an OS pipe written by the "child" (so stderr nobody reads
+    blocks it, as it would ffmpeg), stdout the bytes given then EOF, or with hang=True nothing until kill()."""
+
+    def __init__(self, out=b"", err=b"", hang=False):
+        r, self._w = os.pipe()
+        self.stderr = os.fdopen(r, "rb")
+        self.written = threading.Event()
         self.killed = False
+        if hang:
+            so, self._so = os.pipe()
+            self.stdout = os.fdopen(so, "rb")
+        else:
+            self.stdout, self._so = io.BytesIO(out), None
+
+        def child():
+            try:
+                os.write(self._w, err)
+                self.written.set()
+            except OSError:
+                pass
+            if not hang:
+                self._close()
+        threading.Thread(target=child, daemon=True).start()
+
+    def _close(self):
+        for fd in (self._w, self._so):
+            if fd is not None:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+        self._w = self._so = None
 
     def kill(self):
         self.killed = True
+        self._close()
 
     def wait(self, t=None):
         return 0
@@ -55,6 +87,40 @@ def test_encodes_into_the_hub_and_says_why_it_stopped():
     assert got == b"x" * 10000
     assert enc.error == "alsa: device busy" and enc.running_since is None and enc.down_since is not None
     assert all(p.killed for _, p in made)
+
+
+def test_a_chatty_encoder_never_blocks_on_its_stderr():
+    """ffmpeg logging more than a pipe holds (64 KB) before its audio: stderr is read as it comes, not after exit."""
+    rec = [sys.executable, "-c", "import sys,time\nwhile True: sys.stdout.buffer.write(b'\\0'*4096); "
+                                 "sys.stdout.flush(); time.sleep(0.01)"]
+    enc_ = [sys.executable, "-c", "import sys\nfor i in range(4000): sys.stderr.write('[mp3] warning %05d\\n' % i)\n"
+                                  "sys.stderr.flush()\nwhile b := sys.stdin.buffer.read(4096):\n"
+                                  "  sys.stdout.buffer.write(b); sys.stdout.flush()"]
+    enc = E.Encoder("hw:0", popen=lambda cmd, **kw: subprocess.Popen(rec if cmd[0] == "arecord" else enc_, **kw),
+                    log=lambda m: None)
+    t = threading.Thread(target=enc.run_once, daemon=True)
+    t.start()
+    deadline = time.time() + 10
+    while enc.hub.published < 20000 and time.time() < deadline:
+        time.sleep(0.05)
+    enc.stop.set()
+    t.join(10)
+    assert enc.hub.published >= 20000
+
+
+def test_an_encoder_that_stops_sending_is_killed_and_restarted():
+    made = []
+
+    def popen(cmd, **kw):
+        p = Proc(err=b"" if cmd[0] == "arecord" else b"x" * 100000 + b"\nlast words", hang=cmd[0] != "arecord")
+        made.append(p)
+        return p
+    enc = E.Encoder("turntable", popen=popen, log=lambda m: None, read_timeout_s=0.3)
+    t = threading.Thread(target=enc.run_once, daemon=True)
+    t.start()
+    t.join(5)
+    assert not t.is_alive() and all(p.killed for p in made) and made[1].written.is_set()
+    assert enc.error == "no audio from the encoder for 0.3 s: last words" and enc.down_since is not None
 
 
 def test_restarts_with_a_growing_wait():
