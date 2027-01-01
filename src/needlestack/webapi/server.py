@@ -45,7 +45,7 @@ class WebApi:
         self.log._db.execute("CREATE TABLE IF NOT EXISTS state (k TEXT PRIMARY KEY, v TEXT NOT NULL)")
         row = self.log._db.execute("SELECT v FROM state WHERE k='now'").fetchone()
         self.now = json.loads(row[0]) if row else vc.empty_now()
-        self._lock = threading.Lock()
+        self._lock = self.log._lock               # one lock: party holds it while it publishes, so two would deadlock
         self._clients = set()
         backlog = self.all_events(self.now["seq"])
         if backlog:

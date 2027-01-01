@@ -203,3 +203,32 @@ def test_http_access_and_contract(rig):
         assert not vc.errors("now", now) and now["requests"][0]["id"] == GY
     finally:
         srv.shutdown()
+
+
+def test_guests_requesting_while_events_arrive_never_deadlock(rig):
+    """Party holds the log's lock while it publishes; publish must take that same lock, never a second one
+    (RC review 2027-01-01: two locks taken in opposite orders hung web-api for good)."""
+    api, _ = rig
+    music(api)
+    stop = threading.Event()
+
+    def guests():
+        i = 0
+        while not stop.is_set():
+            i += 1
+            api.party.add(f"198.51.100.{i % 250}", f"listener-{i}", {"record_id": JD if i % 2 else GY})
+            api.party.vote(f"198.51.100.{i % 250}", f"voter-{i}", JD)
+
+    def events():
+        for i in range(400):
+            api.publish({"v": 1, "type": "play.started", "source": "identifier", "data": {"play_id": i + 2}})
+
+    g = [threading.Thread(target=guests, daemon=True) for _ in range(3)]
+    e = threading.Thread(target=events, daemon=True)
+    for t in g + [e]:
+        t.start()
+    e.join(30)
+    stop.set()
+    for t in g:
+        t.join(30)
+    assert not e.is_alive() and not any(t.is_alive() for t in g), "web-api deadlocked"
