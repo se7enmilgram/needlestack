@@ -345,3 +345,33 @@ def test_lookups_seek_the_clips_hashes_never_scan_the_library(store):
             plan = " | ".join(r[3] for r in store.c.execute("EXPLAIN QUERY PLAN " + match_sql(rare_only, n),
                                                             [None] + [1] * n))
             assert "SEARCH f USING PRIMARY KEY (hash=?)" in plan and "SCAN f" not in plan, plan
+
+
+def _dump(st):
+    return {t: st.c.execute(f"SELECT * FROM {t} ORDER BY 1").fetchall()
+            for t in ("plays", "play_tracks", "sides", "side_tracks", "outbox", "hash_counts")}
+
+
+def test_a_failure_mid_label_leaves_nothing_half_written(store, monkeypatch):
+    pid, out = stored_play(store, "k")
+    assert out["status"] == "labelled"
+    before = [[tuple(r) for r in rows] for rows in _dump(store).values()]
+
+    def boom(*a, **k):
+        raise RuntimeError("a bug after the detach")
+    monkeypatch.setattr(store, "_label", boom)
+    with pytest.raises(RuntimeError):
+        store.label_play(pid, REC)                 # re-filing: _detach_one has already run when _label breaks
+    assert not store.c.in_transaction
+    store.query(clip(side_a(), 30, 20))            # the next call commits nothing left behind
+    assert [[tuple(r) for r in rows] for rows in _dump(store).values()] == before
+
+
+def test_the_lookup_log_is_purged_after_id_log_days(tmp_path):
+    now = [1_800_000_000.0]
+    st = PrintStore(tmp_path / "p.db", id_log_days=90, clock=lambda: now[0])
+    st.log_ids([{"source": "live", "result": "none"}])
+    now[0] += 91 * 86400
+    st.log_ids([{"source": "live", "result": "match"}])
+    st.purge()
+    assert [r[0] for r in st.c.execute("SELECT result FROM id_log")] == ["match"]

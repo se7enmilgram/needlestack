@@ -11,6 +11,7 @@ starts numbering above it, so a restored (older) database can't reuse the ids gi
 from __future__ import annotations
 
 import collections
+import contextlib
 import hashlib
 import json
 import os
@@ -103,13 +104,15 @@ def _iso(ts):
 
 
 class PrintStore:
-    def __init__(self, path, *, engine="olaf", keep=3, retain_days=180, pending_days=365, clock=time.time,
+    def __init__(self, path, *, engine="olaf", keep=3, retain_days=180, pending_days=365, id_log_days=90,
+                 clock=time.time,
                  events=True, speed_prior=True, speed_prior_min=20, speed_prior_share=0.95, segment_s=10):
         self.engine, self.keep, self.clock, self.events = engine, keep, clock, events
         self.speed_prior, self.speed_prior_min, self.speed_prior_share = speed_prior, speed_prior_min, speed_prior_share
         self.segment_s = segment_s
-        self.retain_days, self.pending_days = retain_days, pending_days
+        self.retain_days, self.pending_days, self.id_log_days = retain_days, pending_days, id_log_days
         self.lock = threading.RLock()
+        self._depth = 0
         self.c = sqlite3.connect(str(path), timeout=30, check_same_thread=False)
         self.c.row_factory = sqlite3.Row
         self.c.execute("PRAGMA journal_mode = WAL")
@@ -129,6 +132,23 @@ class PrintStore:
         self._speeds = json.loads(self._meta("speed_window") or "[]")   # speeds of recent confident matches
         self._speeds_dirty = False
         self._segs = {}                                                  # (play, seg) -> [chances, wins, last win, last chance]
+
+    @contextlib.contextmanager
+    def _tx(self):
+        """Every write: under the lock, committed when the outermost one finishes, rolled back on any exception (a
+        Refused, a bug, a full disk): nothing is ever left half-written for the next call to commit."""
+        with self.lock:
+            self._depth += 1
+            try:
+                yield
+            except BaseException:
+                self._depth -= 1
+                if not self._depth and self.c.in_transaction:
+                    self.c.rollback()
+                raise
+            self._depth -= 1
+            if not self._depth and self.c.in_transaction:
+                self.c.commit()
 
     # ---------- play ids ----------
     def _seed_ids(self):
@@ -177,9 +197,8 @@ class PrintStore:
                                                                 (limit,))]
 
     def outbox_done(self, oid):
-        with self.lock:
+        with self._tx():
             self.c.execute("DELETE FROM outbox WHERE id = ?", (oid,))
-            self.c.commit()
 
     def labelled_count(self):
         return self.one("SELECT count(*) FROM plays WHERE status = 'labelled'")[0]
@@ -189,7 +208,7 @@ class PrintStore:
 
     # ---------- the play lifecycle ----------
     def open_play(self, key, started_ts, engine):
-        with self.lock:
+        with self._tx():
             name, version = engine["name"], engine["version"]
             if name != self.engine:
                 raise Refused(409, f"this store indexes {self.engine} prints, not {name}")
@@ -202,11 +221,9 @@ class PrintStore:
             r = self.one("SELECT p.play_id, p.next_seq, t.fp_count FROM play_keys p JOIN plays t ON t.id = p.play_id "
                          "WHERE p.key = ?", (key,))
             if r:
-                self.c.commit()
                 return {"play_id": r[0], "created": False, "fp_count": r[2], "next_seq": r[1]}
             pid = self._new_play(started_ts)
             self.c.execute("INSERT INTO play_keys (key, play_id, updated) VALUES (?, ?, ?)", (key, pid, self.clock()))
-            self.c.commit()
             return {"play_id": pid, "created": True, "fp_count": 0, "next_seq": 0}
 
     def _building(self, play_id):
@@ -217,7 +234,7 @@ class PrintStore:
         return t[0], p
 
     def add_prints(self, play_id, seq, prints):
-        with self.lock:
+        with self._tx():
             status, p = self._building(play_id)
             if status != "building" or p is None:
                 raise Refused(409, f"play {play_id} is {status}: it takes no prints")
@@ -234,13 +251,12 @@ class PrintStore:
                            "WHERE id = ?", (max(n, 0), last, play_id))
             self.c.execute("UPDATE play_keys SET next_seq = next_seq + 1, updated = ? WHERE play_id = ?",
                            (self.clock(), play_id))
-            self.c.commit()
             fp = self.one("SELECT fp_count FROM plays WHERE id = ?", (play_id,))[0]
             return {"play_id": play_id, "fp_count": fp, "next_seq": seq + 1}
 
     def close_play(self, play_id, duration_s, marks, record=None, side=None, how=None, reason=None):
         """-> play_closed. record = the catalog album dict, or None (pending)."""
-        with self.lock:
+        with self._tx():
             status, p = self._building(play_id)
             if status != "building":
                 if p is not None and p["closed"]:
@@ -262,7 +278,6 @@ class PrintStore:
             if p is not None:
                 self.c.execute("UPDATE play_keys SET closed = ?, updated = ? WHERE play_id = ?",
                                (json.dumps(out), self.clock(), play_id))
-            self.c.commit()
             return out
 
     @staticmethod
@@ -496,7 +511,7 @@ class PrintStore:
     # ---------- later decisions ----------
     def label_play(self, play_id, rec, side=None, how="manual"):
         """A person (or the catalog answering a question) says what a play was. -> play_closed."""
-        with self.lock:
+        with self._tx():
             r = self.one("SELECT status, side_id, marks FROM plays WHERE id = ?", (play_id,))
             if r is None:
                 raise Refused(404, f"no play {play_id}")
@@ -512,15 +527,13 @@ class PrintStore:
             self.c.execute("UPDATE plays SET status = 'pending', rejected_at = NULL WHERE id = ?", (play_id,))
             out = self._label(play_id, rec, marks, side, how)
             if out["status"] == "pending" and "record_id" not in out:
-                self.c.rollback()
                 raise Refused(409, f"nothing heard on play {play_id} is on {rec.get('title')}: say which side it was")
-            self.c.commit()
             return out
 
     def reject(self, play_id, why=None):
         """A person sets a play aside (a skip, a dirty record): like a supersede, its prints stop counting and are kept
         retain_days (restore() brings it back). -> play_ref."""
-        with self.lock:
+        with self._tx():
             r = self.one("SELECT status FROM plays WHERE id = ?", (play_id,))
             if r is None:
                 raise Refused(404, f"no play {play_id}")
@@ -529,7 +542,6 @@ class PrintStore:
             note = f"{SET_ASIDE}: {why}" if why else SET_ASIDE
             self._drop(play_id, note[:300])
             self.emit("play.rejected", self._rejected_data(play_id, note))
-            self.c.commit()
             return {"play_id": play_id}
 
     def _marks_of(self, play_id):
@@ -553,7 +565,7 @@ class PrintStore:
 
     def detach(self, record_id, why="left the catalog"):
         """Every labelled / pending play of a record back to unattributed. -> record_detached."""
-        with self.lock:
+        with self._tx():
             ids = [r[0] for r in self.c.execute(
                 "SELECT k.id FROM plays k JOIN sides s ON s.id = k.side_id WHERE s.record_id = ? "
                 "AND k.status IN ('labelled', 'pending')", (str(record_id),)).fetchall()]
@@ -562,12 +574,11 @@ class PrintStore:
             out = {"record_id": str(record_id), "plays": len(ids), "reason": why}
             if ids:
                 self.emit("record.detached", out)
-            self.c.commit()
             return out
 
     def restore(self, play_id):
         """A retained rejected play back, re-judged like a fresh label. -> play_ref."""
-        with self.lock:
+        with self._tx():
             r = self.one("SELECT status, side_id, note FROM plays WHERE id = ?", (play_id,))
             if r is None:
                 raise Refused(404, f"no play {play_id}")
@@ -587,12 +598,12 @@ class PrintStore:
             self.emit("play.restored", {"play_id": play_id})
             for gone in self._gone:
                 self.emit("play.rejected", self._rejected_data(gone, "superseded by better / newer plays"))
-            self.c.commit()
             return {"play_id": play_id}
 
     def purge(self):
-        """Rejected plays past retain_days and pending ones past pending_days: gone. Labelled plays never."""
-        with self.lock:
+        """Rejected plays past retain_days and pending ones past pending_days: gone. Labelled plays never. The lookup
+        log (id_log) keeps id_log_days. -> plays removed."""
+        with self._tx():
             now = self.clock()
             cut, pcut = now - self.retain_days * 86400, now - max(self.retain_days, self.pending_days) * 86400
             old = [r[0] for r in self.c.execute(
@@ -604,25 +615,24 @@ class PrintStore:
                 self.c.execute("DELETE FROM play_keys WHERE play_id = ?", (tid,))
                 self.c.execute("DELETE FROM segment_stats WHERE play_id = ?", (tid,))
                 self.c.execute("DELETE FROM plays WHERE id = ?", (tid,))
-            self.c.commit()
+            self.c.execute("DELETE FROM id_log WHERE ts < ?", (now - self.id_log_days * 86400,))
             return len(old)
 
     def abandon_stale(self, idle_s=3600):
         """Plays left building with no prints for idle_s (the identifier went away mid-side): rejected."""
-        with self.lock:
+        with self._tx():
             ids = [r[0] for r in self.c.execute(
                 "SELECT t.id FROM plays t LEFT JOIN play_keys p ON p.play_id = t.id WHERE t.status = 'building' "
                 "AND coalesce(p.updated, t.started) < ?", (self.clock() - idle_s,))]
             for tid in ids:
                 self._finish(tid, "rejected", note="unfinished (the identifier went away)")
                 self.emit("play.rejected", self._rejected_data(tid, "unfinished"))
-            self.c.commit()
             return ids
 
     def list_plays(self, status=None, limit=200, record_id=None):
         """Plays newest first. record_id: only that record's (every one), each with its prints count, and for a
         rejected one why and until when restore() can bring it back."""
-        with self.lock:
+        with self._tx():
             st = {"provisional": "labelled"}.get(status, status)
             where, args = [], []
             if st:
@@ -669,7 +679,7 @@ class PrintStore:
         side is known is keepable even when its prints are held back or superseded (it ranks against the side's other
         takes); a play a person set aside is `set_aside` (the keeper keeps its audio unfiled until someone decides);
         a long play nothing named is `unknown` (kept: rarities no recognizer knows); only noise is `rejected`."""
-        with self.lock:
+        with self._tx():
             rows = self.c.execute("SELECT k.id, k.status, k.note, k.duration_s, k.qscore, k.joined_into, s.record_id, s.side "
                                   "FROM plays k LEFT JOIN sides s ON s.id = k.side_id").fetchall()
         takes = {}
@@ -689,7 +699,7 @@ class PrintStore:
         by how much later it started); it stays as a rejected row noted "joined into N" (the archive index says
         `joined`, so the keeper splices its audio onto play_id's). play_id is left pending with every song heard:
         label it next. -> {"play_id", "joined", "duration_s", "was"} (was = the record / side play_id had)."""
-        with self.lock:
+        with self._tx():
             first = self.one("SELECT * FROM plays WHERE id = ?", (play_id,))
             if first is None:
                 raise Refused(404, f"no play {play_id}")
@@ -749,7 +759,6 @@ class PrintStore:
                            "rejected_at = NULL, duration_s = ?, fp_count = ?, marks = ?, note = ? WHERE id = ?",
                            (round(duration, 1), fp, json.dumps(marks, ensure_ascii=False),
                             "joined: " + ", ".join(str(r["id"]) for r in rows), play_id))
-            self.c.commit()
             return {"play_id": play_id, "joined": [r["id"] for r in rows], "duration_s": round(duration, 1),
                     "was": {"record_id": was[0], "side": was[1]} if was else None}
 
@@ -763,7 +772,7 @@ class PrintStore:
     def split(self, play_id, at_s):
         """Everything of a building play before at_s becomes a new play (same clock: times don't shift), to be
         closed with its own record; the play keeps [at_s, end)."""
-        with self.lock:
+        with self._tx():
             status, _ = self._building(play_id)
             if status != "building":
                 raise Refused(409, f"play {play_id} is {status}, not building")
@@ -775,12 +784,11 @@ class PrintStore:
             self.c.execute("UPDATE play_tracks SET play_id = ? WHERE play_id = ? AND start_t < ?", (new, play_id, at_s))
             self.c.execute("UPDATE plays SET fp_count = ?, duration_s = ? WHERE id = ?", (n, at_s, new))
             self.c.execute("UPDATE plays SET fp_count = max(0, fp_count - ?) WHERE id = ?", (n, play_id))
-            self.c.commit()
             return {"play_id": new, "rest": play_id, "fp_count": n}
 
     def sides(self, record_id):
         """-> stored_sides: sides with labelled plays; letterless "?N" sides with the catalog tracks they cover."""
-        with self.lock:
+        with self._tx():
             out = []
             for r in self.c.execute(
                     "SELECT s.id, s.side, count(DISTINCT k.id) FROM sides s JOIN plays k ON k.side_id = s.id "
@@ -798,7 +806,7 @@ class PrintStore:
 
     def unattributed(self):
         """Pending plays with prints and named songs but no record: [(play id, marks, duration_s)], newest first."""
-        with self.lock:
+        with self._tx():
             out = []
             for r in self.c.execute(
                     "SELECT id, marks, duration_s FROM plays WHERE side_id IS NULL AND marks IS NOT NULL "
@@ -809,7 +817,7 @@ class PrintStore:
             return out
 
     def log_ids(self, entries):
-        with self.lock:
+        with self._tx():
             rows = []
             for e in entries:
                 ts = (datetime.fromisoformat(e["at"].replace("Z", "+00:00")).timestamp() if e.get("at")
@@ -818,7 +826,6 @@ class PrintStore:
                              e.get("speed"), e.get("score"), e.get("second"), e.get("ms"), e["result"]))
             self.c.executemany("INSERT INTO id_log (ts, source, play_id, t, match_play, match_t, speed, score, second, "
                                "ms, result) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
-            self.c.commit()
             return {"logged": len(rows)}
 
     # ---------- lookups ----------
@@ -834,10 +841,10 @@ class PrintStore:
         return self._rare["max"]
 
     def rebuild_counts(self):
-        self.c.execute("DELETE FROM hash_counts")
-        self.c.execute("INSERT INTO hash_counts (hash, n) SELECT f.hash, count(*) FROM fingerprints f JOIN plays k ON "
-                       "k.id = f.play_id AND k.status = 'labelled' GROUP BY f.hash")
-        self.c.commit()
+        with self._tx():
+            self.c.execute("DELETE FROM hash_counts")
+            self.c.execute("INSERT INTO hash_counts (hash, n) SELECT f.hash, count(*) FROM fingerprints f JOIN plays k "
+                           "ON k.id = f.play_id AND k.status = 'labelled' GROUP BY f.hash")
         self._rare["at"] = 0.0
 
     def side_ids(self, record_id):
@@ -849,14 +856,8 @@ class PrintStore:
         """-> prints_match. learn=False: answer without learning from it (a staging identifier's lookups must not
         count twice in the speed window or the hit statistics). min_rare: the distinctive prints a clip needs before
         it's looked up (default index.MIN_RARE); the answer says how many it had (rare)."""
-        with self.lock:
-            if self.c.in_transaction:
-                self.c.commit()
-            try:
-                return self._query(raws, record_id, exclude_play, learn, min_rare)
-            finally:
-                if self.c.in_transaction:
-                    self.c.commit()
+        with self._tx():
+            return self._query(raws, record_id, exclude_play, learn, min_rare)
 
     def _query(self, raws, record_id, exclude_play, learn=True, min_rare=None):
         """The learned speeds first (the speed prior); the whole grid only when they give no confident match."""
@@ -960,7 +961,7 @@ class PrintStore:
 
     def flush_stats(self):
         """Write the counted chances / wins and the speed window (the background loop, every few seconds)."""
-        with self.lock:
+        with self._tx():
             if not (self._segs or self._speeds_dirty):
                 return 0
             rows = [(p, s, c, w, lw, lc) for (p, s), (c, w, lw, lc) in self._segs.items()]
@@ -971,7 +972,6 @@ class PrintStore:
                 "last_chance = excluded.last_chance", rows)
             if self._speeds_dirty:
                 self._meta("speed_window", json.dumps(self._speeds))
-            self.c.commit()
             self._segs, self._speeds_dirty = {}, False
             return len(rows)
 
