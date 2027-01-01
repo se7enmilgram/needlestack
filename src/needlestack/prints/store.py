@@ -3,17 +3,23 @@
 Tables: sides, side_tracks, plays, play_tracks, fingerprints, held_fingerprints, hash_counts, play_keys (openPlay
 keys, batch numbers, closing answers), outbox (events for web-api), id_log, segment_stats, meta. `meta` holds
 `schema` = SCHEMA_VERSION; a database of any other schema is refused, never changed in place.
+
+Play ids are never handed out twice (every component keys on them forever): `plays` is AUTOINCREMENT, and the highest
+id ever given is also kept beside the database in `<db>.highwater`, which backups don't copy; on open the store
+starts numbering above it, so a restored (older) database can't reuse the ids given since its snapshot.
 """
 from __future__ import annotations
 
 import collections
 import hashlib
 import json
+import os
 import re
 import sqlite3
 import threading
 import time
 from datetime import datetime
+from pathlib import Path
 
 from needlestack.identifier import quality as judging
 from needlestack.identifier.titles import hit, keys as title_keys
@@ -30,7 +36,7 @@ CREATE TABLE IF NOT EXISTS side_tracks (
   side_id INTEGER NOT NULL REFERENCES sides(id) ON DELETE CASCADE, pos INTEGER NOT NULL, position TEXT,
   artist TEXT, title TEXT NOT NULL, shazam_key TEXT, isrc TEXT, length_s REAL, PRIMARY KEY (side_id, pos));
 CREATE TABLE IF NOT EXISTS plays (
-  id INTEGER PRIMARY KEY, side_id INTEGER REFERENCES sides(id) ON DELETE SET NULL, started REAL NOT NULL,
+  id INTEGER PRIMARY KEY AUTOINCREMENT, side_id INTEGER REFERENCES sides(id) ON DELETE SET NULL, started REAL NOT NULL,
   duration_s REAL, speed REAL, fp_count INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'building' CHECK (status IN ('building', 'labelled', 'pending', 'rejected')),
   note TEXT, quality TEXT, qscore REAL, rejected_at REAL, marks TEXT, joined_into INTEGER);
@@ -56,7 +62,7 @@ CREATE TABLE IF NOT EXISTS segment_stats (
   play_id INTEGER NOT NULL, seg INTEGER NOT NULL, chances INTEGER NOT NULL DEFAULT 0, wins INTEGER NOT NULL DEFAULT 0,
   last_win REAL, last_chance REAL, PRIMARY KEY (play_id, seg)) WITHOUT ROWID;
 """
-SCHEMA_VERSION = "1"
+SCHEMA_VERSION = "2"
 SOURCE_RANK = {"gap": 0, "recognizer": 1, "local": 2, "length": 3, "manual": 0}   # most precise first
 LEN_K_RANGE = (0.9, 1.1)
 PROVISIONAL_HOLD = ("short", "long", "cut", "assumed")
@@ -115,12 +121,40 @@ class PrintStore:
                                    f"(found {v[0] if v else 'no schema version'})")
         self.c.executescript(SCHEMA)
         self.c.execute("INSERT OR IGNORE INTO meta (k, v) VALUES ('schema', ?)", (SCHEMA_VERSION,))
+        self._hw = None if str(path) == ":memory:" else Path(f"{path}.highwater")
+        self._seed_ids()
         self.c.commit()
         self._rare = {"at": 0.0, "max": None}
         self._gone = []
         self._speeds = json.loads(self._meta("speed_window") or "[]")   # speeds of recent confident matches
         self._speeds_dirty = False
         self._segs = {}                                                  # (play, seg) -> [chances, wins, last win, last chance]
+
+    # ---------- play ids ----------
+    def _seed_ids(self):
+        """Number new plays above the highest id this database or its high-water file has ever seen."""
+        try:
+            hw = int(self._hw.read_text()) if self._hw else 0
+        except (OSError, ValueError):
+            hw = 0
+        seq = self.one("SELECT seq FROM sqlite_sequence WHERE name = 'plays'")
+        top = max(hw, seq[0] if seq else 0, self.one("SELECT coalesce(max(id), 0) FROM plays")[0])
+        if seq is None:
+            self.c.execute("INSERT INTO sqlite_sequence (name, seq) VALUES ('plays', ?)", (top,))
+        elif top > seq[0]:
+            self.c.execute("UPDATE sqlite_sequence SET seq = ? WHERE name = 'plays'", (top,))
+        self._mark(top)
+
+    def _mark(self, pid):
+        if self._hw and pid:
+            tmp = self._hw.with_name(self._hw.name + ".tmp")
+            tmp.write_text(str(pid))
+            os.replace(tmp, self._hw)
+
+    def _new_play(self, started):
+        pid = self.c.execute("INSERT INTO plays (started) VALUES (?)", (started,)).lastrowid
+        self._mark(pid)     # before the commit: a crash between leaves the file ahead, never behind
+        return pid
 
     # ---------- helpers ----------
     def one(self, sql, args=()):
@@ -170,7 +204,7 @@ class PrintStore:
             if r:
                 self.c.commit()
                 return {"play_id": r[0], "created": False, "fp_count": r[2], "next_seq": r[1]}
-            pid = self.c.execute("INSERT INTO plays (started) VALUES (?)", (started_ts,)).lastrowid
+            pid = self._new_play(started_ts)
             self.c.execute("INSERT INTO play_keys (key, play_id, updated) VALUES (?, ?, ?)", (key, pid, self.clock()))
             self.c.commit()
             return {"play_id": pid, "created": True, "fp_count": 0, "next_seq": 0}
@@ -734,7 +768,7 @@ class PrintStore:
             if status != "building":
                 raise Refused(409, f"play {play_id} is {status}, not building")
             started = self.one("SELECT started FROM plays WHERE id = ?", (play_id,))[0]
-            new = self.c.execute("INSERT INTO plays (started) VALUES (?)", (started,)).lastrowid
+            new = self._new_play(started)
             lo = at_s / STEP_S
             n = self.c.execute("UPDATE fingerprints SET play_id = ? WHERE play_id = ? AND t < ?",
                                (new, play_id, lo)).rowcount

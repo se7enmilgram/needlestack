@@ -213,8 +213,33 @@ def test_a_new_library_is_stamped_and_reopens(tmp_path):
     db = tmp_path / "fingerprints.db"
     PrintStore(db).open_play("k", 1.0, ENG)
     st = PrintStore(db)
-    assert st.one("SELECT v FROM meta WHERE k = 'schema'")[0] == "1"
+    assert st.one("SELECT v FROM meta WHERE k = 'schema'")[0] == "2"
     assert st.open_play("k2", 2.0, ENG)["play_id"] == 2
+
+
+def test_play_ids_are_never_reused_after_purge(tmp_path):
+    st = PrintStore(tmp_path / "p.db", retain_days=0, pending_days=0)
+    a, b = (st.open_play(k, 1.0, ENG)["play_id"] for k in ("a", "b"))
+    st.c.execute("UPDATE plays SET status = 'rejected', rejected_at = 0")
+    st.c.commit()
+    assert st.purge() == 2
+    assert st.open_play("c", 2.0, ENG)["play_id"] == b + 1
+
+
+def test_play_ids_are_never_reused_after_a_restore(tmp_path):
+    db = tmp_path / "p.db"
+    st = PrintStore(db)
+    st.open_play("a", 1.0, ENG)
+    st.c.execute("PRAGMA wal_checkpoint(FULL)")
+    backup = db.read_bytes()                          # yesterday's snapshot: one play
+    for k in ("b", "c"):
+        st.open_play(k, 1.0, ENG)
+    st.c.close()
+    for s in ("-wal", "-shm"):
+        (tmp_path / f"p.db{s}").unlink(missing_ok=True)
+    db.write_bytes(backup)                            # docs/backups.md restore
+    assert (tmp_path / "p.db.highwater").read_text() == "3"
+    assert PrintStore(db).open_play("d", 2.0, ENG)["play_id"] == 4
 
 # ---------- the service and HTTP ----------
 
