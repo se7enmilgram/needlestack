@@ -13,6 +13,11 @@
 - **Gaps**: if web-api purged events the follower never read, it says so one way for every consumer (the same log
   line), counts them in the position (``missed``, ``last_gap``), and carries on after the gap. ``gap_state()`` turns
   that into a status row; a consumer that needs ``every`` shows yellow for a day after a gap.
+- **Another log**: every page names its log (``log``, made with web-api's database). The position keeps it; when it
+  changes (web-api's database was replaced) the follower logs it and starts again from the start of the new log. A
+  position past the log's ``last_seq`` under the same log (a restored copy without its high-water file) moves back
+  to ``last_seq``: what the copy holds up to there was already read. Consumers must take a replayed event
+  calmly (the catalog stores events by seq; outputs' ``fresh(N)`` drops old news).
 - Events are read tolerantly (``needlestack.contracts.receive_event``): unknown types are skipped; a broken one is
   logged and skipped. Both still advance the position.
 """
@@ -40,7 +45,7 @@ def http_fetch(web_api, timeout=30, opener=None):
 
 
 class FilePosition:
-    """{"since": N} in a file (plus "missed" / "last_gap" once there has been a gap)."""
+    """{"since": N, "log": id} in a file (plus "missed" / "last_gap" once there has been a gap)."""
 
     def __init__(self, path):
         self.path = Path(path)
@@ -56,9 +61,14 @@ class FilePosition:
     def missed(self):
         return int(self.doc.get("missed", 0)), self.doc.get("last_gap")
 
-    def save(self, since=None, gap=None):
+    def log(self):
+        return self.doc.get("log")
+
+    def save(self, since=None, gap=None, log=None):
         if since is not None:
             self.doc["since"] = since
+        if log is not None:
+            self.doc["log"] = log
         if gap is not None:
             self.doc["missed"] = int(self.doc.get("missed", 0)) + gap["n"]
             self.doc["last_gap"] = gap
@@ -74,9 +84,11 @@ class MemoryPosition(FilePosition):
     def __init__(self):
         self.doc = {}
 
-    def save(self, since=None, gap=None):
+    def save(self, since=None, gap=None, log=None):
         if since is not None:
             self.doc["since"] = since
+        if log is not None:
+            self.doc["log"] = log
         if gap is not None:
             self.doc["missed"] = int(self.doc.get("missed", 0)) + gap["n"]
             self.doc["last_gap"] = gap
@@ -86,8 +98,9 @@ class KvPosition:
     """In a consumer's own key-value table (get(key, default) / set(key, value)): the catalog keeps feed_seq beside
     the plays it counts, so the two never disagree."""
 
-    def __init__(self, get, set_, seq_key="feed_seq", missed_key="feed_missed", gap_key="feed_last_gap"):
-        self.get, self.set, self.keys = get, set_, (seq_key, missed_key, gap_key)
+    def __init__(self, get, set_, seq_key="feed_seq", missed_key="feed_missed", gap_key="feed_last_gap",
+                 log_key="feed_log"):
+        self.get, self.set, self.keys = get, set_, (seq_key, missed_key, gap_key, log_key)
 
     def since(self):
         v = self.get(self.keys[0], None)
@@ -97,7 +110,12 @@ class KvPosition:
         g = self.get(self.keys[2], None)
         return int(self.get(self.keys[1], "0")), json.loads(g) if g else None
 
-    def save(self, since=None, gap=None):
+    def log(self):
+        return self.get(self.keys[3], None)
+
+    def save(self, since=None, gap=None, log=None):
+        if log is not None:
+            self.set(self.keys[3], log)
         if since is not None:
             self.set(self.keys[0], str(since))
         if gap is not None:
@@ -137,6 +155,8 @@ class Follower:
             for _ in range(max_pages):
                 page = self.fetch(self.since)
                 vc.validate("api#/$defs/events_page", {**page, "events": []}, mode="tolerant")   # events: one by one
+                if self._moved(page):
+                    continue
                 evs = page.get("events") or []
                 oldest = int(page.get("oldest_seq") or 1)
                 if evs and self.since < oldest - 1:
@@ -170,6 +190,24 @@ class Follower:
                 if done:
                     done()
         return n
+
+    def _moved(self, page):
+        """A different log, or a position past this one's end: move, save, -> True (fetch again)."""
+        log, last, had = page.get("log"), int(page.get("last_seq") or 0), self.position.log()
+        if log and log != had:
+            self.position.save(log=log)                 # the first page naming its log: just remember it
+            if had is not None:
+                self.log(f"{self.name}: web-api's event log changed ({had} -> {log}); reading it from its start")
+                self.since = 0
+                self.position.save(since=0)
+                return True
+        if self.since > last:
+            self.log(f"{self.name}: position {self.since} is past the event log's end ({last}): an older copy of it; "
+                     f"carrying on from {last}")
+            self.since = last
+            self.position.save(since=last)
+            return True
+        return False
 
     def gap_state(self, every=True):
         """-> (detail row, color, reason or None): events this follower never saw. Yellow for GAP_WARN_S after a gap

@@ -280,6 +280,7 @@ def make_handler(api: WebApi, comp=None):
                 self.send_header("Content-Type", "text/event-stream")
                 self.send_header("Cache-Control", "no-store")
                 self.send_header("X-Accel-Buffering", "no")
+                self.send_header("X-Event-Log", api.log.log_id)
                 self.end_headers()
                 self.close_connection = True
                 self.wfile.write(b"retry: 2000\n\n")

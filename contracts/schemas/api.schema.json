@@ -67,12 +67,18 @@
         },
         "last_seq": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "description": "Highest seq ever handed out (never reused, even after a restore). A follower whose since is above it with the same log id moves back to it."
         },
         "oldest_seq": {
           "type": "integer",
           "minimum": 0,
           "description": "Oldest retained seq; a client with since < oldest_seq - 1 missed events and should refetch /now."
+        },
+        "log": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The event log's id, made with its database (web-api always sends it). A different id is a different log: a follower starts again from its start (needlestack.follow)."
         }
       }
     },

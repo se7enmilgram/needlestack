@@ -49,3 +49,11 @@ Each snapshot is a directory, `<backup_dir>/<component>-YYYYMMDD/`.
 4. Start the component.
 
 The catalog tells web-api what changed while it was down (`catch_up`), so a restored catalog republishes itself.
+
+- **prints:** don't delete `prints.sqlite3.highwater` beside the database. It remembers the highest play id ever
+  handed out, so plays opened after the restore get new ids rather than reusing ones given since the snapshot
+  (other components keep those ids forever). See [the prints database](prints.md#schema).
+- **web-api:** likewise keep `events.sqlite3.highwater`: seq numbering carries on above everything handed out, so
+  followers (catalog, outputs, ha, mqtt) that had read past the backup's end still get the events that come next.
+  If the file is lost with the disk, a follower whose position is past the restored log's end moves back to it (and
+  one that sees a different log id reads the new log from its start); see [events.md](events.md).

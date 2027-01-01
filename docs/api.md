@@ -167,7 +167,8 @@ as a guest's record. Home Assistant (or any overlay) answers through the same op
 
 ## Feed semantics
 
-`GET /events?since=N&limit=L` returns `{events, last_seq, oldest_seq}` with events seq > N, oldest first.
+`GET /events?since=N&limit=L` returns `{events, last_seq, oldest_seq, log}` with events seq > N, oldest first
+(`log`: the log's id, [events.md](events.md)).
 With `Accept: text/event-stream` the same events stream as SSE (`id:` = seq, `Last-Event-ID` resumes). Retention is
 by age (`web_api.retention_days`, default 14); seq is never reused. Implementations: `needlestack.webapi.eventlog.EventLog`
 (SQLite) and `tests/fakes/feed.py`, both run through `tests/contract/test_feed_contract.py`.
