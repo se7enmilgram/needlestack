@@ -845,8 +845,8 @@ def component(svc, tap=None, every_s=30.0, clock=None):
             return "green", f"recording {m['title']!r} ({mins} min)", det
         if m and m["status"] == "finishing":
             return "green", f"building chapters for {m['title']!r}", [("session", m["title"])]
-        if svc.failed:
-            f = svc.failed
+        f = getattr(svc, "failed", None)
+        if f:
             return "red", f"session {f['title']!r} was stopped: {f['reason']}", [("session", f["title"], "red")]
         if seen["at"] is None or clock() - seen["at"] >= every_s:
             seen["up"], seen["at"] = tap(), clock()
