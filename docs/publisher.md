@@ -1,7 +1,7 @@
 # publisher
 
 Publishes the catalog as a site: `catalog.json`, the covers it names, and (if `page` is set) the page itself, to one
-or more targets. Replaces a per-site publish script (the plan: decision 100).
+or more targets (decision 100).
 
     python -m needlestack.publisher --config needlestack.toml --listen 0.0.0.0:8099
     python -m needlestack.publisher --config needlestack.toml --dry-run      # what a publish would do; writes nothing
@@ -32,8 +32,33 @@ A purge failure never fails a publish.
 
 | kind | does | for |
 |---|---|---|
-| `dir` | writes each file atomically into `path`/`subdir` | the *served* model: public's `site_dir` ([public.md](public.md)) |
-| `git` | the same into a work tree, then commits and pushes `branch` to `remote` (never forced), then each of `mirrors` (best effort) | the *pages* model: GitHub Pages, Forgejo Pages, any git host |
+| `dir` | writes each file atomically into `path`/`subdir` | the *served* model (the default): public's `site_dir` ([public.md](public.md)) |
+| `git` | the same into a work tree, then commits and pushes `branch` to `remote` (never forced), then each of `mirrors` (best effort) | optional: the *pages* model, GitHub Pages, Forgejo Pages, any git host |
+
+Setup adds a `dir` target at public's `site_dir` and nothing else. A `git` target is never added for you: add one
+under `[publisher] targets` when you want it.
+
+### A minimal setup with a git target
+
+A `git` target lets the collection page live on a static host while nothing at home is reachable from the internet:
+run the catalog and the publisher, leave public off (or LAN-only), and give the publisher one `git` target:
+
+```toml
+[publisher]
+enabled = true
+page = "/path/to/page"            # the page's files; published with catalog.json and covers/
+
+[[publisher.targets]]
+kind = "git"
+path = "/srv/needlestack/pages"   # a clone of the Pages repository, owned by the publisher's user
+branch = "main"
+remote = "origin"
+```
+
+The host serves what was pushed: `catalog.json`, `covers/` and the page. Anything live (what's playing,
+`/api/plays.json`, `/live.mp3`, `/recent.rss`) comes from public, so on a static host the page shows the collection
+only, or reads the live paths cross-origin from a public component you expose separately (list the page's origin
+in `exposure.cors_origins`). Play counts in `catalog.json` are refreshed at most every `play_refresh_h`.
 
 A git target uses the work tree's own remotes, identity and ssh keys: nothing secret is in config. The `publisher`
 image target has git and ssh and runs as `PUBLISHER_UID` (1000), the owner of the work tree. A push that failed is

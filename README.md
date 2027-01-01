@@ -37,7 +37,7 @@ internet and nothing calls a recognition service unless you turn it on.
 
 ## Optional, per install
 
-Shazam as a recognizer (unofficial API, personal use) · automatic catalog commits · a public page on GitHub Pages ·
+Shazam as a recognizer (unofficial API, personal use) · automatic catalog commits · the collection page on GitHub Pages or any git host instead of served from home (a publisher `git` target) ·
 exposure through Tailscale Funnel or any HTTPS proxy · MQTT / webhook events (Home Assistant and friends) · HLS
 behind a CDN · party requests and listener presence. Each is a section in [`needlestack.toml`](docs/config.md), off
 by default.
