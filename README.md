@@ -47,10 +47,10 @@ by default.
 | Path | |
 |---|---|
 | [`contracts/`](contracts/) | the contracts: JSON Schemas, [OpenAPI](contracts/api/openapi.json), valid **and** invalid fixtures |
-| [`src/needlestack/`](src/needlestack/) | one package per component: `webapi`, `public`, `catalog`, `intake`, `console`, `identifier`, `prints`, `archive` (recorder, keeper, capture tap, sessions), `panel`, `hls`, `relay`, `publisher`, `outputs`, `ha`, `mqtt`; plus `contracts` (validation), `testkit` (synthetic sides, fingerprint contract) and the CLI |
+| [`src/needlestack/`](src/needlestack/) | one package per component: `webapi`, `public`, `catalog`, `intake`, `console`, `identifier`, `prints`, `stream`, `archive` (capture, recorder, keeper, export, sessions), `panel`, `hls`, `relay`, `publisher`, `outputs`, `ha`, `mqtt`, `setup`; plus `contracts` (validation), `testkit` (synthetic sides, fingerprint contract) and the CLI |
 | [`tests/`](tests/) | contract, provider and consumer tests; fakes; per-engine fingerprint goldens |
 | [`tools/`](tools/) | `ci.sh`, `conformance.py` (check a running install), fixture and golden generators |
-| [`docs/`](docs/) | [events](docs/events.md) · [APIs](docs/api.md) · [identifier](docs/identifier.md) · [prints](docs/prints.md) · [archive](docs/archive.md) · [intake](docs/intake.md) · [public](docs/public.md) · [outputs](docs/outputs.md) · [HA](docs/ha.md) · [MQTT](docs/mqtt.md) · [HLS](docs/hls.md) · [relay](docs/relay.md) · [publisher](docs/publisher.md) · [panel](docs/panel.md) · [setup](docs/setup.md) · [config](docs/config.md) · [credentials](docs/credentials.md) · [backups](docs/backups.md) · [catalog sources](docs/catalog-sources.md) · [interfaces](docs/interfaces.md) · [testing](docs/testing.md) |
+| [`docs/`](docs/) | [events](docs/events.md) · [APIs](docs/api.md) · [identifier](docs/identifier.md) · [prints](docs/prints.md) · [stream](docs/stream.md) · [archive](docs/archive.md) · [intake](docs/intake.md) · [public](docs/public.md) · [outputs](docs/outputs.md) · [HA](docs/ha.md) · [MQTT](docs/mqtt.md) · [HLS](docs/hls.md) · [relay](docs/relay.md) · [publisher](docs/publisher.md) · [panel](docs/panel.md) · [setup](docs/setup.md) · [config](docs/config.md) · [credentials](docs/credentials.md) · [backups](docs/backups.md) · [catalog sources](docs/catalog-sources.md) · [interfaces](docs/interfaces.md) · [testing](docs/testing.md) |
 | [`needlestack.example.toml`](needlestack.example.toml) | a two-host install with a few options turned on |
 
 ## Install on a Raspberry Pi
@@ -90,17 +90,16 @@ Run it again at any time: your answers are the defaults. To change one component
 ```sh
 cp needlestack.example.toml needlestack.toml      # edit: [urls], [catalog], ...
 touch secrets.env && chmod 600 secrets.env        # NEEDLESTACK_ADMIN_TOKEN=..., see docs/credentials.md
-docker compose --profile server up -d --build     # web-api :8080 + catalog :8081
+docker compose --profile server up -d --build     # web-api :8080, catalog :8081, public :8094 (status :8095)
 ```
 
 Pick components with profiles; on several hosts, run the same `compose.yml` on each with that host's profiles and
 point `[urls]` in `needlestack.toml` at the others. Ports, the data directory and the image come from `.env`
-(`NEEDLESTACK_WEB_API_PORT`, `NEEDLESTACK_CATALOG_PORT`, `NEEDLESTACK_DATA`, `NEEDLESTACK_IMAGE`). Profiles so
-far: `server` and `console` (the private admin UI on :8090: set `[console] allow` to the networks you trust,
-and `NEEDLESTACK_CONSOLE_BIND=<lan-address>:` to publish it on one address only; its Requests page has a private
-set planner: **Plan songs…** picks a side and From..To tracks of a request, and a Planned column totals the time,
-counting an untimed track as 3:00); `prints` (the fingerprint store, also in `pi`), `intake`, `hls`, `relay` and `publisher`.
-The identifier, the archive and the panel need the turntable's audio device and run outside Compose.
+(`NEEDLESTACK_WEB_API_PORT`, `NEEDLESTACK_CATALOG_PORT`, `NEEDLESTACK_DATA`, `NEEDLESTACK_IMAGE`). Profiles: `server` (web-api, catalog,
+public), `console` (the private admin UI on :8090: set `[console] allow` to the networks you trust, and
+`NEEDLESTACK_CONSOLE_BIND=<lan-address>:` to publish it on one address only), `prints`, `stream`, `publisher`,
+`intake`, `archive`, `sessions`, `hls`, `relay`, `outputs`, `ha` and `mqtt`. Capture, the recorder, the identifier
+and the panel need the turntable's audio device or screen and run outside Compose (`./setup.sh` on the Pi).
 
 ## Try the catalog without installing
 

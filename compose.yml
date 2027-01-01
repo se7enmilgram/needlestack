@@ -2,10 +2,10 @@
 # with [urls] in needlestack.toml. Nothing here is site-specific; put your choices in .env and needlestack.toml.
 #
 #   cp needlestack.example.toml needlestack.toml          # then edit
-#   docker compose --profile server up -d --build         # web-api + catalog on this host
+#   docker compose --profile server up -d --build         # web-api + catalog + public on this host
 #
 # Several hosts: run this file on each with the profiles that host runs, and set [urls] so they can reach each other
-# (e.g. a Pi with --profile pi, a server with --profile server). Secrets: secrets.env (mode 600), see docs/credentials.md.
+# (e.g. a server with --profile server --profile prints; the Pi runs capture, identifier and the rest with setup). Secrets: secrets.env (mode 600), see docs/credentials.md.
 # prints = the fingerprint store: every labelled play's prints (back up its data/prints/backup off the host).
 # intake = photos of records you own, read and filed (a vision model is optional: [intake.reader]).
 # stream = the MP3 stream from one upstream to every reader ([stream] upstream, decision 106).
@@ -106,9 +106,9 @@ services:
     ports:
       - "${NEEDLESTACK_INTAKE_PORT:-8085}:8085"
 
-  prints:                       # the fingerprint store (docs/prints.md): next to the identifier (profile pi) or anywhere
+  prints:                       # the fingerprint store (docs/prints.md): next to the identifier or anywhere
     <<: *component
-    profiles: [prints, pi]
+    profiles: [prints]
     command: ["python", "-m", "needlestack.prints.server", "--listen", "0.0.0.0:8087"]
     ports:
       - "${NEEDLESTACK_PRINTS_PORT:-8087}:8087"

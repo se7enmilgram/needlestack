@@ -1,6 +1,7 @@
-# Interfaces (proposal)
+# Interfaces
 
-Status: **proposal**, not yet a decision. It describes how components could offer and meet contracts that other
+Status: **design record, partly built.** The shared event follower (step 2 of the adoption plan) is built
+([`follow.py`](../src/needlestack/follow.py), decision 99); the rest is a proposal, not yet a decision. It describes how components could offer and meet contracts that other
 components consume, without a plugin framework, a registry service or a message bus.
 
 ## Why
@@ -85,7 +86,7 @@ something need `latest`. A notifier still needs a stored position: without one, 
 push for the record that just started. Its age limit stops a restart after an hour from flooding a phone.
 
 **The shared follower enforces the need**: a stored position for `every` and `fresh(N)`, the age limit for
-`fresh(N)` (today about six sinks each check it themselves, in the core and in a site overlay), and for `latest` a
+`fresh(N)` (built: decision 99; the sinks no longer check it themselves), and for `latest` a
 stamped snapshot followed by the log from its position (no stored position).
 
 **Matching** (the Components page and `tools/conformance.py`) flags:
@@ -201,13 +202,12 @@ Two planned components, web notifications to open pages and SMS to subscribers, 
 - **Privacy**: addresses (phone numbers, push endpoints) stay inside the notifier: never on the feed, in `now`, or
   in a repository; unsubscribing deletes them.
 
-## Adoption plan (incremental, not started)
+## Adoption plan (incremental)
 
-This is the order the proposal would be adopted in; none of it is built yet. (It is unrelated to the move off the
-earlier system, which finished at the 2026-12-28 cutover.)
+The order the proposal would be adopted in. Step 2 is built (decision 99); the others are not.
 
 1. `component/1` (formalise what `any` already is) and `take-index/1` (two providers exist).
-2. `events/1`: the two existing position-keeping followers (catalog, outputs/ha/mqtt) become one shared
+2. **Built** (decision 99). `events/1`: the two existing position-keeping followers (catalog, outputs/ha/mqtt) become one shared
    follower with the same resume and gap rules; then new log consumers (the notifiers) use it.
 3. `now/1` and `catalog/1` (static catalog.json as the second provider).
 4. The in-process hooks: protocols + testkit fakes + shared suites.

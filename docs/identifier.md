@@ -6,7 +6,7 @@ fingerprints so the next play of that side is recognised without help.
 
 **Status.** The decision core is built (`needlestack.identifier`: titles, records, the side matcher, segmentation, judging a play) and passes every decision case; it needs no audio. The fingerprint store is its own component ([prints.md](prints.md)). The live loop and its operations are built ([section 8](#live), decision 68), tested on synthetic sides and on Olaf, and have identified every play on a real turntable install since the 2026-12-28 cutover. Most of the behaviour below was learned by the system Needlestack replaced and was written down so the rewrite kept it on purpose rather than by accident. Every rule
 that came from a real incident says so, with the date, because those are the rules most likely to be "simplified"
-away. Where Needlestack deliberately does things differently, [the history table](#differences) says so.
+away.
 
 **Decision cases.** The rules that can be checked without audio are pinned by fixtures in
 [`contracts/examples/identifier_case/`](../contracts/examples/identifier_case/) (schema:
@@ -17,7 +17,7 @@ Contents: [vocabulary](#vocabulary) · [interfaces](#interfaces) · [modes](#mod
 [1. levels and segmentation](#segmentation) · [2. naming a track](#identification) ·
 [3. which record, which side](#resolution) · [4. announcements](#announce) · [5. judging a play](#quality) ·
 [6. a play's lifecycle](#lifecycle) · [7. robustness](#robustness) · [8. the live loop](#live) · [tunables](#tunables) · [cases](#cases) ·
-[history: what changed in the rewrite](#differences)
+[open questions](#differences)
 
 ## <a id="vocabulary"></a>Vocabulary
 
@@ -555,22 +555,8 @@ lengths are the catalog's.
 | `quality-locked-groove-is-long` | [judging](#quality) | a track running 50% long |
 | `quality-needle-dropped-into-a-song` | [judging](#quality) | a play starting mid-song is `partial`, still counted |
 
-## <a id="differences"></a>History: what changed in the rewrite
+## <a id="differences"></a>Open questions
 
-How Needlestack's identifier differs from the system it replaced at the 2026-12-28 cutover. Kept as history: every
-right-hand entry is how it works now.
-
-| The earlier system | Needlestack |
-|---|---|
-| Read the live MP3 stream back from Icecast | the same by default; or an ALSA device (`[identifier] audio`) |
-| Recognizer always on | local only by default; recognizers opt-in |
-| Called outputs directly (stream titles, notifications, lights) | emits events; outputs are separate subscribers |
-| On-deck record shared through a file | web-api `fillRequest` → identifier `announce` |
-| Wrote a side-state file for the archive recorder | the same file (`[identifier] side_state`) |
-| Catalog fetched from the published site every 10 min | reads the catalog component's `catalog.json` (`getCatalog`, every 10 min) |
-| Tunables in environment variables | `[identifier]` config keys, defaults as above |
-| Songs on different sides of a lettered record could fit it together | they must share a side |
-
-Settled in the rewrite: `getState` reports the segmenter's music level and noise floor (`music_db`, `floor_db`); a
+`getState` reports the segmenter's music level and noise floor (`music_db`, `floor_db`); a
 recognizer plugin declares `clip_s` and `offsets` ([section 8](#live)). Still open: whether `INTERLUDE_S` should
 scale with the side's length.

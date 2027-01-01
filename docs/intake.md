@@ -4,8 +4,7 @@ Photos of records you own become catalog records (decision 59). Take a photo fro
 (or `needlestack intake upload FILE…`): four 45s laid two by two, one label close up, or an LP sleeve. The intake
 component finds each label and sleeve, cuts it out, reads it, and groups what it read into records. You check each
 record, fix what was misread, and **file** it: the catalog finds it at a source (MusicBrainz, Discogs) or makes it
-from what's printed, and it waits in **Review** like any record heard but not yet in the catalog. "Mine – add it"
-there adds it.
+from what's printed, and it goes straight into your records (decision 97): Review doesn't ask again.
 
 ## How a photo is read
 

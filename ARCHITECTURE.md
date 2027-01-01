@@ -1,6 +1,6 @@
-# Needlestack — architecture (draft v0)
+# Needlestack — architecture
 
-> Status: **release candidate.** Every component below is built and has run on one real turntable install since the 2026-12-28 cutover (the fingerprint store since 2026-12-23): contracts, test kit, web-api, public, catalog, console, intake, archive, sessions, panel, HLS, relay, the fingerprint store (`prints`), the identifier, and the outputs that follow the feed (outputs, HA, MQTT). Decisions so far: [DECISIONS.md](DECISIONS.md).
+> Status: **release candidate.** Every component below is built and has run on one real turntable install since the 2026-12-28 cutover (the fingerprint store since 2026-12-23): contracts, test kit, capture, stream, the fingerprint store (`prints`), the identifier, recorder, web-api, public, catalog, publisher, console, intake, archive, sessions, panel, HLS, relay, and the outputs that follow the feed (outputs, HA, MQTT). Decisions so far: [DECISIONS.md](DECISIONS.md).
 
 Play a record → it is **streamed** on your network, **identified** track by track, **logged**, matched to your
 **catalog**, and shown on a **web page** (now playing, player, the collection). Everything else is an optional output.
@@ -27,7 +27,7 @@ Audience: someone with a Raspberry Pi, a USB audio interface and a turntable, wh
 └────────────────────────────────────┬──────────────────────────────────────┘
                                      │ HTTP to configured URLs
 ┌────────────────────── same host or any other ─────────────────────────────┐
-│  web-api   event log + feed · live state · /live.mp3 relay · LAN page     │
+│  web-api   event log + feed · live state · requests and presence state    │
 │  catalog   records · lookups · commit rules · review · catalog.json       │
 │  intake    (optional) photos of records → read → filed with the catalog   │
 │  sessions  (optional) listening sessions recorded from the tap            │
@@ -39,8 +39,7 @@ Audience: someone with a Raspberry Pi, a USB audio interface and a turntable, wh
 │            (default) or a git repo for a static host (optional)           │
 │  ha        (optional) Home Assistant webhooks from the feed               │
 │  mqtt      (optional) the stream as one Home Assistant device             │
-│  outputs   (each optional) events (MQTT/webhooks) ·                       │
-│            notify · discord · logs                                        │
+│  outputs   (each optional) events (MQTT/webhooks) · the stream's titles   │
 └───────────────────────────────────────────────────────────────────────────┘
    site: served by public from the publisher's dir (default), or pushed by a publisher git target to a static host
    such as GitHub Pages (optional, a minimal setup); the page reads catalog.json and public's live paths
@@ -63,7 +62,7 @@ Who calls whom (all HTTP, all in [docs/api.md](docs/api.md)):
 | **stream** | Pi (or anywhere near capture) | the LAN stream to every reader (`/stream.mp3`), its title ([docs/stream.md](docs/stream.md), decision 106) | core |
 | **identifier** | Pi (needs the audio) | the live side: segmentation, the matcher, announcements | core |
 | **prints** | next to the identifier (or anywhere) | `prints.sqlite3`: plays, their prints, labels ([docs/prints.md](docs/prints.md)) | core |
-| **web-api** | anywhere (near the stream for the relay) | live state, event log, requests/presence state | core |
+| **web-api** | anywhere | live state, event log, requests/presence state | core |
 | **catalog** | anywhere | `catalog.db`, `catalog.json`, the review queue | core |
 | **hls** | anywhere that reads the stream | a rolling playlist + segments (tmpfs) for public's `/hls/*` ([docs/hls.md](docs/hls.md)) | optional |
 | **publisher** | beside the catalog | what it last published (`/data/publisher`); writes the site to a dir (public's `site_dir`, the default) or, optionally, a git repo for a static host ([docs/publisher.md](docs/publisher.md)) | optional |
@@ -87,9 +86,9 @@ Who calls whom (all HTTP, all in [docs/api.md](docs/api.md)):
 2. **One event vocabulary** ([docs/events.md](docs/events.md)). web-api is the broker: a SQLite event log (14 days by
    default) served as SSE (live) and `?since=<seq>` (catch-up). Producers queue locally while it's down. The catalog
    and every output read that feed; MQTT / webhooks are just one optional output that republishes it.
-3. **Every action is a CLI command over an admin API** ([docs/api.md](docs/api.md), `contracts/api/openapi.json`). Home Assistant, a phone, or the
-   LAN page are other clients of the same API — never a separate code path.
-4. **Each component owns its data.** Others ask its API. Schema changes are numbered migrations.
+3. **Every action is a CLI command over an admin API** ([docs/api.md](docs/api.md), `contracts/api/openapi.json`). Home Assistant, a phone, the
+   console or the panel are other clients of the same API — never a separate code path.
+4. **Each component owns its data.** Others ask its API. A store refuses a database it doesn't know (decision 109).
 5. **Site-specific setup is configuration or an overlay** (a site's own private repo: its `needlestack.toml`,
    automations, conformance targets), never core code.
 6. **Outputs are isolated**: each has its own config section, its own failure domain, and can be off. The core
@@ -104,11 +103,11 @@ The identifier cuts the audio into **plays** (one side of a record, start to end
 between them), fingerprinting every play as it streams. A play is matched against **your own earlier plays**, so:
 
 - **First play of a side** → nothing to match. The play waits as a **question** ("what was this?") unless it was
-  **announced** ("putting on Abbey Road side 2", from the LAN page / CLI / HA). Answering labels it from the
+  **announced** ("putting on Abbey Road side 2", from the console / panel / CLI / HA). Answering labels it from the
   silences between tracks plus the catalog's track lengths.
 - **Every later play** → identified locally, track by track, in ~10–15 s, offline.
 - **Recognizer plugins** answer questions automatically: `shazam` (opt-in; unofficial API — personal use, off by
-  default), `acoustid` (opt-in, open data; later). Policy: local first; a recognizer only for what local can't name.
+  default), `acoustid` (not built). Policy: local first; a recognizer only for what local can't name.
 - Nothing is thrown away: unlabelled plays are kept (configurable retention) and labelled when the answer arrives,
   including when a record is added to the catalog later.
 
@@ -119,7 +118,7 @@ quiet intros must not end a side; run-out-groove / hum must not start one; a pla
 ## The default path (nothing configured)
 
 Empty `needlestack.toml`, one host, **local only**: no recognizer, no exposure, no outputs. Every interaction is
-a CLI command; the LAN page only shows what's playing and the collection.
+a CLI command; the page only shows what's playing and the collection.
 
 1. **Fill the catalog** from links: `needlestack add https://musicbrainz.org/release-group/…` or a Discogs release
    page, or import a whole public collection (`needlestack import musicbrainz https://musicbrainz.org/collection/…`, or
