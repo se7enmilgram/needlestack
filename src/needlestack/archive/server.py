@@ -720,15 +720,12 @@ def main(argv=None):
     a = ap.parse_args(argv)
     cfg = vc.load_config(a.config)
     token = os.environ.get("NEEDLESTACK_ADMIN_TOKEN") or None
-    reject = None
-    if token:
+    def reject_play(play, reason):
         from needlestack import cli
-
-        def reject(play, reason):
-            code, out = cli.call(cfg["urls"]["prints"], "POST", f"/plays/{play}/reject", {"reason": reason[:200]}, token)
-            gone = code == 409 and "already set aside" in str((out or {}).get("error", ""))    # set aside before
-            return 200 <= code < 300 or gone, f"{code} {(out or {}).get('error', '')}".strip()
-    svc = ArchiveService(cfg, reject=reject)
+        code, out = cli.call(cfg["urls"]["prints"], "POST", f"/plays/{play}/reject", {"reason": reason[:200]}, token)
+        gone = code == 409 and "already set aside" in str((out or {}).get("error", ""))    # set aside before
+        return 200 <= code < 300 or gone, f"{code} {(out or {}).get('error', '')}".strip()
+    svc = ArchiveService(cfg, reject=reject_play if token else None)
     import threading
 
     from .keeping import Keeping

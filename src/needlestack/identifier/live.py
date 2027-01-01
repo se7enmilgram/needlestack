@@ -183,11 +183,11 @@ class Live:
         self.errors = collections.deque(maxlen=20)
         self.groove = None
         if groove:
-            try:
-                import numpy  # noqa: F401
-                self.groove = groove_mod.GrooveWatch(self._groove_lock, self._groove_clear, self._submit_raw)
-            except ImportError:
+            import importlib.util
+            if importlib.util.find_spec("numpy") is None:
                 self.log("identifier: numpy isn't installed: no locked-groove watch")
+            else:
+                self.groove = groove_mod.GrooveWatch(self._groove_lock, self._groove_clear, self._submit_raw)
         self._reset_side()
         self._new_track(0.0)
         self._resume()
