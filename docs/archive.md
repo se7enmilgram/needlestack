@@ -165,6 +165,8 @@ Navidrome) expect:
   cached in `<library>/.needlestack-export.json` with a key over everything they depend on (and `split.VERSION`).
   Sides that left the catalog are removed. Only files the exporter wrote are touched, so the folder can be shared
   with a player that writes its own files there.
+- A file that fails to encode is skipped (logged; its `.part` removed, the file it replaces kept) and the rest of the
+  run goes on; the next run tries it again. The run's `failed` count shows in status, which turns yellow.
 - Best takes whose record isn't in the catalog yet are skipped until it is. So are unlettered sides (`?1`).
 - The archive component runs it after every keeper run when `[archive] library` is set (by hand: the command above,
   after the keeper). Point the player at `<library>` read-only.
@@ -242,7 +244,7 @@ itself isn't news for the next tick.
   a rescan request). It runs as the component's user.
 - The catalog comes from `[urls] catalog` + `/catalog.json`; the take index from `[archive] index`.
 - Status shows the schedule and the last keep and export (when, why, what changed); a failed one (the share or the
-  catalog down) turns it yellow, and the next tick tries again. **Keep now** (and export) runs both at once.
+  catalog down), or an export that couldn't write some files, turns it yellow, and the next tick tries again. **Keep now** (and export) runs both at once.
 - The work runs at a lower CPU priority (nice 10) than the requests the component answers.
 - `keep_every_min = 0`: this component doesn't keep. Then run the CLIs yourself:
   `python -m needlestack.archive.keeper --root R --index I --gate STATE` exits 0 when a run is due and 1 otherwise

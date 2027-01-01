@@ -123,7 +123,11 @@ class Keeping:
                 rows.append((label, "not since the component started"))
                 continue
             when = _when(r["at"], tz)
-            if r["ok"]:
+            failed = (r.get("report") or {}).get("failed") if isinstance(r.get("report"), dict) else None
+            if r["ok"] and failed:
+                rows.append((label, f"{when} ({r['why']}), {r['took_s']:.0f} s: {_summary(what, r['report'])}", "yellow"))
+                bad.append(f"the last library export couldn't write {failed} file(s) (e.g. {r['report']['failures'][0]})")
+            elif r["ok"]:
                 rows.append((label, f"{when} ({r['why']}), {r['took_s']:.0f} s: {_summary(what, r['report'])}"))
             else:
                 rows.append((label, f"{when} ({r['why']}): failed: {r['error']}", "yellow"))
@@ -143,5 +147,6 @@ def _summary(what, r):
         bits = [(r.get("attributed"), "filed"), (r.get("pruned"), "pruned"), (r.get("spliced"), "spliced"),
                 (r.get("overlong"), "too long"), (r.get("waiting"), "waiting")]
         return ", ".join(f"{n} {w}" for n, w in bits if n) or "nothing to change"
-    bits = [(r.get("written"), "written"), (r.get("removed"), "removed"), (r.get("covers"), "covers")]
+    bits = [(r.get("written"), "written"), (r.get("failed"), "failed"), (r.get("removed"), "removed"),
+            (r.get("covers"), "covers")]
     return ", ".join(f"{n} {w}" for n, w in bits if n) or "library unchanged"
