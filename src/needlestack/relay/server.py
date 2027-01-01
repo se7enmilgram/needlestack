@@ -67,14 +67,29 @@ def upstream(cfg):
 
 
 def command(cfg, password):
+    """ffmpeg's argv. The password goes in icecast's own -password option, not the URL: ffmpeg prints the output URL
+    in its errors (and those are kept for the status). ffmpeg has no way to take it other than argv; ffmpeg joins
+    it into an http URL, so it is percent-encoded here."""
     r, t, q = cfg["relay"], target(cfg["relay"]["target"]), urllib.parse.quote
-    url = f"icecast://{q(t['user'], safe='')}:{q(password, safe='')}@{t['host']}:{t['port']}{t['mount']}"
+    url = f"icecast://{q(t['user'], safe='')}@{t['host']}:{t['port']}{t['mount']}"
     codec = (["-c:a", "libvorbis", "-b:a", "128k", "-f", "ogg", "-content_type", "application/ogg"] if r["format"] == "ogg"
              else ["-c:a", "copy", "-f", "mp3", "-content_type", "audio/mpeg"])
     return [r["ffmpeg"], "-hide_banner", "-loglevel", "error", "-nostdin", "-progress", "pipe:1", "-stats_period", "1",
             "-user_agent", r["user_agent"], "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5",
             "-i", upstream(cfg), "-vn", *codec, *(["-legacy_icecast", "1"] if r["legacy"] else []),
-            "-ice_name", r["name"], url]
+            "-ice_name", r["name"], "-password", q(password, safe=""), url]
+
+
+USERINFO = re.compile(r"(://[^/@\s:]*):[^@\s/]*@")
+
+
+def scrub(line, password):
+    """A line of ffmpeg's output with no credential left in it: any URL's user:password@ loses the password, and the
+    password itself (as given and percent-encoded) is blanked wherever it appears."""
+    line = USERINFO.sub(r"\1:***@", line)
+    for p in {password, urllib.parse.quote(password or "", safe="")} if password else ():
+        line = line.replace(p, "***")
+    return line
 
 
 def http_now(web_api, opener=urllib.request.urlopen, timeout=5):
@@ -179,7 +194,7 @@ class Relay:
             try:
                 self.step()
             except Exception as e:                           # never let one bad step end the relay
-                self.log(f"relay: {type(e).__name__}: {e}")
+                self.log(scrub(f"relay: {type(e).__name__}: {e}", self.password))
             stop.wait(every_s)
         self.stop("stopping")
 
@@ -230,7 +245,7 @@ class Relay:
 
     def _err(self, p, pipe):
         for raw in pipe:
-            line = raw.decode("utf-8", "replace").rstrip()
+            line = scrub(raw.decode("utf-8", "replace").rstrip(), self.password)
             if line:
                 self.stderr.append(line)
 

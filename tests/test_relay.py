@@ -66,9 +66,33 @@ def test_target_and_command(tmp_path):
             R.target(bad)
     cmd = R.command(cfg(), "p@ss")
     assert cmd[cmd.index("-i") + 1] == "http://pi.example:8000/live.mp3" and cmd[cmd.index("-c:a") + 1] == "copy"
-    assert cmd[-1] == "icecast://source:p%40ss@radio.example:8000/autoplay"
+    assert cmd[-1] == "icecast://source@radio.example:8000/autoplay"          # never in the URL ffmpeg prints
+    assert cmd[cmd.index("-password") + 1] == "p%40ss"                         # ffmpeg joins it into an http URL
     assert cmd[cmd.index("-user_agent") + 1].startswith("needlestack-")        # not counted as a listener
     assert R.command(cfg(format="ogg"), "pw")[cmd.index("-c:a") + 1] == "libvorbis"
+
+
+def test_no_credential_is_kept_from_ffmpegs_output(tmp_path):
+    """ffmpeg's errors print URLs (a user:password@ one in full): what's kept for the status and log is scrubbed."""
+    pw = "s3cr:et/pw"
+    q = "s3cr%3Aet%2Fpw"
+    assert R.scrub(f"Error opening output icecast://source:{q}@radio.example:8000/autoplay: Connection refused", pw) == \
+        "Error opening output icecast://source:***@radio.example:8000/autoplay: Connection refused"
+    assert pw not in R.scrub(f"auth {pw} and {q}", pw) and q not in R.scrub(f"auth {pw} and {q}", pw)
+    assert R.scrub("http://a:b@host/x", None) == "http://a:***@host/x"
+    g = Rig(tmp_path)
+    g.r.password = pw
+    g.r.set_switch(True)
+    g.now = {"live": True, "playing": None}
+    g.r.step()
+    p = g.procs[0]
+    assert all(pw not in a for a in p.argv) and all("@" not in a or pw not in a for a in p.argv)
+    g.r._err(p, [f"[out#0] Error opening output icecast://source:{q}@radio.example:8000/autoplay: 401\n".encode(),
+                 f"password was {pw}\n".encode()])
+    p.code = 1
+    g.r.step()
+    kept = "\n".join(g.r.stderr) + json.dumps(g.r.active())
+    assert pw not in kept and q not in kept and "***" in kept
 
 
 def test_switch_is_off_until_turned_on_and_kept(tmp_path):

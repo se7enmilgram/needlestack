@@ -42,4 +42,9 @@ password = "env:NEEDLESTACK_RELAY_PASSWORD"
 precedence = "live"           # optional: a mount that takes precedence over ours
 ```
 
+The password reaches ffmpeg as its icecast `-password` option, never in the target URL, so ffmpeg's error messages
+(kept for the status) don't carry it; every line kept or logged is scrubbed of `user:password@` and of the password
+itself anyway. ffmpeg can't take it other than on its command line, so another user on the same host can read it
+in `ps`: run the relay where only Needlestack's user has a shell (its own container does that).
+
 See [config.md](config.md) for every key.
