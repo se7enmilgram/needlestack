@@ -77,6 +77,7 @@ services:
     volumes:                    # only its own data; the site and the HLS segments read-only
       - ${NEEDLESTACK_TOML:-./needlestack.toml}:/config/needlestack.toml:ro
       - ${NEEDLESTACK_DATA:-./data}/public:/data/public      # [public] data: places data, listeners, purge manifest
+      #   (geoip_db / asn_db files of your own: put them here too, e.g. /data/public/city.mmdb)
       - ${NEEDLESTACK_DATA:-./data}/site:/data/site:ro        # [public] site_dir = "/data/site" (the publisher's dir target)
       - hls:/hls:ro                                          # the hls component's files ([public] hls_dir)
     ports:
