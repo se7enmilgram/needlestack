@@ -416,6 +416,13 @@ def make_handler(pub: Public):
             if path == "/api/events":
                 return self._sse()
             if path == "/live.mp3":
+                if self.command == "HEAD":                       # never a listener: no upstream, no slot
+                    self.send_response(200)
+                    self.send_header("Content-Type", "audio/mpeg")
+                    self.send_header("Cache-Control", "no-store")
+                    self._cors()
+                    self.end_headers()
+                    return
                 return pub.listeners.relay(self, self._ip(), self._cors)
             if path == "/recent.rss":
                 p = pub.cfg["public"]
@@ -513,6 +520,13 @@ def make_handler(pub: Public):
             self._hls_send(200, body, ctype, extra)
 
         def _sse(self):
+            if self.command == "HEAD":
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Cache-Control", "no-store")
+                self._cors()
+                self.end_headers()
+                return
             q = pub.subscribe()
             if q is None:
                 return self._err(503, "too many following live: try again in a minute")

@@ -241,6 +241,9 @@ def make_handler(api: WebApi, comp=None):
             b = self._body(ops[("POST", "/requests/{id}/fill")]["request"])
             return b is None or self._send(*p.fill(m.group(1), b["how"])) or True
 
+        def do_HEAD(self):
+            self.do_GET()
+
         def do_DELETE(self):
             if not self._op("DELETE", urlsplit(self.path).path):
                 self._err(404, "no such operation")
@@ -270,6 +273,8 @@ def make_handler(api: WebApi, comp=None):
             self._send(202, ev)
 
         def _sse(self, since):
+            if httpio.head_only(self, "text/event-stream", (("X-Event-Log", api.log.log_id),)):
+                return
             q = api.subscribe()
             if q is None:
                 return self._err(503, "too many following live")

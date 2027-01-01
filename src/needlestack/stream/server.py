@@ -124,6 +124,15 @@ class Stream:
         return 200, {"readers": self.hub.list()}
 
     def serve_reader(self, h):
+        if h.command == "HEAD":                                  # headers only: not a reader
+            h.send_response(200)
+            h.send_header("Content-Type", "audio/mpeg")
+            h.send_header("Cache-Control", "no-store")
+            for k, v in self.info.items():
+                if v:
+                    h.send_header(k, v)
+            h.end_headers()
+            return
         try:
             local = ipaddress.ip_address(h.client_address[0]).is_loopback
         except ValueError:
@@ -144,8 +153,6 @@ class Stream:
                 h.send_header("icy-metaint", str(self.metaint))
             h.end_headers()
             h.close_connection = True
-            if h.command == "HEAD":
-                return
             while True:
                 b = r.get(timeout=30)
                 if b is None:                                    # the upstream is quiet: keep waiting
@@ -195,7 +202,8 @@ def make_handler(svc, token=None, comp=None):
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
-            self.wfile.write(data)
+            if self.command != "HEAD":
+                self.wfile.write(data)
 
         def _dispatch(self):
             if comp.answer(self, token):

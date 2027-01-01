@@ -2,7 +2,8 @@
 
 - A request must arrive within REQUEST_S (the handler's socket timeout): a client that opens connections and
   dribbles (slowloris) can't hold a thread each forever. A long response (SSE, MP3) calls streaming(h) once it is
-  sure to stream: a stream writer may wait longer on a slow reader than a request may take to arrive.
+  sure to stream: a stream writer may wait longer on a slow reader than a request may take to arrive. HEAD on a
+  stream is head_only(h): headers, never a body.
 - A body is read with read_body / json_body only. A Content-Length that isn't a plain non-negative integer is 400,
   one above the limit 413, a Transfer-Encoding 411.
 - Any response sent while the body is still unread (those errors, a 401 or 404 before the body was wanted) says
@@ -84,6 +85,20 @@ def streaming(h):
         h.connection.settimeout(STREAM_S)
     except (AttributeError, OSError):
         pass
+
+
+def head_only(h, ctype, extra=()):
+    """HEAD on a stream (SSE, audio): the headers a GET would get, then done. -> True when answered (a GET: False, go
+    on and stream). A HEAD never opens the stream, takes a reader's place or waits for data."""
+    if h.command != "HEAD":
+        return False
+    h.send_response(200)
+    h.send_header("Content-Type", ctype)
+    h.send_header("Cache-Control", "no-store")
+    for k, v in extra:
+        h.send_header(k, v)
+    h.end_headers()
+    return True
 
 
 def _addr(s):

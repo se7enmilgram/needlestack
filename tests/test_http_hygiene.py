@@ -378,3 +378,45 @@ def test_a_non_ascii_authorization_header_is_refused_not_a_crash():
     assert not httpio.bearer_ok("Bearer tök", "tok")             # compare_digest on str raises TypeError here
     assert not httpio.bearer_ok("Bearer \udcff", "tok")
     assert not httpio.bearer_ok(None, "tok") and not httpio.bearer_ok("Bearer ", "")
+
+
+# ---------- HEAD on a stream: headers, never a body ----------
+
+def head_only(port, path, wait_s=0.5):
+    """HEAD then a short quiet wait: -> (status line, headers, any body bytes that came after the headers)."""
+    got = raw(port, f"HEAD {path} HTTP/1.1\r\nHost: a\r\nAccept: text/event-stream\r\n\r\n".encode(), wait_s)
+    head, _, rest = got.partition(b"\r\n\r\n")
+    return head.split(b"\r\n")[0], head.decode("latin-1"), rest
+
+
+def test_head_on_every_stream_sends_headers_only(rig, monkeypatch):
+    from needlestack.archive import capture, encoder as E
+    from needlestack.stream import server as S
+    web, pub, _, port, wport = rig()
+    opened = []
+    pub.listeners.opener = lambda req, timeout: opened.append(req) or Endless()
+    for path, ctype in (("/live.mp3", "audio/mpeg"), ("/api/events", "text/event-stream")):
+        line, head, rest = head_only(port, path)
+        assert line.endswith(b"200 OK") and ctype in head and rest == b"", path
+    assert opened == [] and not pub._clients                  # no upstream opened, no follower taken
+    following = len(web._clients)                             # public itself follows web-api
+    line, head, rest = head_only(wport, "/events")
+    assert line.endswith(b"200 OK") and "text/event-stream" in head and rest == b"" and len(web._clients) == following
+    svc = S.Stream(vc.load_config({"stream": {"upstream": "http://up/x.mp3"}}), opener=lambda *a, **k: Endless(),
+                   log=lambda m: None)
+    ss = S.serve(svc, "127.0.0.1:0")
+    enc = E.Encoder("turntable", log=lambda m: None)
+    tap = capture.Tap("turntable")
+    tap.encoder = enc
+    cs = capture.serve(tap, "127.0.0.1:0")
+    for srv in (ss, cs):
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        svc.hub.publish(b"x" * 1000)
+        for p, path in ((ss.server_address[1], "/stream.mp3"), (cs.server_address[1], "/encoded.mp3")):
+            line, head, rest = head_only(p, path)
+            assert line.endswith(b"200 OK") and "audio/mpeg" in head and rest == b"", path
+        assert svc.hub.list() == [] and enc.hub.list() == []  # never counted as a reader
+    finally:
+        ss.shutdown()
+        cs.shutdown()

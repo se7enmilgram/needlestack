@@ -74,7 +74,17 @@ def make_handler(tap: Tap, comp=None):
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
-            self.wfile.write(data)
+            if self.command != "HEAD":
+                self.wfile.write(data)
+
+        def do_HEAD(self):
+            """Headers only: the encoded stream's, or status's. Never a reader, never the input."""
+            if comp.answer(self, tap.token):
+                return
+            if self.path.split("?")[0] == "/encoded.mp3" and getattr(tap, "encoder", None) is not None:
+                httpio.head_only(self, "audio/mpeg")
+                return
+            self._json(404, {"error": "no such operation"})
 
         def do_POST(self):
             if not comp.answer(self, tap.token):
