@@ -263,7 +263,8 @@ def box(tmp_path, monkeypatch):
     monkeypatch.setattr(audio, "_arecord_l", lambda: ARECORD_L)
     monkeypatch.setattr(W, "missing_commands", lambda walk, which=None: {})
     home = tmp_path / "home"
-    env = {"HOME": str(home), "NEEDLESTACK_SETUP_OFFLINE": "1", "NEEDLESTACK_VENV": str(tmp_path / "venv")}
+    env = {"HOME": str(home), "NEEDLESTACK_SETUP_OFFLINE": "1", "NEEDLESTACK_VENV": str(tmp_path / "venv"),
+           "NEEDLESTACK_ASOUND_CONF": str(tmp_path / "etc-asound.conf")}
 
     def run(*args, answers=None, lines=""):
         f = tmp_path / "answers.json"
@@ -288,7 +289,10 @@ SINGLE = {"role": "single", "site.title": "Our Records", "site.timezone": "Ameri
 def test_walk_through_a_one_machine_install(box):
     assert box(answers=SINGLE) == 0, box.out
     cfg = box.cfg()
-    assert cfg["site"]["title"] == "Our Records" and cfg["capture"]["device"] == "plughw:CARD=Device,DEV=0"
+    assert cfg["site"]["title"] == "Our Records" and cfg["capture"]["device"] == "turntable"      # shared (decision 108)
+    conf = (box.conf / "asound.conf").read_text()
+    assert 'pcm "hw:CARD=Device,DEV=0"' in conf and "type dsnoop" in conf and "rate 44100" in conf
+    assert "etc-asound.conf" in box.out and "install -m 644" in box.out           # installed with the units (dry run)
     assert cfg["catalog"]["lookups"] == ["musicbrainz", "discogs"] and cfg["urls"]["catalog"] == "http://127.0.0.1:8081"
     assert cfg["urls"]["public"] == "http://127.0.0.1:8095" and cfg["urls"]["stream"] == "http://127.0.0.1:8092/stream.mp3"
     assert cfg["catalog"]["db"].startswith(str(box.conf.parent.parent / ".local/share/needlestack"))
@@ -330,8 +334,9 @@ def test_one_component_later_adds_it(box):
     assert cfg["mqtt"]["enabled"] is True and cfg["mqtt"]["broker"] == "mqtt://needlestack@broker.lan:1883"
     assert "mqtt" in json.loads((box.conf / "setup.state").read_text())["components"]
     assert "not checked (offline)" in box.out and (box.conf / "units/needlestack-mqtt.service").exists()
-    assert box("capture", answers={"capture.device": "plughw:CARD=CODEC,DEV=0", "test:capture.level": False}) == 0
-    assert box.cfg()["capture"]["device"] == "plughw:CARD=CODEC,DEV=0"
+    assert box("capture", answers={"capture.device": "plughw:CARD=CODEC,DEV=0", "capture.share": False,
+                                   "test:capture.level": False}) == 0
+    assert box.cfg()["capture"]["device"] == "plughw:CARD=CODEC,DEV=0"          # not shared: the card itself
     assert "catalog:" not in box.out                    # only the component asked for
 
 
@@ -339,7 +344,7 @@ def test_a_wrong_answer_keeps_the_old_value(box):
     box(answers=SINGLE)
     box("capture", answers={"capture.device": "9", "capture.sample_rate": "96000", "test:capture.level": False})
     assert "there's no 9" in box.out and "isn't one of 44100, 48000" in box.out
-    assert box.cfg()["capture"] == {**box.cfg()["capture"], "device": "plughw:CARD=Device,DEV=0", "sample_rate": 44100}
+    assert box.cfg()["capture"] == {**box.cfg()["capture"], "device": "turntable", "sample_rate": 44100}
     box("console", answers={"console.allow": "loopback, not-a-net"})
     assert "not saved" in box.out and box.cfg()["console"]["allow"] == ["loopback", "private"]
     box("catalog", answers={"catalog.lookups": "musicbrainz, myspace"})
@@ -650,3 +655,53 @@ def test_olaf_pin_is_the_running_engine():
     """Changing the pin makes new prints another engine version than the store's: it must be a deliberate edit."""
     from needlestack.identifier import olaf_build as ob
     assert ob.OLAF_COMMIT == "f6f7cbe"
+
+
+def test_share_keeps_an_existing_config_and_names_typed_by_hand(tmp_path):
+    from needlestack.archive import setup_checks as A
+    from needlestack.setup import Answer
+    from needlestack.setup.wizard import Paths, install_system_files
+    paths = Paths(env={"HOME": str(tmp_path), "NEEDLESTACK_ASOUND_CONF": str(tmp_path / "asound.conf")})
+
+    class Ctx:
+        def __init__(self, yes):
+            self.paths, self.asked, self.notes, self.queued, self._yes = paths, [], [], [], yes
+            ctx = self
+
+            class IO:
+                def yesno(self, key, prompt, default):
+                    ctx.asked.append((prompt, default))
+                    return ctx._yes
+            self.io = IO()
+
+        def get(self, key):
+            return 48000
+
+        def note(self, s):
+            self.notes.append(s)
+
+        def system_file(self, name, text, dest):
+            self.queued.append((name, text, dest))
+    assert A.share("turntable", Ctx(True)) is None                       # a name of yours: as it is
+    c = Ctx(True)
+    a = A.share("plughw:CARD=Device,DEV=0", c)
+    assert isinstance(a, Answer) and a.value == "turntable" and c.asked[0][1] is True   # nothing there: yes by default
+    assert c.queued[0][2] == str(tmp_path / "asound.conf") and "rate 48000" in c.queued[0][1]
+    (tmp_path / "asound.conf").write_text("pcm.mine { type hw card 1 }\n")
+    c = Ctx(False)
+    assert A.share("plughw:CARD=Device,DEV=0", c) is None and c.asked[0][1] is False    # one of yours: no by default
+    assert not c.queued and any("kept beside it" in n for n in c.notes)
+    (tmp_path / "asound.conf").write_text(A.asound_conf("plughw:CARD=Device,DEV=0", 48000))
+    c = Ctx(True)
+    assert A.share("plughw:CARD=Device,DEV=0", c).value == "turntable" and not c.asked   # already shared: nothing asked
+    src = tmp_path / "new.conf"
+    src.write_text("new\n")
+    (tmp_path / "asound.conf").write_text("old\n")
+    lines = []
+
+    class Out:
+        def note(self, s):
+            lines.append(s)
+    install_system_files([(src, tmp_path / "asound.conf")], Out(), dry=True, today="2027-01-01")
+    assert lines == [f"[dry-run] sudo cp -p {tmp_path}/asound.conf {tmp_path}/asound.conf.before-needlestack-2027-01-01",
+                     f"[dry-run] sudo install -m 644 {src} {tmp_path}/asound.conf"]

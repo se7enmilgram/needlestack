@@ -11,17 +11,19 @@ notes = ["It encodes the input to MP3 (GET /encoded.mp3) for the stream componen
 run = { module = "needlestack.archive.capture", port = 8084, after = ["sound.target"], realtime = 4 }
 
 [[component.ask]]
+key = "capture.sample_rate"
+kind = "choice"
+prompt = "Sample rate"
+
+[[component.ask]]
 key = "capture.device"
 kind = "menu"
 prompt = "Which input?"
 options = "needlestack.archive.setup_checks:inputs"
 free = true
-help = ["A name you gave the input in /etc/asound.conf (e.g. a dsnoop shared with the encoder) can be typed instead."]
-
-[[component.ask]]
-key = "capture.sample_rate"
-kind = "choice"
-prompt = "Sample rate"
+check = "needlestack.archive.setup_checks:share"
+help = ["A card from the list is shared (dsnoop in /etc/asound.conf, decision 108) so capture, the recorder and a",
+        "session can read it at once. A name you gave an input in /etc/asound.conf yourself can be typed instead."]
 
 [[component.test]]
 id = "level"

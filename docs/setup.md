@@ -51,7 +51,8 @@ first machine makes it; on the others, setup asks you to paste it (from the firs
 | `~/.config/needlestack/needlestack.toml` | **edited in place**: only the keys asked about change, and a value equal to its default isn't written. Your comments and edits stay. An invalid file stops setup before any question. |
 | `~/.config/needlestack/secrets.env` | credentials (mode 600). The config names them as `env:NAME`. An admin token is made on the first run. |
 | `~/.config/needlestack/setup.state` | the role and the components on this machine |
-| `/etc/systemd/system/needlestack-<name>.service` | one unit per component, made from its manifest's `run` |
+| `/etc/systemd/system/needlestack-<name>.service` | one unit per component, made from its manifest's `run` (`realtime`: fifo priority, for capture's encoder) |
+| `/etc/asound.conf` | only when you pick a sound card for capture and say yes (decision 108): the card shared through `dsnoop` as `turntable`, so capture, the recorder and a session can read it at once. One that's there already is shown first, defaults to no, and is kept beside it (`.before-needlestack-<date>`) |
 
 A component's `/data/...` defaults (the Compose layout) become paths in `~/.local/share/needlestack/`. Missing
 programs (`arecord`, `ffmpeg`, `git`) are offered through apt, and a component's pip extras are installed.
@@ -98,7 +99,9 @@ Other component fields:
 
 Checks live in the component's own package (`<package>/setup_checks.py`), next to the code that knows the API.
 A check is `fn(value, ctx)`. It returns a note, or raises `SetupCheckFailed` to refuse the answer, and then the
-old value stays. A check that reaches out logs in or asks but never acts: the MQTT check connects and
+old value stays. It can also return `Answer(value, note)` to replace the answer (capture's card becomes the shared
+`turntable`), and queue a file outside the config directory with `ctx.system_file(name, text, dest)`: setup writes
+it to the config directory at once and installs it with sudo beside the units (shown only, with `--dry-run`). A check that reaches out logs in or asks but never acts: the MQTT check connects and
 disconnects without publishing, a webhook gets no POST, and the relay is never test-connected.
 
 Kinds that need more than one line:

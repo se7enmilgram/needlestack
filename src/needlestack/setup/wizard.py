@@ -54,6 +54,7 @@ class Paths:
         self.python = Path(env.get("NEEDLESTACK_VENV") or sys.prefix) / "bin" / "python"
         self.repo = Path(env["NEEDLESTACK_REPO"]) if env.get("NEEDLESTACK_REPO") else None
         self.offline = env.get("NEEDLESTACK_SETUP_OFFLINE") == "1"
+        self.asound = Path(env.get("NEEDLESTACK_ASOUND_CONF") or "/etc/asound.conf")      # decision 108 (tests move it)
 
 
 def _atomic(path, text, mode=None):
@@ -239,6 +240,14 @@ class Ctx:
         self.offline = paths.offline
         self.component = ""
         self.here = set()
+        self.system_files = []                       # (file in the config dir, where it goes): installed with the units
+
+    def system_file(self, name, text, dest):
+        """Queue `text` for `dest` (outside the config dir): written to <conf>/<name> now, installed at the end."""
+        f = self.paths.conf / name
+        _atomic(f, text)
+        self.system_files = [x for x in self.system_files if x[1] != dest] + [(f, dest)]
+        return f
 
     def get(self, key):
         return self.cfg.get(key)
@@ -324,6 +333,8 @@ def ask_one(ask, cfg, secrets, io, ctx):
         if not ok:
             io.warn(f"not saved: {note}")
             return
+        if isinstance(note, S.Answer):
+            value, note = note.value, note.note
         if note:
             io.note(note)
     cfg.set(key, value)
@@ -767,6 +778,15 @@ def install_units(mans, here, walk, dropped, cfg, paths, io, dry):
         _root_cmd(["systemctl", "restart", *names], dry, io)
 
 
+def install_system_files(files, io, dry, today=None):
+    """Each queued file to its place: one there already is kept beside it first (<dest>.before-needlestack-<date>)."""
+    today = today or datetime.date.today().isoformat()
+    for src, dest in files:
+        if Path(dest).exists() and Path(dest).read_bytes() != Path(src).read_bytes():
+            _root_cmd(["cp", "-p", str(dest), f"{dest}.before-needlestack-{today}"], dry, io)
+        _root_cmd(["install", "-m", "644", str(src), str(dest)], dry, io)
+
+
 def install_extras(mans, here, paths, io, dry):
     extras = sorted({e for c in mans if c["name"] in here for e in c.get("extras", [])})
     if not extras:
@@ -927,6 +947,7 @@ def main(argv=None, inp=None, out=None, env=None):
         if io.yesno("apt", f"Install {' '.join(pkgs)} with apt?", True):
             _root_cmd(["apt-get", "install", "-y", "-q", *pkgs], a.dry_run, io)
     install_extras(mans, here, paths, io, a.dry_run)
+    install_system_files(ctx.system_files, io, a.dry_run)
     install_units(mans, here, [c for c in mans if c["name"] in here] if not named else walk, dropped, cfg, paths, io,
                   a.dry_run)
     io.say("Done")

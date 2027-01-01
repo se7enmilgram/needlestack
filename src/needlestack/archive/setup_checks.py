@@ -10,6 +10,7 @@ import tempfile
 import wave
 from pathlib import Path
 
+from needlestack import setup as S
 from needlestack.setup import SetupCheckFailed
 
 CARD = re.compile(r"^card (\d+): (\S+) \[(.*?)\], device (\d+): (.*?) \[(.*?)\]")
@@ -91,3 +92,55 @@ def level_test(ctx, seconds=5):
 def side_state(ctx):
     """Where the identifier writes its side state for the recorder: <data>/side.json."""
     return str(ctx.paths.data / "side.json")
+
+
+SHARED = "turntable"                                      # the shared device's name (and the recorder's default)
+ASOUND = "/etc/asound.conf"
+
+
+def asound_conf(device, rate, name=SHARED):
+    """/etc/asound.conf sharing `device` (plughw:CARD=X,DEV=N from the menu): dsnoop over the card, `name` on top."""
+    hw = device.replace("plughw:", "hw:", 1)
+    return f"""# Written by `needlestack setup` (decision 108): the input shared, so capture's encoder, the recorder and a
+# listening session can all read it at once. [capture] device = "{name}".
+pcm.{name}_snoop {{
+    type dsnoop
+    ipc_key 4271
+    ipc_perm 0666
+    slave {{
+        pcm "{hw}"
+        format S16_LE
+        rate {rate}
+        channels 2
+        period_size 1024
+        buffer_size 32768
+    }}
+}}
+pcm.{name} {{
+    type plug
+    slave.pcm "{name}_snoop"
+}}
+"""
+
+
+def share(value, ctx):
+    """A sound card picked from the menu is shared through dsnoop (capture, the recorder and a session read it at
+    once), and [capture] device becomes the shared name. A name typed by hand is taken as it is."""
+    if not value.startswith(("plughw:", "hw:")):
+        return None
+    if ctx is None:
+        return None
+    rate = ctx.get("capture.sample_rate") or 44100
+    asound = str(ctx.paths.asound)
+    text = asound_conf(value, rate)
+    have = Path(asound).read_text() if Path(asound).exists() else None
+    if have == text:
+        return S.Answer(SHARED, f"{asound} already shares {value} as {SHARED}")
+    if have is not None:
+        ctx.note(f"{asound} exists now; it would be kept beside it (.before-needlestack-<date>) and replaced by:")
+    for line in text.splitlines()[:3]:
+        ctx.note(f"  {line}")
+    if not ctx.io.yesno("capture.share", f"Share {value} as {SHARED!r} (writes {asound})?", have is None):
+        return None                                        # keep the card itself: only one reader at a time
+    ctx.system_file("asound.conf", text, asound)
+    return S.Answer(SHARED, f"[capture] device = {SHARED!r}: {value} shared through dsnoop ({asound} is written with the units)")

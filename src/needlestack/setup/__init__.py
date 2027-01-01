@@ -27,6 +27,13 @@ class SetupCheckFailed(Exception):
     """A check refused an answer: the reason is shown and the old value kept."""
 
 
+class Answer:
+    """A check's result that replaces the answer (e.g. a sound card -> the shared device made for it), with a note."""
+
+    def __init__(self, value, note=None):
+        self.value, self.note = value, note
+
+
 def _root():
     import needlestack
     return Path(needlestack.__file__).resolve().parent
