@@ -5,7 +5,8 @@ targets.toml is site-specific (keep it in your overlay repo). Each [[check]] is 
   kind = "document"  url|path, schema = "catalog"|"now"|..., mode = "strict"|"tolerant"
   kind = "status"    url, method = "GET", body = {...}, expect = "2xx" | "not-2xx" | [200, 404],
                      content_type = "audio/", contains = "text"
-  kind = "sse"       url, timeout_s = 10           # first data: line must be JSON
+  kind = "sse"       url, timeout_s = 20           # the stream's headers, then a ping (: comment) or an event
+                                                   # whose data: is JSON (a quiet install only pings, every 15 s)
   kind = "rss"       url, ns = "<extension namespace>"  # recently-played feed contract
 
 Read-only by design: use it for GETs, and for writes that must be REFUSED (expect = "not-2xx").
@@ -24,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import needlestack.contracts as vc  # noqa: E402
 
 UA = {"User-Agent": "needlestack-conformance/1"}
+SSE_TIMEOUT_S = 20        # more than web-api's ping interval (webapi.server.PING_S, 15 s)
 
 
 def fetch(url, method="GET", body=None, timeout=15, stream=False, accept=None):
@@ -73,16 +75,29 @@ def check(c):
         errs = rss_errors(body, c.get("ns", NS)) if code == 200 else [f"HTTP {code}"]
         return (not errs), (f"valid RSS, {body.count(b'<item>')} items" if not errs else "; ".join(errs[:5]))
     if k == "sse":
-        code, ctype, _, r = fetch(c["url"], timeout=c.get("timeout_s", 10), stream=True, accept="text/event-stream")
+        t = c.get("timeout_s", SSE_TIMEOUT_S)
+        code, ctype, _, r = fetch(c["url"], timeout=t, stream=True, accept="text/event-stream")
         if r is None or not ctype.startswith("text/event-stream"):
             return False, f"{code} {ctype}"
+        seen = None
         with r:
             for _ in range(200):
-                line = r.readline().decode(errors="replace").strip()
+                try:
+                    raw = r.readline()
+                except TimeoutError:
+                    if seen:
+                        return True, f"text/event-stream, alive ({seen!r}; no event or ping within {t:g} s)"
+                    return False, f"text/event-stream, but nothing (not even a ping) within {t:g} s"
+                if not raw:
+                    return False, "text/event-stream, closed " + ("after " + repr(seen) if seen else "before sending anything")
+                line = raw.decode(errors="replace").strip()
+                seen = seen or line or None
                 if line.startswith("data:"):
                     json.loads(line[5:])
                     return True, "text/event-stream, first data: is JSON"
-        return False, "no data: line"
+                if line.startswith(":"):
+                    return True, "text/event-stream, alive (a ping: no events waiting)"
+        return False, "no data: or ping line"
     raise ValueError(f"unknown kind {k}")
 
 
