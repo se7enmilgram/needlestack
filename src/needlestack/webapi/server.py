@@ -55,7 +55,8 @@ class WebApi:
         self.hooks.append(self.party.on_event)
 
     def _save(self):
-        self.log._db.execute("INSERT OR REPLACE INTO state(k, v) VALUES ('now', ?)", (json.dumps(self.now),))
+        with self.log._lock:
+            self.log._db.execute("INSERT OR REPLACE INTO state(k, v) VALUES ('now', ?)", (json.dumps(self.now),))
 
     def all_events(self, since=0):
         out = []

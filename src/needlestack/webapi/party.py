@@ -52,8 +52,9 @@ class Party:
         self.enabled = w["requests"]
         self.idle_s, self.deck_s = w["party_idle_minutes"] * 60, w["on_deck_minutes"] * 60
         self.db = api.log._db
-        self.db.executescript(SCHEMA)
-        self.lock = threading.RLock()
+        self.lock = api.log._lock          # the log's connection: one lock for every use of it
+        with self.lock:
+            self.db.executescript(SCHEMA)
         self._hits = {}                                # network -> deque of (t, kind), most recently used last
         m = {k: json.loads(v) for k, v in self.db.execute("SELECT k, v FROM party_meta")}
         self.closed, self.manual, self.prep = m.get("closed", False), m.get("manual", False), m.get("prep", False)

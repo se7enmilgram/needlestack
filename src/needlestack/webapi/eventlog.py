@@ -57,7 +57,7 @@ class EventLog:
         if hw > self._last():                         # an older copy of the database: never hand out its seqs again
             self._db.execute("DELETE FROM sqlite_sequence WHERE name = 'events'")
             self._db.execute("INSERT INTO sqlite_sequence (name, seq) VALUES ('events', ?)", (hw,))
-        self._lock, self._subs = threading.Lock(), []
+        self._lock, self._subs = threading.RLock(), []
 
     def _read_hw(self):
         try:
@@ -100,11 +100,13 @@ class EventLog:
         return ev
 
     def since(self, seq=0, limit=500):
-        rows = self._db.execute("SELECT seq, ts, type, source, body FROM events WHERE seq > ? ORDER BY seq LIMIT ?",
-                                (seq, limit)).fetchall()
+        with self._lock:                  # one connection shared by every handler thread: never read it concurrently
+            rows = self._db.execute("SELECT seq, ts, type, source, body FROM events WHERE seq > ? ORDER BY seq LIMIT ?",
+                                    (seq, limit)).fetchall()
+            oldest = self._db.execute("SELECT MIN(seq) FROM events").fetchone()[0]
+            last = self._last()
         evs = [{"v": 1, "seq": s, "ts": ts, "type": t, "source": src, "data": json.loads(b)} for s, ts, t, src, b in rows]
-        oldest = self._db.execute("SELECT MIN(seq) FROM events").fetchone()[0]
-        return {"events": evs, "last_seq": self._last(), "oldest_seq": oldest or 0, "log": self.log_id}
+        return {"events": evs, "last_seq": last, "oldest_seq": oldest or 0, "log": self.log_id}
 
     def subscribe(self, fn):
         with self._lock:
