@@ -238,10 +238,10 @@
         "mode": {
           "enum": [
             "live",
-            "shadow"
+            "staging"
           ],
           "default": "live",
-          "description": "live stores every play and writes the side state; shadow runs beside another identifier on the same library: lookups only, nothing stored, events to <data>/shadow-events.jsonl (decision 68)."
+          "description": "live stores every play and writes the side state; staging runs beside another identifier on the same library: lookups only, nothing stored, events to <data>/staging-events.jsonl (decision 68)."
         },
         "audio": {
           "enum": [
@@ -258,7 +258,7 @@
         "data": {
           "type": "string",
           "default": "/data/identifier",
-          "description": "Outbox, resume state, shadow events."
+          "description": "Outbox, resume state, staging events."
         },
         "engine": {
           "x-open-enum": true,
@@ -276,7 +276,7 @@
         "side_state": {
           "type": "string",
           "default": "",
-          "description": "Path of the side state file the recorder follows (it runs on the same machine, decision 105); empty = none. Never written in shadow mode."
+          "description": "Path of the side state file the recorder follows (it runs on the same machine, decision 105); empty = none. Never written in staging mode."
         },
         "local_every": {
           "type": "number",
@@ -520,7 +520,7 @@
         "events": {
           "type": "boolean",
           "default": true,
-          "description": "Announce plays on the feed (play.labelled, play.rejected, ...). false = a copy beside another identifier's library (a shadow run): it answers lookups and keeps its own copy tidy, but says nothing that would contradict the real library."
+          "description": "Announce plays on the feed (play.labelled, play.rejected, ...). false = a copy beside another identifier's library (a staging run): it answers lookups and keeps its own copy tidy, but says nothing that would contradict the real library."
         },
         "speed_prior": {
           "type": "boolean",

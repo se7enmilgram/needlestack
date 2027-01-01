@@ -8,7 +8,7 @@ import zlib
 from needlestack.identifier import trace as tm
 
 HEADER = {"scope": "play", "engine": {"name": "toy", "version": "1"}, "rate": 16000, "win": 0.5, "step_s": 0.008,
-          "started": "2026-12-25T00:00:00Z", "mode": "shadow", "key": "ns-1-abc", "pre_db": [-60.0]}
+          "started": "2026-12-25T00:00:00Z", "mode": "staging", "key": "ns-1-abc", "pre_db": [-60.0]}
 
 
 def _windows(n):
@@ -90,7 +90,7 @@ def test_the_identifier_card_offers_a_trace_scan(tmp_path):
     from test_identifier_live import Rig
     from needlestack.identifier.server import component
     (tmp_path / "id").mkdir()
-    r = Rig(tmp_path, mode="shadow", data=tmp_path / "id")
+    r = Rig(tmp_path, mode="staging", data=tmp_path / "id")
     assert "scan-traces" not in [a["id"] for a in component(r.live).status()["actions"]]   # traces off: no action
     r.live.cfg["traces"] = True
     plays = tmp_path / "id" / "traces"

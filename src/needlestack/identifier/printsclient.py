@@ -4,7 +4,7 @@
 install). Both raise ``Unavailable`` when the store can't answer now (unreachable, 5xx: try later) and ``Rejected``
 for a 4xx. ``Building`` is one play being stored: prints go out in numbered batches from a sender thread (so a slow
 store never holds up the audio), retried until stored; a batch already stored is acknowledged, never added twice.
-``ShadowBuilding`` keeps a play's recent prints for lookups and stores nothing (``[identifier] mode = "shadow"``).
+``StagingBuilding`` keeps a play's recent prints for lookups and stores nothing (``[identifier] mode = "staging"``).
 """
 from __future__ import annotations
 
@@ -227,8 +227,8 @@ class Building:
             self.q.put(None)
 
 
-class ShadowBuilding(Building):
-    """Shadow mode: lookups only; nothing is stored."""
+class StagingBuilding(Building):
+    """Staging mode: lookups only; nothing is stored."""
 
     def __init__(self, play_id, step_s, log=print):
         super().__init__(None, play_id, step_s, sync=True, log=log)

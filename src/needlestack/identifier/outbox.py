@@ -3,7 +3,7 @@
 ``Outbox``: events wait in SQLite (``<data>/outbox.sqlite3``) until web-api takes them, in order; at most
 ``outbox_max`` are kept (the oldest go first: a feed that was down for a week loses its oldest, not its newest).
 Every event is checked against the contract before it is queued: a bad one is a bug, logged and never sent.
-``JsonlFeed``: shadow mode. Events are appended to a file and sent nowhere, so a shadow run can't contradict the real
+``JsonlFeed``: staging mode. Events are appended to a file and sent nowhere, so a staging run can't contradict the real
 feed; ``needlestack.identifier.compare`` reads the file beside the real feed.
 """
 from __future__ import annotations

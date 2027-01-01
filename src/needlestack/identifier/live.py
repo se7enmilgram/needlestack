@@ -11,7 +11,7 @@ recognizers, a feed (events), a catalog function, ``submit`` (where lookups run:
 ``closer`` (where closing a play runs) and a wall clock. Scheduling runs on the **audio's own clock** (seconds fed),
 so a recording replayed faster than real time behaves as the live stream did.
 
-Modes: ``live`` stores every play and writes the side state the archive recorder follows; ``shadow`` only looks
+Modes: ``live`` stores every play and writes the side state the archive recorder follows; ``staging`` only looks
 plays up (nothing is stored, no side state, no identification log) and its events go to a file, so it can run beside
 another identifier on the same library (decision 68).
 """
@@ -32,7 +32,7 @@ from pathlib import Path
 from . import groove as groove_mod
 from .matcher import SideMatcher
 from .outbox import iso
-from .printsclient import Building, Rejected, ShadowBuilding, Unavailable
+from .printsclient import Building, Rejected, StagingBuilding, Unavailable
 from .quality import judge
 from .records import START_TOL_S, owns, positions, preferences, side_letter
 from .segment import DROP_DB, FLOOR_DB, WIN, Segmenter
@@ -368,9 +368,9 @@ class Live:
         p.announced = a["record"] if a else None
         self.play = p
         self._reset_side()
-        if self.mode == "shadow":
-            p.id = self._shadow_id()
-            p.building = ShadowBuilding(p.id, p.engine.step_s, log=self.log)
+        if self.mode == "staging":
+            p.id = self._staging_id()
+            p.building = StagingBuilding(p.id, p.engine.step_s, log=self.log)
         self._open(p)
         try:
             self.fp_ready = self.prints is not None and self.prints.labelled() > 0
@@ -388,8 +388,8 @@ class Live:
         again with every chunk for the first minute, then the play goes unstored)."""
         if self.mode != "live" or self.prints is None:
             if p.id is None:
-                p.id = self._shadow_id()
-                p.building = ShadowBuilding(p.id, p.engine.step_s, log=self.log)
+                p.id = self._staging_id()
+                p.building = StagingBuilding(p.id, p.engine.step_s, log=self.log)
                 self._release(p)
             return
         if p.building is not None:
@@ -403,15 +403,15 @@ class Live:
         except (Unavailable, Rejected) as e:
             if self.t - p.t0 >= 60 or isinstance(e, Rejected):
                 self._err(f"play not stored ({e}); identifying it anyway")
-                p.id = self._shadow_id()
-                p.building = ShadowBuilding(p.id, p.engine.step_s, log=self.log)
+                p.id = self._staging_id()
+                p.building = StagingBuilding(p.id, p.engine.step_s, log=self.log)
                 p.unstored = True
                 self._release(p)
             return
         if not r["created"]:                               # a key is opened once; a resume reopens its own
             self._err(f"the store already had play key {p.key} (play {r['play_id']}): not storing this play")
-            p.id = self._shadow_id()
-            p.building = ShadowBuilding(p.id, p.engine.step_s, log=self.log)
+            p.id = self._staging_id()
+            p.building = StagingBuilding(p.id, p.engine.step_s, log=self.log)
             p.unstored = True
             self._release(p)
             return
@@ -430,10 +430,10 @@ class Live:
         for typ, data, ts in held:
             self.emit(typ, data, play=p, ts=ts)
 
-    def _shadow_id(self):
+    def _staging_id(self):
         n = 1
         if self.data:
-            f = self.data / "shadow-seq"
+            f = self.data / "staging-seq"
             try:
                 n = int(f.read_text()) + 1
             except (OSError, ValueError):
@@ -620,8 +620,8 @@ class Live:
             e.pop("min_rare", None)                   # the store's lookup log has no column for it
         if self.mode == "live" and self.play is not None and not getattr(self.play, "unstored", False):
             self.idlog.append({"at": iso(self.clock()), **e})
-        elif self.mode == "shadow" and self.data is not None:
-            # the shadow writes nothing to the store: its lookups go to <data>/lookups.jsonl, with the track's age
+        elif self.mode == "staging" and self.data is not None:
+            # a staging identifier writes nothing to the store: its lookups go to <data>/lookups.jsonl, with the track's age
             row = {"at": iso(self.clock()), **e}
             if self.play is not None:
                 row["track_age"] = round(self.t - self.track_start, 1)
@@ -1020,7 +1020,7 @@ class Live:
         self.closer(lambda: self._close(p, body, cuts, duration, ended_ts))
 
     def _judge_here(self, rid, side, marks, duration):
-        """Shadow / unstored plays: judge from this play's own marks (the store does it for stored plays)."""
+        """Staging / unstored plays: judge from this play's own marks (the store does it for stored plays)."""
         rec = self._record(rid)
         if not rec or not side:
             return "partial"

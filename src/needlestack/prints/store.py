@@ -812,7 +812,7 @@ class PrintStore:
             "WHERE s.record_id = ?", (str(record_id),))]
 
     def query(self, raws, record_id=None, exclude_play=None, learn=True, min_rare=None):
-        """-> prints_match. learn=False: answer without learning from it (a shadow identifier's lookups must not
+        """-> prints_match. learn=False: answer without learning from it (a staging identifier's lookups must not
         count twice in the speed window or the hit statistics). min_rare: the distinctive prints a clip needs before
         it's looked up (default index.MIN_RARE); the answer says how many it had (rare)."""
         with self.lock:

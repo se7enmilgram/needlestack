@@ -122,14 +122,14 @@ def test_the_library_is_followed_not_polled(tmp_path):
     assert len(looks) <= 3 * len(UP_T) + 2, len(looks)
 
 
-def test_shadow_mode_looks_plays_up_and_stores_nothing(tmp_path):
+def test_staging_mode_looks_plays_up_and_stores_nothing(tmp_path):
     first = labelled_first_play(tmp_path)
     plays_before = first.svc.store.one("SELECT count(*) FROM takes")[0]
-    feed = JsonlFeed(tmp_path / "shadow-events.jsonl")
+    feed = JsonlFeed(tmp_path / "staging-events.jsonl")
     state = tmp_path / "side.json"
-    sh = Rig(tmp_path, svc=first.svc, mode="shadow", feed=feed, data=tmp_path, side_state=state)
+    sh = Rig(tmp_path, svc=first.svc, mode="staging", feed=feed, data=tmp_path, side_state=state)
     sh.play(UP, 3)
-    evs = [json.loads(x) for x in (tmp_path / "shadow-events.jsonl").read_text().splitlines()]
+    evs = [json.loads(x) for x in (tmp_path / "staging-events.jsonl").read_text().splitlines()]
     named = [e["data"]["track"]["title"] for e in evs if e["type"] == "track.identified"]
     assert named == UP_T
     assert first.svc.store.one("SELECT count(*) FROM takes")[0] == plays_before      # nothing stored
@@ -488,29 +488,29 @@ def test_component_status(http):
     assert any(d["label"] == "mode" for d in st["details"])
 
 
-# ---------- shadow soak ----------
-def test_compare_pairs_a_shadow_play_with_the_real_one(tmp_path):
+# ---------- staging soak ----------
+def test_compare_pairs_a_staging_play_with_the_real_one(tmp_path):
     from needlestack.identifier import compare
     first = labelled_first_play(tmp_path)
     t0 = first.now[0] + 100
     real = Rig(tmp_path, svc=first.svc, now=t0)
     real.play(UP, 2)
-    feed = JsonlFeed(tmp_path / "shadow.jsonl")
-    sh = Rig(tmp_path, svc=first.svc, mode="shadow", feed=feed, data=tmp_path, now=t0)
+    feed = JsonlFeed(tmp_path / "staging.jsonl")
+    sh = Rig(tmp_path, svc=first.svc, mode="staging", feed=feed, data=tmp_path, now=t0)
     sh.play(UP, 2)
-    lone = Rig(tmp_path, svc=first.svc, mode="shadow", feed=feed, data=tmp_path, now=t0 + 3600)
+    lone = Rig(tmp_path, svc=first.svc, mode="staging", feed=feed, data=tmp_path, now=t0 + 3600)
     lone.play(UP, 3)                                       # a play the real identifier never heard
     real_evs = [{**e, "seq": i + 1} for i, e in enumerate(real.feed.events)]
-    shadow_evs = [json.loads(x) for x in (tmp_path / "shadow.jsonl").read_text().splitlines()]
-    res = compare.compare(shadow_evs, real_evs)
-    assert res["summary"] == {"shadow_plays": 2, "paired": 1, "titles_agree": 1, "record_agrees": 1,
-                              "records_compared": 1, "status_agrees": 1, "shadow_only": 1, "real_only": 0,
-                              "rejected": {"shadow": 0, "real": 0}}
-    assert res["plays"][0]["shadow_latency"] == res["plays"][0]["real_latency"]
+    staging_evs = [json.loads(x) for x in (tmp_path / "staging.jsonl").read_text().splitlines()]
+    res = compare.compare(staging_evs, real_evs)
+    assert res["summary"] == {"staging_plays": 2, "paired": 1, "titles_agree": 1, "record_agrees": 1,
+                              "records_compared": 1, "status_agrees": 1, "staging_only": 1, "real_only": 0,
+                              "rejected": {"staging": 0, "real": 0}}
+    assert res["plays"][0]["staging_latency"] == res["plays"][0]["real_latency"]
     out = __import__("io").StringIO()
     (tmp_path / "real.jsonl").write_text("".join(json.dumps(e) + "\n" for e in real_evs))
-    assert compare.main(["--shadow", str(tmp_path / "shadow.jsonl"), "--feed", str(tmp_path / "real.jsonl")], out) == 0
-    assert out.getvalue().startswith("2 shadow plays, 1 paired: titles agree 1")
+    assert compare.main(["--staging", str(tmp_path / "staging.jsonl"), "--feed", str(tmp_path / "real.jsonl")], out) == 0
+    assert out.getvalue().startswith("2 staging plays, 1 paired: titles agree 1")
 
 
 # ---------- Olaf (only where it's built: NEEDLESTACK_OLAF_DIR) ----------
@@ -536,7 +536,7 @@ def test_olaf_engine_prints_repeatably():
     assert olaf_version(d).endswith("-eps2")
 
 
-def test_compare_missing_shadow_file_is_empty(tmp_path):
+def test_compare_missing_staging_file_is_empty(tmp_path):
     from needlestack.identifier.compare import read_events
     assert read_events(str(tmp_path / "nope.jsonl")) == []
 
@@ -569,7 +569,7 @@ def test_an_unnamed_break_is_announced_after_the_hold(tmp_path):
 
 def test_compare_reads_a_feed_without_statuses_labelled_by_another_source():
     """A real feed mirrored from elsewhere: plays without a status or record ids, labelled later by another
-    source; a run-out blip; and a shadow that split a song on a quiet passage."""
+    source; a run-out blip; and a staging that split a song on a quiet passage."""
     from needlestack.identifier import compare
 
     def ev(ts, typ, src, **d):
@@ -584,7 +584,7 @@ def test_compare_reads_a_feed_without_statuses_labelled_by_another_source():
             ev("28:30", "play.started", R, play_id=268),
             ev("28:40", "play.ended", R, play_id=268, duration_s=10.1, quality="clean"),
             ev("29:23", "play.labelled", "legacy-identifier", play_id=267, record_id=rid, side="A")]
-    shadow = [ev("11:49", "play.started", S, play_id=1),
+    staging = [ev("11:49", "play.started", S, play_id=1),
               ev("11:49", "track.started", S, play_id=1, index=0, offset_s=0.0),
               ev("13:17", "track.identified", S, play_id=1, index=0, track=tr("Angel", record_id=rid), method="local"),
               ev("18:18", "track.started", S, play_id=1, index=1, offset_s=389.5),
@@ -596,9 +596,9 @@ def test_compare_reads_a_feed_without_statuses_labelled_by_another_source():
               ev("28:14", "play.ended", S, play_id=1, duration_s=984.5, quality="clean", status="labelled"),
               ev("28:27", "play.started", S, play_id=2),
               ev("28:28", "play.ended", S, play_id=2, duration_s=0.5, quality="partial", status="rejected")]
-    s = compare.compare(shadow, real)["summary"]
-    assert s == {"shadow_plays": 1, "paired": 1, "titles_agree": 1, "record_agrees": 1, "records_compared": 1,
-                 "status_agrees": 1, "shadow_only": 0, "real_only": 0, "rejected": {"shadow": 1, "real": 1}}
+    s = compare.compare(staging, real)["summary"]
+    assert s == {"staging_plays": 1, "paired": 1, "titles_agree": 1, "record_agrees": 1, "records_compared": 1,
+                 "status_agrees": 1, "staging_only": 0, "real_only": 0, "rejected": {"staging": 1, "real": 1}}
 
 
 def _quiet(b, at_s, secs=2.0):
@@ -733,7 +733,7 @@ def test_local_only_gives_up_on_a_track_after_misses_then_tries_the_next(tmp_pat
 
 def test_print_traces_are_off_by_default(tmp_path):
     (tmp_path / "id").mkdir()
-    r = Rig(tmp_path, mode="shadow", data=tmp_path / "id")
+    r = Rig(tmp_path, mode="staging", data=tmp_path / "id")
     r.play(UP, 1)
     assert not (tmp_path / "id" / "traces").exists()
 
@@ -741,7 +741,7 @@ def test_print_traces_are_off_by_default(tmp_path):
 def test_a_print_trace_keeps_levels_and_raw_prints_and_no_audio(tmp_path):
     from needlestack.identifier.trace import read
     (tmp_path / "id").mkdir()
-    r = Rig(tmp_path, mode="shadow", data=tmp_path / "id")
+    r = Rig(tmp_path, mode="staging", data=tmp_path / "id")
     r.live.cfg["traces"] = True
     r.play(UP, 1)
     assert all(w.wait(5) for w in r.live.trace_writers)
@@ -763,7 +763,7 @@ def test_a_print_trace_keeps_levels_and_raw_prints_and_no_audio(tmp_path):
 
 def test_a_print_trace_goes_where_traces_dir_says(tmp_path):
     (tmp_path / "id").mkdir()
-    r = Rig(tmp_path, mode="shadow", data=tmp_path / "id")
+    r = Rig(tmp_path, mode="staging", data=tmp_path / "id")
     r.live.cfg.update(traces=True, traces_dir=str(tmp_path / "elsewhere"))
     r.play(UP, 1)
     assert all(w.wait(5) for w in r.live.trace_writers)

@@ -2469,7 +2469,7 @@
         "learn": {
           "type": "boolean",
           "default": true,
-          "description": "false = answer without learning from it (the speed prior, hit statistics): a shadow identifier's lookups."
+          "description": "false = answer without learning from it (the speed prior, hit statistics): a staging identifier's lookups."
         },
         "min_rare": {
           "type": "integer",

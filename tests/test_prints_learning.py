@@ -87,7 +87,7 @@ def test_status_shows_the_prior_and_the_counts(tmp_path):
 
 
 def test_a_lookup_that_mustnt_learn_answers_the_same_and_counts_nothing(tmp_path):
-    """A shadow identifier's lookups (learn=false) must not count twice in the speed window or the hit statistics."""
+    """A staging identifier's lookups (learn=false) must not count twice in the speed window or the hit statistics."""
     st = make(tmp_path)
     a, _ = stored_play(st, "a")
     m = st.query(clip(side_a(), 200.0, 12), learn=False)["match"]

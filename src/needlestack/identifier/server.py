@@ -4,8 +4,8 @@
 
 Audio (``[identifier] audio``): ``stream`` reads the local Icecast stream (``urls.stream``);
 ``device`` reads an ALSA device (``[capture] device``, e.g. a dsnoop tap shared with the encoder and the recorder).
-Either way ffmpeg turns it into 16 kHz mono. ``mode = "shadow"`` runs a second identifier beside the live one, for comparison: lookups
-only, events to ``<data>/shadow-events.jsonl`` (decision 68; compare with ``needlestack.identifier.compare``). NEEDLESTACK_ADMIN_TOKEN: storing plays, sending events,
+Either way ffmpeg turns it into 16 kHz mono. ``mode = "staging"`` runs a second identifier beside the live one, for comparison: lookups
+only, events to ``<data>/staging-events.jsonl`` (decision 68; compare with ``needlestack.identifier.compare``). NEEDLESTACK_ADMIN_TOKEN: storing plays, sending events,
 ``announce``.
 """
 from __future__ import annotations
@@ -136,12 +136,12 @@ class AudioLoop:
 
 def component(live, audio=None, catalog=None, clock=time.monotonic):
     """green: listening (a play / between records). yellow: the catalog can't be read, events pile up, or the store
-    answered with errors recently. red: no audio for 30 s. Shadow mode says so in its reason."""
+    answered with errors recently. red: no audio for 30 s. Staging mode says so in its reason."""
     from needlestack.component import Component
 
     def active():
         st = live.state()
-        mode = "shadow: lookups only, nothing stored" if live.mode == "shadow" else "live"
+        mode = "staging: lookups only, nothing stored" if live.mode == "staging" else "live"
         det = [("mode", mode), ("level", f"{st['level_db']:.1f} dBFS"), ("music level", f"{st['music_db']:.1f} dBFS"),
                ("noise floor", f"{st['floor_db']:.1f} dBFS"),
                ("recognizers", ", ".join(r.name for r in live.recognizers) or "none (local only)"),
@@ -174,7 +174,7 @@ def component(live, audio=None, catalog=None, clock=time.monotonic):
             return "yellow", f"errors in the last 10 minutes: {recent[-1][:120]}", det
         what = f"play {st['play_id']}, track {st['track_index'] + 1}" if st.get("play_id") else \
             ("a play is starting" if st["playing"] else "between records")
-        return "green", f"{what} ({'shadow' if live.mode == 'shadow' else 'listening'})", det
+        return "green", f"{what} ({'staging' if live.mode == 'staging' else 'listening'})", det
     def scan_traces():
         from needlestack.component import Refused
         if not live.cfg["traces"]:
@@ -276,8 +276,8 @@ def build(cfg, token=None, log=None):
     make, ref = engine_mod.factory(cfg)
     catalog = CatalogCache(cfg["urls"]["catalog"])
     prints = HttpPrints(cfg["urls"]["prints"], token)
-    if ic["mode"] == "shadow":
-        feed = JsonlFeed(data / "shadow-events.jsonl", log=log)
+    if ic["mode"] == "staging":
+        feed = JsonlFeed(data / "staging-events.jsonl", log=log)
     else:
         feed = Outbox(data / "outbox.sqlite3", send=http_sender(cfg["urls"]["web_api"], token) if token else None,
                       max_n=ic["outbox_max"], log=log)

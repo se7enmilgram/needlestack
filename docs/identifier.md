@@ -54,7 +54,7 @@ other threads, and events wait in an outbox (`[identifier] outbox_max`) while we
 | **with a recognizer** | `recognizers = ["shazam"]` (opt-in; unofficial API, personal use) | Named by the recognizer; the record follows from the song titles. | Local prints first; the recognizer only when the prints don't know the record. |
 
 Everything below applies to both; the recognizer-only parts say so. Separately, `[identifier] mode` is `live` (the
-identifier) or `shadow` (beside another identifier on the same library, storing nothing: [section 8](#live)).
+identifier) or `staging` (beside another identifier on the same library, storing nothing: [section 8](#live)).
 
 ## 1. <a id="segmentation"></a>Levels and segmentation
 
@@ -76,7 +76,7 @@ Then:
   A gap can also be a quiet passage inside a song, so the live loop holds the new track's `track.started` until the
   track is named. If the name is the song from before the gap, the gap folds back in: no event, no boundary mark.
   Any other name announces the start with the gap's time. A start still unnamed after `hold_start_s` (90 s), at the
-  next gap, or at the play's end is announced anyway. (Found in the first play of the shadow-mode soak before the cutover: Risingson's two quiet
+  next gap, or at the play's end is announced anyway. (Found in the first play of the soak before the cutover: Risingson's two quiet
   breaks split it into three tracks.)
 - **Side over**: continuous quiet of `SIDE_END_SECS` (10 s), or `SIDE_MORE_SECS` (20 s) when the record is known and
   has another track after the current one **on the same side**. The play closes at the moment the wait is reached,
@@ -404,10 +404,10 @@ decision core above on live audio; these are the parts the sections above don't 
 - **Recognizer plugins** declare `name`, `clip_s` (how much audio) and `offsets` (whether they say where in the song
   the clip starts: that enables the length schedule), and implement `identify(pcm, rate)`. `shazam` needs the
   `shazam` extra.
-- **Shadow mode** (`mode = "shadow"`): a second identifier beside the live one, to try a change (a new engine
+- **Staging mode** (`mode = "staging"`): a second identifier beside the live one, to try a change (a new engine
   setting, a tunable, a new version) on the same turntable before it goes live. It looks plays up in the library the live identifier owns and stores nothing: no
-  `openPlay`, no identification log, no side state, and its lookups don't teach the store (`learn: false`); events go to `<data>/shadow-events.jsonl`, never to web-api.
-  `python -m needlestack.identifier.compare --shadow <file> --feed <web-api or file>` pairs its plays with the real
+  `openPlay`, no identification log, no side state, and its lookups don't teach the store (`learn: false`); events go to `<data>/staging-events.jsonl`, never to web-api.
+  `python -m needlestack.identifier.compare --staging <file> --feed <web-api or file>` pairs its plays with the real
   feed's by time and reports where titles, record and status agree, and how soon each track was named. That is how a
   change is checked against live plays before it replaces the live identifier (the rewrite itself was soaked this way
   from 2026-12-23 until the cutover).
@@ -437,7 +437,7 @@ cheap answers fast and lets misses pay for themselves:
 
 Replays of 30 archived sides (100 tracks the library can name, private copy of the library, lookups that don't
 learn): with lookups every 3 s from 4 s into a track, named within 15 s 60 -> 75 of 100, median 12.0 -> 10 s,
-p90 44.7 -> ~27 s, no wrong names. A shadow identifier logs its lookups to `<data>/lookups.jsonl` (it writes
+p90 44.7 -> ~27 s, no wrong names. A staging identifier logs its lookups to `<data>/lookups.jsonl` (it writes
 nothing to the store).
 
 ### Print traces for training (decision 72)
