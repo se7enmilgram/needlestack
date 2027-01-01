@@ -4,3 +4,8 @@ __pycache__/
 .pytest_cache/
 firmware/*/.pio/
 console-data/
+# an install's own files (README / compose default them to the repo root); needlestack.example.toml stays tracked
+secrets.env
+/needlestack.toml
+/data/
+.env
