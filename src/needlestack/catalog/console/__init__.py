@@ -24,6 +24,23 @@ def lookups_on(cfg):
     return bool(v)
 
 
+def lookups(con, clock=time.time):
+    """Are outside lookups on? What the catalog says in its own status (its `lookups` detail starts with "off" when
+    they're off), asked at most once a minute; the config when the catalog doesn't answer."""
+    t = clock()
+    at, on = con._lookups
+    if at is None or t - at > 60:
+        on = None
+        p = con.board.probe("catalog")
+        det = {d["label"]: d["value"] for d in ((p or {}).get("status") or {}).get("details") or []}
+        if "lookups" in det:
+            on = not str(det["lookups"]).startswith("off")
+        if on is None:
+            on = lookups_on(con.cfg)
+        con._lookups = (t, on)
+    return on
+
+
 def artwork_on(cfg):
     v = (cfg.get("catalog") or {}).get("artwork", ["musicbrainz"])
     return bool(v)
@@ -37,7 +54,7 @@ def attach(con):
     con.decided = Decided(Path(c["plan_file"]).with_name("decided.json"))   # decision 88: hide what you acted on
     con._review = (None, None)                          # (fetched at, how many items wait)
     con._plays = {}                                     # review item id -> its play id (from the last listReview)
-    con.lookups = lookups_on(con.cfg)
+    con._lookups = (None, None)                         # (asked at, on?): what the catalog says in its status
 
 
 def queue_lists(con, items=None):
@@ -118,10 +135,10 @@ def review_view(h, m):
     ph, audio = (ink.review_photos(con) if ink else {}), {t["take"] for t in takes or []}
     if h.path == "/review.live":
         return h.send(200, review.review_live(items, csrf, con.tz, ph, audio, takes, con.albums(), con.decided,
-                                              _has(con), con.lookups))
+                                              _has(con), lookups(con)))
     msg, err = h.msg()
     return h.send(200, h.page(review.review(items, csrf, con.tz, con.albums(), ph, audio, takes, con.decided,
-                                            _has(con), con.lookups), msg=msg, err=err, script=PLAN_JS))
+                                            _has(con), lookups(con)), msg=msg, err=err, script=PLAN_JS))
 
 
 def library_view(h, m):
@@ -131,7 +148,7 @@ def library_view(h, m):
     con, csrf, albums = h.con, h.s["csrf"], cat["albums"]
     msg, err = h.msg()
     if h.path == "/library":
-        return h.send(200, h.page(library.library(albums, con.lookups), msg=msg, err=err))
+        return h.send(200, h.page(library.library(albums, lookups(con), csrf), msg=msg, err=err))
     if h.path == "/library/shelf.live":
         return h.send(200, library.shelf_live(albums, h.arg("name"), csrf))
     return h.send(200, h.page(library.shelf_page(albums, h.arg("name"), csrf), msg=msg, err=err,
@@ -156,7 +173,7 @@ def record_view(h, m):
     if have:
         plays, takes = _recordings(con, rec["id"])
         recs = library.recordings(rec, plays, takes, csrf, con.tz, have)
-    return h.send(200, h.page(library.editor(rec, cat["albums"], csrf, recs, con.lookups), msg=msg, err=err))
+    return h.send(200, h.page(library.editor(rec, cat["albums"], csrf, recs, lookups(con)), msg=msg, err=err))
 
 
 def _recordings(con, rid):
@@ -182,16 +199,16 @@ def find_view(h, m):
             if code == 200:
                 rc, rec = con.api("getRecord", id=arg("id"))
                 out = {**out, "release": rec.get("release") if rc == 200 else None}
-                return h.send(200, h.page(find.lengths_page(out, csrf, con.lookups), msg=msg, err=err))
+                return h.send(200, h.page(find.lengths_page(out, csrf, lookups(con)), msg=msg, err=err))
         else:
             if not arg("artist"):
-                return h.send(200, h.page(find.find_page(None, csrf, arg("item") or None, arg("intake") or None, con.lookups),
+                return h.send(200, h.page(find.find_page(None, csrf, arg("item") or None, arg("intake") or None, lookups(con)),
                                           msg=msg, err=err))
             code, out = con.api("searchSources", query={"artist": arg("artist"), "title": arg("title")})
             if code == 200:
                 return h.send(200, h.page(find.find_page({**out, "artist": arg("artist"), "title": arg("title")}
-                                                         if arg("intake") or not con.lookups else out, csrf, arg("item") or None,
-                                                         arg("intake") or None, con.lookups), msg=msg, err=err))
+                                                         if arg("intake") or not lookups(con) else out, csrf, arg("item") or None,
+                                                         arg("intake") or None, lookups(con)), msg=msg, err=err))
     except Exception as ex:
         return h.send(200, h.page(f'<p class="msg err">{e(ex)}</p>'))
     return h.send(200, h.page(f'<p class="msg err">{code}: {e((out or {}).get("error"))}</p>'))
@@ -269,6 +286,9 @@ def _edit(f):
             out["shelf_pos"] = v                          # the contract says why it's wrong
     if "shelf" in out and out["shelf"] is None:
         out["shelf_pos"] = None                           # off the shelf: no position either
+    side, text = (f.get("tracks_side") or "").strip().upper(), (f.get("tracks_text") or "").strip()
+    if side and text and text != (f.get("tracks_was") or "").strip():    # one side's tracks, typed
+        out["tracks"] = [{"side": side, "text": text}]
     rel = (f.get("release") or "").strip()
     if rel and rel != f.get("release_was", ""):
         from needlestack import cli
@@ -277,6 +297,18 @@ def _edit(f):
         except ValueError:
             pass
         out["release"] = rel
+    return out
+
+
+SIDES = "ABCDEFGH"
+
+
+def _manual(f):
+    """The Add-by-hand form -> a manual_record addRecord body: each side's textarea that has something in it."""
+    out = {"artist": f.get("artist", "").strip(), "title": f.get("title", "").strip(), "kind": f.get("kind") or "LP",
+           "sides": [{"side": s, "text": f["side_" + s].strip()} for s in SIDES if f.get("side_" + s, "").strip()]}
+    if f.get("year", "").strip():
+        out["year"] = f["year"].strip()
     return out
 
 
@@ -314,7 +346,8 @@ def _cover_back(m, f):
 REC = r"/records/(?P<id>[^/]+)"
 ACTIONS = {
     r"/lookups": ("lookupRecord", lambda m, f: {}, lambda f: {"for": "review:" + f.get("item", ""), "item": f.get("item", "")}, "/review"),
-    r"/records": ("addRecord", lambda m, f: {}, lambda f: {"url": f.get("url", "").strip()}, "/find"),
+    r"/records": ("addRecord", lambda m, f: {}, lambda f: _manual(f) if "manual" in f else {"url": f.get("url", "").strip()},
+                  lambda m, f: "/library" if "manual" in f else "/find"),
     r"/review/(?P<id>[^/]+)/answer": ("answerReview", lambda m, f: {"id": m["id"]},
                                       lambda f: _record(f) if f.get("answer") == "record" else {"answer": f.get("answer", "")}, "/review"),
     REC + "/cover": ("setCover", lambda m, f: {"id": m["id"]}, lambda f: {"option": f.get("option", "")}, _cover_back),
@@ -351,6 +384,8 @@ def after(h, op_id, code, payload, out, raw, f, back):
     if ok and op_id == "setCover":
         return f"Cover set: {out['artist']} – {out['title']}.", back
     if ok and op_id == "updateRecord":
+        if "tracks" in payload:
+            return f"Side {payload['tracks'][0]['side']}'s tracks saved: {out['artist']} – {out['title']}.", back
         return (f"Moved: {out['title']}." if set(payload) == {"shelf_pos"} else f"Saved: {out['artist']} – {out['title']}."), back
     if ok and op_id == "addRecord":
         return (f"Added: {out.get('artist')} – {out.get('title')}.",

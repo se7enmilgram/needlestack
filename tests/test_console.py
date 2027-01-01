@@ -207,6 +207,7 @@ def rig(tmp_path, urls=None, tweak=None, **raw):
     if tweak:
         tweak(cfg)
     con = S.Console(cfg, Api(cfg["urls"], "admin-tok", call=fake), "open sesame")
+    con.board._probe_all = lambda t: {n: {"heartbeat": False, "ms": 0, "status": None, "error": "faked"} for n in t}
     srv = S.serve(con, "127.0.0.1:0")
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     port = srv.server_address[1]

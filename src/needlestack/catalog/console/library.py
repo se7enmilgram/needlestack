@@ -4,6 +4,7 @@ record's plays and recordings card holds the fingerprint store's and the archive
 archive.console), each when that component is configured."""
 from __future__ import annotations
 
+import re
 import urllib.parse
 
 from needlestack.console.pages import _act, _img, _mmss, e, side_times, sides_line, where
@@ -78,7 +79,29 @@ def no_lengths(a):
     return any(t.get("len") is None for t in a.get("tracks") or []) or not a.get("tracks")
 
 
-def library(albums, lookups=True):
+def _sides_area(prefix, sides, note):
+    return "".join(f'<label>Side {s}<textarea name="{prefix}{s}" rows="5" cols="40" placeholder="{e(note)}"></textarea></label>'
+                   for s in sides)
+
+
+def add_by_hand(csrf):
+    """A record typed in (manual_record on addRecord): made as typed, never looked up. Sides A and B, C and D under
+    More sides; one track per line, an optional "A1." in front and "3:45" at the end."""
+    note = "one track per line: A1. Title 3:45 (position and length optional)"
+    kinds = "".join(f'<option{" selected" if k == "LP" else ""}>{e(k)}</option>' for k in KINDS)
+    return (f'<details class="card"><summary><b>Add a record by hand</b> <span class="muted">typed in, never looked up'
+            f'</span></summary><form method="post" action="/records" class="ed" style="display:block">'
+            f'<input type="hidden" name="csrf" value="{e(csrf)}"><input type="hidden" name="manual" value="1">'
+            '<label>Artist</label><input name="artist" required><label>Title</label><input name="title" required>'
+            f'<div class="row"><span><label>Kind</label><select name="kind">{kinds}</select></span>'
+            '<span><label>Year</label><input name="year" size="5" pattern="[0-9]{4}" placeholder="1971"></span></div>'
+            f'<div class="row">{_sides_area("side_", "AB", note)}</div>'
+            f'<details><summary class="muted">More sides</summary><div class="row">{_sides_area("side_", "CD", note)}</div></details>'
+            '<div class="row"><button class="go">Add it (now)</button><span class="muted">Adds it to your records now; a record '
+            'you already have says so instead.</span></div></form></details>')
+
+
+def library(albums, lookups=True, csrf=None):
     """Every record, filterable here in the page: text, shelf (or not shelved), kind, no cover, missing track lengths.
     Adding a record by search or link needs lookups; without them records come in through Intake (typed in)."""
     albums = sorted(albums or [], key=lambda a: (a["artist"].lower(), a["title"].lower(), a["id"]))
@@ -88,6 +111,7 @@ def library(albums, lookups=True):
     short = sum(1 for a in albums if no_lengths(a))
     kinds = sorted({a["kind"] for a in albums}, key=lambda k: (k not in KINDS, KINDS.index(k) if k in KINDS else 0, k))
     chips = (('<div class="row"><a href="/find">Add a record… (search MusicBrainz / Discogs, or a link)</a></div>' if lookups else "")
+             + (add_by_hand(csrf) if csrf else "")
              + f'<div class="chips muted"><a href="/library?shelf=-">{loose} not shelved</a><a href="/library?nocover=1">{bare} without a cover</a>'
              f'<a href="/library?nolen=1">{short} missing track lengths</a><a href="/library">all {len(albums)}</a></div>')
     bar = ('<div class="lbar"><input id="lq" type="search" placeholder="Search artist or title" size="28" autocomplete="off">'
@@ -194,6 +218,31 @@ def recordings(rec, plays, takes, csrf, tz="UTC", has=None):
     return "".join(out) + "</div>"
 
 
+def side_text(tracks, side):
+    """One side's tracks as the text a side's textarea holds (updateRecord tracks): "A1. Title 3:45" a line."""
+    return "\n".join(f'{t["n"]}. {t["title"]}' + (f' {_mmss(t["len"])}' if t.get("len") else "")
+                     for t in tracks if re.match(r"^([A-H])", str(t.get("n") or "")) and str(t["n"])[0] == side)
+
+
+def side_editors(rid, tracks, csrf, back):
+    """Type a side's tracks (it replaces that side's titles and lengths), or a side that isn't there yet."""
+    have = sorted({str(t["n"])[0] for t in tracks if re.match(r"^[A-H]", str(t.get("n") or ""))})
+    act, out = _act("records", rid), []
+    for s in have + [None]:
+        text = side_text(tracks, s) if s else ""
+        side = (f'<input type="hidden" name="tracks_side" value="{s}">' if s
+                else '<label>Side <input name="tracks_side" size="2" maxlength="1" pattern="[A-Ha-h]" required></label>')
+        label = f"Type side {s}'s tracks" if s else "Type a side that isn't here"
+        out.append(f'<details><summary class="muted">{e(label)}</summary>'
+                   f'<form method="post" action="{e(act)}" class="row"><input type="hidden" name="csrf" value="{e(csrf)}">'
+                   f'<input type="hidden" name="back" value="{e(back)}">{side}'
+                   f'<input type="hidden" name="tracks_was" value="{e(text)}">'
+                   f'<textarea name="tracks_text" rows="{max(4, text.count(chr(10)) + 2)}" cols="44" required>{e(text)}</textarea>'
+                   '<button>Save this side</button><span class="muted">Replaces the side\'s titles and lengths now; one '
+                   'track a line, "A1." in front and "3:45" at the end optional.</span></form></details>')
+    return "".join(out)
+
+
 def editor(rec, albums, csrf, recs="", lookups=True):
     """One record: what it is, where it lives, which pressing; its cover; its track list; remove it. The pressing (a
     MusicBrainz / Discogs release) is asked only with lookups on: changing it re-reads the track list from there."""
@@ -232,13 +281,12 @@ def editor(rec, albums, csrf, recs="", lookups=True):
                if lookups else "")
             + '<div class="row"><button class="go">Save</button></div></form>')
     tracks = rec.get("tracks") or []
-    tl = ""
-    if tracks:
-        tl = (f'<div class="card"><b>Tracks</b>{sides_line(side_times(tracks))}<table class="tl">'
-              + "".join(f'<tr><td>{e(t["n"])}</td><td>{e(t["title"])}</td><td class="r">'
-                        + (f'<span class="measured" title="measured from a play">{_mmss(t["len"])}*</span>' if t.get("measured") and t.get("len")
-                           else _mmss(t["len"]) if t.get("len") else '<span class="muted">—</span>') + "</td></tr>" for t in tracks)
-              + '</table><div class="muted">* measured from your plays · — no length yet (learned after a play)</div></div>')
+    tl = (f'<div class="card"><b>Tracks</b>{sides_line(side_times(tracks))}<table class="tl">'
+          + "".join(f'<tr><td>{e(t["n"])}</td><td>{e(t["title"])}</td><td class="r">'
+                    + (f'<span class="measured" title="measured from a play">{_mmss(t["len"])}*</span>' if t.get("measured") and t.get("len")
+                       else _mmss(t["len"]) if t.get("len") else '<span class="muted">—</span>') + "</td></tr>" for t in tracks)
+          + '</table><div class="muted">* measured from your plays · — no length yet (learned after a play)</div>'
+          + side_editors(rid, tracks, csrf, back) + '</div>')
     gone = (f'<form method="post" action="{e(_act("records", rid, "delete"))}" onsubmit="return confirm(\'Remove this record from the catalog?\')">'
             f'<input type="hidden" name="csrf" value="{e(csrf)}"><button>Remove from the catalog</button></form>')
     return CSS + top + form + tl + recs + f'<div class="row">{gone}</div>'

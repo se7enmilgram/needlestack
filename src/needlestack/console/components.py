@@ -88,6 +88,12 @@ class Board:
         out["console"] = {"heartbeat": True, "ms": 0, "status": self.own.status(), "error": None}
         return out
 
+    def probe(self, name):
+        """One configured component's probe (heartbeat + status), or None when it isn't configured."""
+        if name not in self.targets or name == "console":
+            return None
+        return self._probe_all({name: self.targets[name]}).get(name)
+
     def run(self, name, action, token):
         """-> (status, body)."""
         if name == "console":

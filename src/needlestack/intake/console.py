@@ -49,7 +49,19 @@ def _side_row(s, kind):
             + (f'<span class="muted" title="{e(s.get("error"))}">couldn\'t read it</span>' if s["status"] == "failed" else "") + "</div>")
 
 
-def record_card(r, csrf, others, shelves_id="shelves", lk=None):
+def _tracks_rows(r):
+    """An LP's tracks typed per side (updateIntake tracks: filed as printed with them). A and B, C and D folded."""
+    typed = {t.get("side"): t.get("text") or "\n".join(x.get("title", "") for x in t.get("tracks") or [])
+             for t in r.get("tracks") or []}
+    area = lambda s: (f'<label>Side {s} tracks<textarea name="tracks_{s}" rows="4" cols="34" placeholder="one a line: '   # noqa: E731
+                      f'A1. Title 3:45 (position, length optional)">{e(typed.get(s) or "")}</textarea></label>')
+    more = "".join(area(s) for s in "CD")
+    return (f'<div class="ifields">{area("A")}{area("B")}</div><details{" open" if typed.get("C") or typed.get("D") else ""}>'
+            f'<summary class="muted">More sides</summary><div class="ifields">{more}</div></details>')
+
+
+def record_card(r, csrf, others, shelves_id="shelves", lk=None, offline=False):
+    """offline = nothing can be looked up (lookups off, or no catalog part): filing is as typed ("printed")."""
     rid = r["id"]
     busy = r["status"] == "reading" or any(s["status"] == "reading" for s in r["sides"])
     act = _act("intake", rid)
@@ -70,9 +82,12 @@ def record_card(r, csrf, others, shelves_id="shelves", lk=None):
             f'<label>Catalog number<input name="catno" value="{e(r.get("catno") or "")}"></label>'
             f'<label>Shelf<input name="shelf" list="{shelves_id}" value="{e(r.get("shelf") or "")}" placeholder="not shelved"></label></div>'
             + "".join(_side_row(s, r["kind"]) for s in r["sides"])
+            + (_tracks_rows(r) if r["kind"] == "LP" else "")
             + '<div class="row"><button>Save</button>'
             + (f'<button class="go" formaction="{e(_act("intake", rid, "file"))}"{" disabled" if busy else ""}>Add to my records (now)</button>'
-               if not lk or lk["status"] == "failed" else "") + '</div></form>')
+               if not offline and (not lk or lk["status"] == "failed") else "")
+            + (f'<button class="go" name="ref" value="printed" formaction="{e(_act("intake", rid, "file"))}"{" disabled" if busy else ""}>'
+               'Add it as typed (now)</button>' if offline or (r.get("tracks") and not lk) else "") + '</div></form>')
     if lk:                                                   # what the catalog found for it: pick one to file it (decision 73)
         from needlestack.catalog.console import lookup as L
         form += L.options(lk, csrf, None, printed_ok=r["kind"] != "LP" and any(s.get("title") for s in r["sides"]))
@@ -103,7 +118,7 @@ def filed_row(r):
             f' <span class="muted">· {where}</span></span></div>')
 
 
-def intake_live(page, csrf, lookups=None):
+def intake_live(page, csrf, lookups=None, offline=False):
     """lookups = {intake record id: its lookup}. Photos taken for a Review item are on Review's card, not here."""
     lookups = lookups or {}
     out = []
@@ -119,7 +134,7 @@ def intake_live(page, csrf, lookups=None):
     open_ = [r for r in page["records"] if r["status"] in ("open", "reading")]
     filed = [r for r in page["records"] if r["status"] == "filed"]
     if open_:
-        out.append(f'<h3>To check ({len(open_)})</h3>' + "".join(record_card(r, csrf, open_, lk=lookups.get(r["id"])) for r in open_))
+        out.append(f'<h3>To check ({len(open_)})</h3>' + "".join(record_card(r, csrf, open_, lk=lookups.get(r["id"]), offline=offline) for r in open_))
     elif not busy:
         out.append('<p class="muted">Nothing to check. Take a photo above.</p>')
     if filed:
@@ -128,7 +143,7 @@ def intake_live(page, csrf, lookups=None):
     return "".join(out)
 
 
-def intake_page(page, csrf, shelves, lookups=None):
+def intake_page(page, csrf, shelves, lookups=None, offline=False):
     reader = page.get("reader")
     how = ("Nothing is read automatically (reader: manual): each photo becomes one record for you to fill in." if reader == "manual"
            else "Labels and sleeves are found and read for you; check each record, then file it.")
@@ -141,7 +156,7 @@ def intake_page(page, csrf, shelves, lookups=None):
           '<span id="iupst" class="muted"></span></div></div>')
     dl = '<datalist id="shelves">' + "".join(f'<option value="{e(s)}">' for s in shelves) + "</datalist>"
     from needlestack.catalog.console import lookup as L
-    return CSS + L.CSS + up + dl + f'<div id="live">{intake_live(page, csrf, lookups)}</div>' + JS
+    return CSS + L.CSS + up + dl + f'<div id="live">{intake_live(page, csrf, lookups, offline)}</div>' + JS
 
 
 # ---------- on Review's cards ----------
@@ -211,17 +226,25 @@ def _lookups(con):
     return {d["intake"]: d for d in out["lookups"] if d["for"].startswith("intake:") and d.get("intake")}
 
 
+def _offline(con):
+    """Nothing can be looked up: no catalog part, or the catalog says its lookups are off."""
+    if not con.has("catalog"):
+        return True
+    from needlestack.catalog.console import lookups
+    return not lookups(con)
+
+
 def intake_view(h, m):
     page_ = h.read("listIntake")
     if page_ is None:
         return
     con, csrf = h.con, h.s["csrf"]
-    lks = _lookups(con)
+    lks, off = _lookups(con), _offline(con)
     if h.path == "/intake.live":
-        return h.send(200, intake_live(page_, csrf, lks))
+        return h.send(200, intake_live(page_, csrf, lks, off))
     shelves = sorted({a["shelf"] for a in con.albums() or [] if a.get("shelf")}, key=str.lower)
     msg, err = h.msg()
-    return h.send(200, h.page(intake_page(page_, csrf, shelves, lks), msg=msg, err=err, script=PLAN_JS, wide=True))
+    return h.send(200, h.page(intake_page(page_, csrf, shelves, lks, off), msg=msg, err=err, script=PLAN_JS, wide=True))
 
 
 def upload(h, m):
@@ -267,6 +290,9 @@ def _intake_body(f):
                 sides[int(item)]["title"] = v.strip() or None
     if sides:
         out["sides"] = [sides[i] for i in sorted(sides)]
+    typed = [(k[7:], v.strip()) for k, v in f.items() if k.startswith("tracks_") and k[7:] in "ABCDEFGH" and len(k) == 8]
+    if typed:                                                # an LP's tracks typed per side; all empty = clear them
+        out["tracks"] = [{"side": s, "text": t} for s, t in sorted(typed) if t] or None
     return out
 
 

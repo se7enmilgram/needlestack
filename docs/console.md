@@ -47,10 +47,13 @@ card on the Components page. Configured means:
 publisher, ha, mqtt, outputs, panel, capture) shows only as its card on the Components page.
 
 A component installed with an outside dependency switched off says so itself, in its status (green, off by choice:
-relay, hls, publisher, ha, mqtt, outputs off; the catalog's `lookups` detail), and its part renders that way. With
-`[catalog] lookups = []` (no outbound lookups) nothing offers MusicBrainz / Discogs: Find searches your own records,
-there is no "paste a link", no "Look it up", no pressing field, and records come in through Intake or are added by
-hand.
+relay, hls, publisher, ha, mqtt, outputs off; the catalog's `lookups` detail), and its part renders that way. The catalog
+part asks the catalog's status (at most once a minute; the config when it doesn't answer): when its `lookups` detail
+starts with "off" nothing offers MusicBrainz / Discogs: Find searches your own records, there is no "paste a link", no
+"Look it up", no pressing field, and records come in through Intake (an LP's tracks typed per side, filed as typed) or
+the Library's **Add a record by hand** (artist, title, kind, year, one textarea per side: A and B, C and D under More
+sides; one track a line, `A1.` and `3:45` optional). A record's sides can be retyped on its page (updateRecord
+`tracks`: replaces that side's titles and lengths).
 
 ## Pages
 
