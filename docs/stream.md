@@ -11,7 +11,10 @@ The stream component (decision 106) serves the MP3 stream: it reads one upstream
   30 s), and readers stay connected meanwhile.
 - **Readers** (`getLiveStream`, `GET /stream.mp3`): every reader gets the last `burst_s` (2) of audio at once, so a
   player starts without waiting, then live. Each reader has its own queue: one further than `max_lag_s` (10) behind
-  is dropped, never waited for, so a slow player can't hold up the others. At most `max_readers` (64).
+  is dropped, never waited for, so a slow player can't hold up the others. At most `max_readers` (64), the last
+  quarter of them (at most 8) kept for our own readers: this machine, or a `needlestack-*` agent other than public's
+  relay (`needlestack-public`, one reader per internet listener), so listeners can't crowd out hls, the relay or the
+  identifier.
 - **Title** (`setStreamTitle`, admin): a reader that sends `Icy-MetaData: 1` gets the title in the stream every
   `metaint` (16000) bytes, the ICY convention players read. Outputs' `stream_titles` (`target = "stream"`) sets it
   from `track.identified`. `name`, `description` and `genre` go out as `icy-*` headers.

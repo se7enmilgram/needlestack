@@ -2,10 +2,14 @@
 coarse places published as `listeners.changed`.
 
 - getStream relays `urls.stream` (Icecast). A small byte-range request is a player probing the resource (Safari
-  sends "Range: bytes=0-1" first): it gets the bytes, not a second endless stream. At most `max_streams` at once.
+  sends "Range: bytes=0-1" first): it gets the bytes (kept PROBE_CACHE_S for the next probe), not a second endless
+  stream. At most `max_streams` upstream connections at once, probes included, and STREAMS_PER_NET from one
+  network (an IPv6 /64).
 - postPresence (when `presence` is on): {sid, ev: start|hb|stop, t: hls|mp3}. A listener is counted once however
   it listens: a relayed stream opened with ?sid= and that player's heartbeats are the same listener. A heartbeat
-  older than PRESENCE_TTL_S no longer counts.
+  older than PRESENCE_TTL_S no longer counts. At most MAX_BEATS heartbeat sids count, SIDS_PER_NET from one network;
+  more are answered 204 and not counted. `listeners.changed` goes out at most every CHANGED_EVERY_S (the last
+  count always follows).
 - LAN players reading the stream directly are counted from the stream component's listStreamReaders (decision 106;
   `stream_readers = icecast`: Icecast's listener list or status page), less our own readers (`internal_agents`) and
   readers on the stream's own machine.
@@ -36,7 +40,15 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
+from needlestack.httpio import net_key, streaming
+
 PROBE_MAX = 65536
+PROBE_CACHE_S = 30
+MAX_BEATS = 1000
+SIDS_PER_NET = 20            # a party on one Wi-Fi, not a script's thousand sids
+STREAMS_PER_NET = 8
+CHANGED_EVERY_S = 5.0        # each change is a web-api event: a burst of them is one
+AGENT = "needlestack-public"  # not needlestack-relay: the stream component keeps slots for the relay component
 PRESENCE_TTL_S = 60
 POLL_S = 10
 RESUME_S = 60                # after a restart, a session seen this recently goes on (no new push, no new start)
@@ -76,7 +88,7 @@ def open_mmdb(path):
 
 class Listeners:
     def __init__(self, api, clock=time.monotonic, opener=urllib.request.urlopen, geo=None, asn=None, log=print,
-                 icecast_password=None, wall=time.time, state=None, send_syslog=None):
+                 icecast_password=None, wall=time.time, state=None, send_syslog=None, changed_every_s=CHANGED_EVERY_S):
         w = api.cfg["public"]
         self.api, self.clock, self.opener, self.log, self.wall = api, clock, opener, log, wall
         self.presence_on, self.level, self.max_streams = w["presence"], w["presence_level"], w["max_streams"]
@@ -91,9 +103,12 @@ class Listeners:
         self.asn = asn if asn is not None else open_mmdb(w["asn_db"] or downloaded(w, "asn"))
         self.lock = threading.Lock()
         self.streams = {}            # connection -> (listener key, place)
-        self.beats = {}              # sid -> (last beat, place)
+        self.slots = {}              # connection -> network: every upstream connection open, probes included
+        self.probe = (None, b"")     # (when, the stream's first bytes) for the next probe
+        self.beats = {}              # sid -> (last beat, place, network)
         self.direct = 0
-        self.last = (api.snapshot()["listeners"], api.snapshot()["where"])
+        self.last = (api.snapshot()["listeners"], api.snapshot()["where"])     # as last published
+        self.changed_every_s, self._published, self._later = changed_every_s, None, None
         self.join_s, self.quiet_s, self.batch_s = w["join_s"], w["quiet_s"], w["batch_s"]
         self.syslog, self.tag = w["listen_syslog"], w["listen_tag"]
         self.send_syslog = send_syslog or _send_syslog
@@ -133,18 +148,34 @@ class Listeners:
             sessions = {}
             for key, where in self.streams.values():
                 sessions.setdefault(key, where)
-            for sid, (_, where) in self.beats.items():
+            for sid, (_, where, _) in self.beats.items():
                 sessions.setdefault(sid, where)
             places = [w for w in sessions.values() if w] + ["home"] * self.direct
             n = len(sessions) + self.direct
-        counts = {}
-        for p in places:
-            counts[p] = counts.get(p, 0) + 1
-        where = [{"place": k, "n": v} for k, v in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))]
-        if (n, where) != self.last:
-            self.last = (n, where)
-            self.api.publish({"v": 1, "type": "listeners.changed", "source": "public", "data": {"count": n, "where": where}})
+            counts = {}
+            for p in places:
+                counts[p] = counts.get(p, 0) + 1
+            where = [{"place": k, "n": v} for k, v in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))]
+            if (n, where) == self.last:
+                return n
+            wait = 0 if self._published is None else self._published + self.changed_every_s - now
+            if wait > 0:                                 # too soon: publish what it is then
+                if self._later is None:
+                    self._later = threading.Timer(min(wait, self.changed_every_s), self._flush)
+                    self._later.daemon = True
+                    self._later.start()
+                return n
+            self.last, self._published = (n, where), now
+        self.api.publish({"v": 1, "type": "listeners.changed", "source": "public", "data": {"count": n, "where": where}})
         return n
+
+    def _flush(self):
+        with self.lock:
+            self._later = None
+        try:
+            self.recount()
+        except Exception as e:                           # web-api away: the next change (or run's poll) retries
+            self.log(f"public: listeners.changed: {e!r}")
 
     def poll_readers(self):
         """LAN players reading the stream directly: the stream component's readers, or Icecast's (poll_icecast)."""
@@ -220,12 +251,17 @@ class Listeners:
         """postPresence -> status."""
         if not self.presence_on:
             return 404
+        net, now, sid = net_key(ip), self.clock(), body["sid"]
         with self.lock:
             if body["ev"] == "stop":
-                self.beats.pop(body["sid"], None)
+                self.beats.pop(sid, None)
             else:
-                self.beats[body["sid"]] = (self.clock(), self.place(ip))
-                self._touch(body["sid"], ip, ua, body["t"])
+                if sid not in self.beats:
+                    live = [v[2] for v in self.beats.values() if now - v[0] < PRESENCE_TTL_S]
+                    if len(live) >= MAX_BEATS or live.count(net) >= SIDS_PER_NET:
+                        return 204                       # not counted; a beacon never hears back
+                self.beats[sid] = (now, self.place(ip), net)
+                self._touch(sid, ip, ua, body["t"])
         self.recount()
         return 204
 
@@ -367,12 +403,25 @@ class Listeners:
     def relay(self, h, ip, cors=lambda: None):
         """Answer GET /live.mp3 on BaseHTTPRequestHandler h."""
         rng = (h.headers.get("Range") or "").replace(" ", "").lower()
+        cid = id(h)
         if rng.startswith("bytes=0-") and rng[8:].isdigit() and int(rng[8:]) < PROBE_MAX:
-            try:
-                with self.opener(self.upstream, timeout=8) as up:
-                    data = up.read(int(rng[8:]) + 1)
-            except Exception:
-                return h.send_error(503, "Stream unavailable")
+            want = int(rng[8:]) + 1
+            with self.lock:
+                at, data = self.probe
+            if at is None or self.clock() - at > PROBE_CACHE_S or len(data) < want:
+                if not self._reserve(cid, ip):
+                    return h.send_error(503, "Too many listeners right now")
+                try:
+                    with self.opener(urllib.request.Request(self.upstream, headers={"User-Agent": AGENT}),
+                                     timeout=8) as up:
+                        data = up.read(want)
+                except Exception:
+                    return h.send_error(503, "Stream unavailable")
+                finally:
+                    self._release(cid)
+                with self.lock:
+                    self.probe = (self.clock(), data)
+            data = data[:want]
             h.send_response(206)
             h.send_header("Content-Type", "audio/mpeg")
             h.send_header("Content-Range", f"bytes 0-{len(data) - 1}/*")
@@ -381,17 +430,16 @@ class Listeners:
             h.end_headers()
             h.wfile.write(data)
             return
-        with self.lock:
-            if len(self.streams) >= self.max_streams:
-                return h.send_error(503, "Too many listeners right now")
-        hdrs = {"User-Agent": "needlestack-relay"}
+        if not self._reserve(cid, ip):
+            return h.send_error(503, "Too many listeners right now")
+        hdrs = {"User-Agent": AGENT}
         if h.headers.get("Icy-MetaData"):
             hdrs["Icy-MetaData"] = h.headers["Icy-MetaData"]
         try:
             up = self.opener(urllib.request.Request(self.upstream, headers=hdrs), timeout=10)
         except Exception:
+            self._release(cid)
             return h.send_error(503, "Stream unavailable")
-        cid = id(h)
         sid = (urllib.parse.parse_qs(urllib.parse.urlsplit(h.path).query).get("sid") or [""])[0]
         key = sid if SID.match(sid) else h.headers.get("X-Playback-Session-Id") or f"conn-{cid}"
         sent = 0
@@ -403,7 +451,7 @@ class Listeners:
             h.send_header("Cache-Control", "no-store")
             cors()
             h.end_headers()
-            h.close_connection = True
+            streaming(h)
             with self.lock:
                 self.streams[cid] = (key, self.place(ip))
                 self._touch(key, ip, h.headers.get("User-Agent"), "mp3")
@@ -415,6 +463,7 @@ class Listeners:
             pass
         finally:
             up.close()
+            self._release(cid)
             with self.lock:
                 self.streams.pop(cid, None)
                 s = self.sessions.get(key)
@@ -422,6 +471,20 @@ class Listeners:
                     s["bytes"] += sent
                     s["seen"] = self.wall()
             self.recount()
+
+
+    def _reserve(self, cid, ip):
+        """Take an upstream connection slot for `ip` (check and take under one lock) -> False when none is left."""
+        net = net_key(ip)
+        with self.lock:
+            if len(self.slots) >= self.max_streams or list(self.slots.values()).count(net) >= STREAMS_PER_NET:
+                return False
+            self.slots[cid] = net
+            return True
+
+    def _release(self, cid):
+        with self.lock:
+            self.slots.pop(cid, None)
 
 
 def _iso(wall):
