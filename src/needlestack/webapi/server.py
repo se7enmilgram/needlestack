@@ -11,7 +11,6 @@ nothing else."""
 from __future__ import annotations
 
 import argparse
-import hmac
 import json
 import os
 import queue
@@ -180,7 +179,7 @@ def make_handler(api: WebApi, comp=None):
 
         def _from_public(self):
             auth = self.headers.get("Authorization") or ""
-            return bool(api.public_token) and hmac.compare_digest(auth, f"Bearer {api.public_token}")
+            return httpio.bearer_ok(auth, api.public_token)
 
         def _ip(self):
             """The listener's address: X-Forwarded-For only from the public component (its token) or a trusted
@@ -190,7 +189,7 @@ def make_handler(api: WebApi, comp=None):
 
         def _admin(self):
             auth = self.headers.get("Authorization") or ""
-            if not api.token or not hmac.compare_digest(auth, f"Bearer {api.token}"):
+            if not httpio.bearer_ok(auth, api.token):
                 self._err(401, "admin token required")
                 return False
             return True

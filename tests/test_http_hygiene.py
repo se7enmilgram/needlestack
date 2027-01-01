@@ -371,3 +371,10 @@ def test_every_public_operation_is_mapped():
     ids = {o["id"] for o in vc.operations() if o["component"] == "public"}
     assert ids == set(PS.GETS.values()) | set(PS.POSTS.values()) | {"getHls", "postPublicVote", "getSite"}
     assert set(vc.load_config()["exposure"]["public_operations"]) == ids
+
+
+def test_a_non_ascii_authorization_header_is_refused_not_a_crash():
+    assert httpio.bearer_ok("Bearer tok", "tok")
+    assert not httpio.bearer_ok("Bearer tök", "tok")             # compare_digest on str raises TypeError here
+    assert not httpio.bearer_ok("Bearer \udcff", "tok")
+    assert not httpio.bearer_ok(None, "tok") and not httpio.bearer_ok("Bearer ", "")

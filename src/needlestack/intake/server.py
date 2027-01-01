@@ -7,7 +7,6 @@ Filing calls the catalog's proposeRecord with the same token."""
 from __future__ import annotations
 
 import argparse
-import hmac
 import json
 import os
 import re
@@ -79,7 +78,7 @@ def make_handler(svc: IntakeService, token=None, comp=None):
         def _run(self, op, params, u=None):
             if op["access"] == "admin":
                 auth = self.headers.get("Authorization") or ""
-                if not token or not hmac.compare_digest(auth, f"Bearer {token}"):
+                if not httpio.bearer_ok(auth, token):
                     return self._send(401, {"error": "admin token required"})
             kw = dict(params)
             n = self.headers.get("Content-Length") not in (None, "", "0") or bool(self.headers.get("Transfer-Encoding"))

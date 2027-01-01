@@ -6,7 +6,6 @@ Admin operations (opening, printing, closing, labelling) need NEEDLESTACK_ADMIN_
 from __future__ import annotations
 
 import argparse
-import hmac
 import json
 import os
 import re
@@ -81,7 +80,7 @@ def make_handler(svc: PrintsService, token=None, comp=None):
         def _run(self, op, params, query):
             if op["access"] == "admin":
                 auth = self.headers.get("Authorization") or ""
-                if not token or not hmac.compare_digest(auth, f"Bearer {token}"):
+                if not httpio.bearer_ok(auth, token):
                     return self._send(401, {"error": "admin token required"})
             kw = dict(params)
             if "id" in kw and not kw["id"].isdigit():

@@ -13,7 +13,6 @@ Admin token: NEEDLESTACK_ADMIN_TOKEN (none = every request is refused)."""
 from __future__ import annotations
 
 import argparse
-import hmac
 import json
 import os
 import subprocess
@@ -92,7 +91,7 @@ def make_handler(tap: Tap, comp=None):
             if self.path != "/capture.pcm":
                 return self._json(404, {"error": "no such operation"})
             auth = self.headers.get("Authorization") or ""
-            if not tap.token or not hmac.compare_digest(auth, f"Bearer {tap.token}"):
+            if not httpio.bearer_ok(auth, tap.token):
                 return self._json(401, {"error": "admin token required"})
             if not tap.busy.acquire(blocking=False):
                 return self._json(409, {"error": "a session is already reading the input"})

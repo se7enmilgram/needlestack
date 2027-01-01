@@ -179,7 +179,6 @@ def component(svc):
 
 
 def make_handler(svc, token=None, comp=None):
-    import hmac
     from needlestack import httpio
     comp = comp or component(svc)
 
@@ -209,7 +208,7 @@ def make_handler(svc, token=None, comp=None):
                 return self._json(*svc.readers())
             if self.command == "POST" and path == "/title":
                 auth = self.headers.get("Authorization") or ""
-                if not (token and hmac.compare_digest(auth, f"Bearer {token}")):
+                if not httpio.bearer_ok(auth, token):
                     return self._json(401, {"error": "admin token needed"})
                 body, bad = httpio.json_body(self, 4096)
                 if bad:

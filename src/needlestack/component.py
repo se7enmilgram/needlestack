@@ -14,7 +14,6 @@ with a reason (decision 60):
 Every component accepts `restart` (it answers, then exits; Docker / systemd start it again). Others are its own."""
 from __future__ import annotations
 
-import hmac
 import json
 import os
 import sys
@@ -114,10 +113,11 @@ class Component:
         if h.command != "POST" or "/" in aid or not aid:
             _send(h, 405 if aid and "/" not in aid else 404, {"error": "use POST /component/actions/{action}"})
             return True
+        from needlestack import httpio
         from needlestack.httpio import read_body
         read_body(h, 4096)                               # no body expected; one left unread closes the connection
         auth = h.headers.get("Authorization") or ""
-        if not token or not hmac.compare_digest(auth, f"Bearer {token}"):
+        if not httpio.bearer_ok(auth, token):
             _send(h, 401, {"error": "admin token required"})
             return True
         _send(h, *self.act(aid))

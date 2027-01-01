@@ -11,6 +11,7 @@
   client wrote). net_key: the network a rate limit counts (an IPv6 /64: one subscriber's, however many addresses)."""
 from __future__ import annotations
 
+import hmac
 import ipaddress
 import json
 import re
@@ -117,3 +118,11 @@ def net_key(ip):
     if a is None:
         return ip
     return str(ipaddress.ip_network(f"{a}/64", strict=False)) if a.version == 6 else str(a)
+
+
+def bearer_ok(auth, token):
+    """Whether an Authorization header carries `token`. Compared as bytes: compare_digest raises on a non-ASCII str,
+    and a header is whatever the client sent."""
+    if not token:
+        return False
+    return hmac.compare_digest((auth or "").encode("utf-8", "surrogateescape"), f"Bearer {token}".encode())

@@ -734,7 +734,7 @@ def make_handler(svc, token=None, comp=None):
         def _run(self, op, kw):
             auth = self.headers.get("Authorization") or ""
             public = op["access"] == "public"                    # a share link: the token in its path is the key
-            if not public and (not token or not hmac.compare_digest(auth, f"Bearer {token}")):
+            if not public and (not httpio.bearer_ok(auth, token)):
                 return self._send(401, {"error": "admin token required"})       # every other operation is admin
             if op["request"]:
                 raw, bad = httpio.read_body(self, 4096)

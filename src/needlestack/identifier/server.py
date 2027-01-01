@@ -11,7 +11,6 @@ only, events to ``<data>/staging-events.jsonl`` (decision 68; compare with ``nee
 from __future__ import annotations
 
 import argparse
-import hmac
 import json
 import os
 import signal
@@ -19,11 +18,12 @@ import subprocess
 import sys
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
 import needlestack.contracts as vc
+from needlestack import httpio
 from needlestack.procs import Drain, Watchdog
 
 from . import engine as engine_mod
@@ -202,8 +202,7 @@ def component(live, audio=None, catalog=None, clock=time.monotonic):
 def make_handler(live, token=None, comp=None, catalog=None):
     comp = comp or component(live)
 
-    class H(BaseHTTPRequestHandler):
-        protocol_version = "HTTP/1.1"
+    class H(httpio.Handler):
         server_version = "needlestack-identifier/0"
 
         def log_message(self, fmt, *args):
@@ -223,7 +222,6 @@ def make_handler(live, token=None, comp=None, catalog=None):
             if comp.answer(self, token):
                 return
             path = urlsplit(self.path).path
-            n = int(self.headers.get("Content-Length") or 0)
             if path == "/health":
                 return self._send(200, {"ok": True})
             if path == "/state":
@@ -234,14 +232,11 @@ def make_handler(live, token=None, comp=None, catalog=None):
                 if self.command != "POST":
                     return self._send(405, {"error": "use POST"})
                 auth = self.headers.get("Authorization") or ""
-                if not token or not hmac.compare_digest(auth, f"Bearer {token}"):
+                if not httpio.bearer_ok(auth, token):
                     return self._send(401, {"error": "admin token required"})
-                if n > MAX_JSON:
-                    return self._send(413, {"error": "body too large"})
-                try:
-                    body = json.loads(self.rfile.read(n) or b"null")
-                except ValueError:
-                    return self._send(400, {"error": "body is not JSON"})
+                body, bad = httpio.json_body(self, MAX_JSON)
+                if bad:
+                    return self._send(bad[0], {"error": bad[1]})
                 errs = vc.errors("api#/$defs/record_choice", body)
                 if errs:
                     return self._send(422, {"error": "request doesn't match the contract", "details": errs[:10]})

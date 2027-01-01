@@ -31,7 +31,6 @@ Every operation but listTakes needs NEEDLESTACK_ADMIN_TOKEN."""
 from __future__ import annotations
 
 import argparse
-import hmac
 import json
 import os
 import re
@@ -628,7 +627,7 @@ def make_handler(svc, token=None, comp=None):
         def _run(self, op, kw, query):
             if op["access"] == "admin":
                 auth = self.headers.get("Authorization") or ""
-                if not token or not hmac.compare_digest(auth, f"Bearer {token}"):
+                if not httpio.bearer_ok(auth, token):
                     return self._send(401, {"error": "admin token required"})
             if op["id"] == "listTakes":
                 kw["record_id"] = (query.get("record_id") or [""])[-1][:300]

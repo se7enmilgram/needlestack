@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import hmac
 import json
 import os
 import re
@@ -95,7 +94,7 @@ def make_handler(svc: CatalogService, token=None, comp=None):
         def _run(self, op, params, u):
             if op["access"] == "admin":
                 auth = self.headers.get("Authorization") or ""
-                if not token or not hmac.compare_digest(auth, f"Bearer {token}"):
+                if not httpio.bearer_ok(auth, token):
                     return self._send(401, {"error": "admin token required"})
             if op["id"] in NOT_BUILT:
                 return self._send(501, {"error": f"{op['id']} is not built yet"})
