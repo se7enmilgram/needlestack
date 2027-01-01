@@ -118,6 +118,16 @@ def test_retry_after_is_honoured(store, clock):
     assert h.json("https://musicbrainz.org/ws/2/x") == {} and 7.0 in clock.slept
 
 
+def test_a_long_retry_after_is_a_source_error_not_a_sleep(store, clock):
+    """Retry-After: 86400 meant the catalog slept about three days (once per attempt)."""
+    seq = iter([(429, {"Retry-After": "86400"}, b""), (200, {}, b"{}")])
+    net = FixtureTransport(overrides=[(r".", lambda url: next(seq))])
+    h = Http(CONTACT, store, transport=net, sleep=clock.sleep, monotonic=clock.mono)
+    with pytest.raises(SourceError, match="wait"):
+        h.get("https://musicbrainz.org/ws/2/x")
+    assert max(clock.slept, default=0) <= 60 and len(net.calls) == 1
+
+
 def test_offline_is_a_source_error(store, clock):
     def down(url, headers, timeout):
         raise OSError("network unreachable")

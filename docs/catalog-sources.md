@@ -55,7 +55,8 @@ You give the catalog a link, an id, or an artist and a title (`addRecord`, or `n
   require a contact. The default is the project URL; set your own so they can reach you.
 - **Rate limits:** requests to one host are at least 1.1 s apart for MusicBrainz, 2.5 s for Discogs, 3 s for
   Apple and 1 s for Wikipedia; image hosts have no gap. Responses 429 and 5xx, timeouts and dropped connections are
-  retried (up to 4 tries), honouring `Retry-After`. Other errors are not retried.
+  retried (up to 4 tries), honouring a `Retry-After` of up to 60 s; a longer one is an error at once (that source is
+  skipped this time, not waited for). Other errors are not retried.
 - **Cache:** responses are cached in the catalog's database for 30 days, 404s included. A Discogs token is sent as
   a header and is never part of a cache key.
 - **Offline by accident:** a source that can't answer gives a `SourceError`. The catalog notes it and carries on with
