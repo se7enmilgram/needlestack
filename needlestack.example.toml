@@ -7,10 +7,12 @@ web_api    = "http://server.local:8080"
 catalog    = "http://server.local:8081"
 identifier = "http://turntable.local:8082"
 prints     = "http://turntable.local:8087"   # the fingerprint store, next to the identifier
-stream     = "http://turntable.local:8000/live.mp3"
+stream     = "http://turntable.local:8092/stream.mp3"   # the stream component (decision 106)
+capture    = "http://turntable.local:8084"   # capture's session tap: sessions record from it
 
 [capture]
-device = "hw:1,0"
+device = "turntable"           # the sound card shared through dsnoop (setup writes it to /etc/asound.conf,
+                              # decision 108): capture, the recorder and a session read it at once
 
 [identifier]
 recognizers = ["shazam"]     # opt-in; personal use
@@ -29,11 +31,13 @@ kind = "tailscale-funnel"
 enabled = true
 mqtt = "mqtt://broker.local:1883/needlestack"
 
-# Intake (optional, docs/intake.md): photos of records you own -> read -> filed (they wait in Review).
+# Intake (optional, docs/intake.md): photos of records you own -> read -> filed (filing one confirms it, decision 97).
 # The default reader is manual (you type what each photo is). With a local vision model:
 # [intake.reader]
 # kind = "openai_compat"
-# url = "http://localhost:8000/api/v1"
+# url = "http://localhost:8000/api/v1"   # in Compose, localhost is the intake container itself: use
+#                                       # http://host.docker.internal:8000/api/v1 and give the intake service
+#                                       # extra_hosts: ["host.docker.internal:host-gateway"]
 # model = "Qwen3-VL-8B-Instruct-GGUF"
 # body = { chat_template_kwargs = { enable_thinking = false } }
 
@@ -43,7 +47,7 @@ mqtt = "mqtt://broker.local:1883/needlestack"
 
 # [ha]                          # optional (docs/ha.md): Home Assistant webhooks (URLs are secrets: env:NAME)
 # enabled = true
-# now_playing = "env:HA_NOW_WEBHOOK"
+# now_playing = "env:NEEDLESTACK_HA_NOW_PLAYING"   # the name setup uses
 
 # [relay]                       # optional (docs/relay.md): the stream to another Icecast server while live
 # enabled = true
