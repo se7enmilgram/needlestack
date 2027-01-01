@@ -193,7 +193,10 @@ The audio comes from the capture host's session tap, not from the stream, so a s
   more than 30 s in, the time before it gets its own chapter.
 - **Robust:** a dropped tap is retried every 2 s (`dropouts` counts them), and audio while it was down is simply
   absent. A restart of the sessions service resumes the session in a new part, and the parts are joined without
-  re-encoding. A session left running stops itself after `max_hours` (12).
+  re-encoding. A session left running stops itself after `max_hours` (12). The encoder dying (the sessions share
+  full or unmounted) is not a dropout: a new part is started after a backoff (2, 4, 8, 16 s); five deaths running (a
+  part that took a minute of audio resets the count) stop the session with the reason in `stopped_by`, what was
+  recorded is finished as usual, and the component is red until the next session starts.
 - **Separate:** takes, the keeper and the library export never read `sessions/`, and a session doesn't change
   what they record.
 

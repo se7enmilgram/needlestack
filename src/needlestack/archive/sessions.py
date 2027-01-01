@@ -44,6 +44,8 @@ WINDOW_S = 25.0              # look for the gap within LAG_S +- WINDOW_S of the 
 MIN_CHAPTER_S = 20.0         # markers closer than this are one track
 LEAD_S = 30.0                # a first marker this close to the start becomes the start
 SAVE_S = 10.0                # how often a recording session's manifest is written
+ENCODER_TRIES = 5            # the encoder dying this many times running (a full or unmounted share) stops the session
+ENCODER_OK_S = 60.0          # ... "running": a part that took this much audio resets the count
 ID = re.compile(r"^\d{8}-\d{6}$")
 TOKEN = re.compile(r"^[A-Za-z0-9_-]{20,64}$")
 UNKNOWN = {"", "unknown", "unknown track", "unknown artist"}
@@ -245,18 +247,30 @@ def cue_sheet(title, audio_name, chs):
 
 # ---------- audio plumbing (injectable) ----------
 
+class EncoderDied(Exception):
+    """The session's encoder stopped taking audio (ffmpeg exited: the share filled up or went away)."""
+
+
 def mp3_encoder(path):
-    """-> object with write(pcm) / close(): raw MP3 frames (no ID3, no Xing), so parts join by concatenation."""
+    """-> object with write(pcm) / close(): raw MP3 frames (no ID3, no Xing), so parts join by concatenation. write
+    raises EncoderDied once ffmpeg has gone. stderr is ffmpeg's own (inherited, -loglevel error): never a pipe that
+    could fill."""
     p = subprocess.Popen(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "s16le", "-ar", str(RATE),
                           "-ac", str(CHANNELS), "-i", "-", "-c:a", "libmp3lame", "-b:a", BITRATE, "-write_xing", "0",
                           "-id3v2_version", "0", "-f", "mp3", str(path)], stdin=subprocess.PIPE)
 
     class E:
         def write(self, b):
-            p.stdin.write(b)
+            try:
+                p.stdin.write(b)
+            except (OSError, ValueError) as e:
+                raise EncoderDied(f"ffmpeg stopped ({p.poll() if p.poll() is not None else 'running'}): {e}") from None
 
         def close(self):
-            p.stdin.close()
+            try:
+                p.stdin.close()
+            except OSError:
+                pass                                   # already gone: its exit code says why
             p.wait(120)
             if p.returncode:
                 raise OSError(f"ffmpeg exited {p.returncode}")
@@ -326,6 +340,7 @@ class SessionService:
         self._shares, self._shares_at = None, 0.0     # share token -> session id (cached; rebuilt on change)
         self.cur = None                 # the recording session's manifest (dict), shared with the recording thread
         self.thread = None
+        self.failed = None              # {"id", "title", "reason"}: the last session the encoder stopped (status red)
         self.dir.mkdir(parents=True, exist_ok=True)
 
     # ---------- storage ----------
@@ -388,6 +403,7 @@ class SessionService:
             except Exception as e:
                 return err(503, f"can't read the event feed ({e}): track markers need it")
             self._path(sid).mkdir(parents=True)
+            self.failed = None
             m = {"v": 1, "id": sid, "title": title, "status": "recording", "started": _iso(now), "stopped": None,
                  "seq_start": seq, "audio_s": 0.0, "segments": [], "parts": [], "connected": False, "dropouts": 0,
                  "stopped_by": None, "chapters": [], "bytes": None, "error": None}
@@ -426,13 +442,26 @@ class SessionService:
         self.log(f"sessions: {m['id']} stopped ({m['audio_s'] / 60:.0f} min); building chapters")
         return 200, self.public(m)
 
+    def _new_part(self, m):
+        m["parts"].append(f"part-{len(m['parts']) + 1}.mp3")
+        self._save(m)
+        return self._path(m["id"]) / m["parts"][-1]
+
     def _record(self, m, part):
-        enc = self.encoder(part)
+        """The recording thread: the tap's PCM into the encoder until stopped. A tap dropout reconnects every 2 s;
+        the encoder dying (the share full or gone) starts a new part after a backoff, and ENCODER_TRIES deaths running
+        stop the session (status red, the reason in stopped_by); what was recorded is kept and finished."""
         loud = Loudness(self._path(m["id"]) / "loudness.f32")
         saved = self.clock()
+        enc, fails, part_at = None, 0, m["audio_s"]
         try:
             while not self._stop.is_set():
                 try:
+                    if enc is None:
+                        try:
+                            enc, part_at = self.encoder(part), m["audio_s"]
+                        except Exception as e:
+                            raise EncoderDied(f"the encoder didn't start: {type(e).__name__}: {e}") from None
                     for b in self.source():
                         if self._stop.is_set():
                             break
@@ -440,9 +469,16 @@ class SessionService:
                             m["segments"].append({"wall": round(self.clock() - len(b) / BPS, 3), "at_s": round(m["audio_s"], 3)})
                             m["connected"] = True
                             self.log(f"sessions: {m['id']} recording from the tap")
-                        enc.write(b)
+                        try:
+                            enc.write(b)
+                        except EncoderDied:
+                            raise
+                        except Exception as e:
+                            raise EncoderDied(f"{type(e).__name__}: {e}") from None
                         loud.feed(b)
                         m["audio_s"] += len(b) / BPS
+                        if fails and m["audio_s"] - part_at >= ENCODER_OK_S:
+                            fails = 0
                         if self.clock() - saved >= SAVE_S:
                             self._save(m)
                             saved = self.clock()
@@ -451,6 +487,27 @@ class SessionService:
                             threading.Thread(target=self.stopSession, kwargs={"by": m["stopped_by"]}, daemon=True).start()
                             self._stop.wait(60)
                             break
+                except EncoderDied as e:
+                    fails += 1
+                    m["connected"] = False
+                    if enc is not None:
+                        try:
+                            enc.close()
+                        except Exception:
+                            pass
+                        enc = None
+                    if fails >= ENCODER_TRIES:
+                        reason = f"the encoder failed {fails} times running ({e})"[:300]
+                        m["stopped_by"] = reason
+                        self.failed = {"id": m["id"], "title": m["title"], "reason": reason}
+                        self.log(f"sessions: {m['id']} stopped: {reason}")
+                        threading.Thread(target=self.stopSession, kwargs={"by": reason}, daemon=True).start()
+                        break
+                    back = min(60.0, 2.0 ** fails)
+                    self.log(f"sessions: {m['id']} encoder stopped ({e}); a new part in {back:.0f} s")
+                    part = self._new_part(m)
+                    self._wait(back)
+                    continue
                 except Exception as e:                     # the tap dropped or isn't up: keep trying until stopped
                     if m["connected"]:
                         m["dropouts"] += 1
@@ -461,7 +518,8 @@ class SessionService:
                     m["connected"] = False
                     self._wait(2.0)
         finally:
-            enc.close()
+            if enc is not None:
+                enc.close()
 
     def _finish(self, m, recording=None):
         p = self._path(m["id"])
@@ -787,6 +845,9 @@ def component(svc, tap=None, every_s=30.0, clock=None):
             return "green", f"recording {m['title']!r} ({mins} min)", det
         if m and m["status"] == "finishing":
             return "green", f"building chapters for {m['title']!r}", [("session", m["title"])]
+        if svc.failed:
+            f = svc.failed
+            return "red", f"session {f['title']!r} was stopped: {f['reason']}", [("session", f["title"], "red")]
         if seen["at"] is None or clock() - seen["at"] >= every_s:
             seen["up"], seen["at"] = tap(), clock()
         det = [("capture tap", "answering" if seen["up"] else "not answering", "green" if seen["up"] else "yellow")]
