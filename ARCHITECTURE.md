@@ -143,8 +143,8 @@ Produces `catalog.json` for the site and the identifier.
 
 ## Web page
 
-The **publisher** writes the site: `catalog.json`, its covers and the page (`[publisher] page`, a directory you
-provide) to a directory that **public** serves, or to a git repo for static hosting (decision 100;
+The **publisher** writes the site: `catalog.json`, its covers and the page (the reference page Needlestack ships, or
+your own: `[publisher] page`, [docs/page.md](docs/page.md)) to a directory that **public** serves, or to a git repo for static hosting (decision 100;
 [docs/publisher.md](docs/publisher.md)). Live features (now playing, the player, requests, play statistics) come from
 public, the only internet-facing component (decision 77), behind an exposure adapter such as Tailscale Funnel.
 

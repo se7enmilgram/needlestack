@@ -1193,7 +1193,7 @@
         "page": {
           "type": "string",
           "default": "",
-          "description": "A directory holding the page (index.html, scripts, assets), copied into every target. Empty = targets keep their own page."
+          "description": "A directory holding the page (index.html, scripts, assets), copied into every target (docs/page.md). Empty = the page Needlestack ships; \"none\" = no page: each target keeps its own."
         },
         "purge": {
           "type": "string",

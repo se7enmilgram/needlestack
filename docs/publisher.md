@@ -1,7 +1,8 @@
 # publisher
 
-Publishes the catalog as a site: `catalog.json`, the covers it names, and (if `page` is set) the page itself, to one
-or more targets (decision 100).
+Publishes the catalog as a site: `catalog.json`, the covers it names, and the page itself, to one or more targets
+(decision 100). The page is the one Needlestack ships unless `page` names your own ([page.md](page.md)); `page =
+"none"` publishes no page (each target keeps its own).
 
     python -m needlestack.publisher --config needlestack.toml --listen 0.0.0.0:8099
     python -m needlestack.publisher --config needlestack.toml --dry-run      # what a publish would do; writes nothing
@@ -46,7 +47,7 @@ run the catalog and the publisher, leave public off (or LAN-only), and give the 
 ```toml
 [publisher]
 enabled = true
-page = "/path/to/page"            # the page's files; published with catalog.json and covers/
+# page = "/path/to/page"          # your own page (docs/page.md); unset = the page Needlestack ships
 
 [[publisher.targets]]
 kind = "git"
@@ -58,7 +59,8 @@ remote = "origin"
 The host serves what was pushed: `catalog.json`, `covers/` and the page. Anything live (what's playing,
 `/api/plays.json`, `/live.mp3`, `/recent.rss`) comes from public, so on a static host the page shows the collection
 only, or reads the live paths cross-origin from a public component you expose separately (list the page's origin
-in `exposure.cors_origins`). Play counts in `catalog.json` are refreshed at most every `play_refresh_h`.
+in `exposure.cors_origins`; the shipped page takes public's address from its `needlestack-live` meta tag,
+[page.md](page.md)). Play counts in `catalog.json` are refreshed at most every `play_refresh_h`.
 
 A git target uses the work tree's own remotes, identity and ssh keys: nothing secret is in config. The `publisher`
 image target has git and ssh and runs as `PUBLISHER_UID` (1000), the owner of the work tree. A push that failed is

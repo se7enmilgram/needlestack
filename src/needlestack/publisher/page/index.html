@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Where the public component answers (its /api/*, /live.mp3, /recent.rss). Empty = this site: the served model.
+     On a static host (a publisher git target) give public's address, e.g. "https://listen.example.org/", and list
+     this page's origin in [exposure] cors_origins; or leave it empty and the page shows the collection only. -->
+<meta name="needlestack-live" content="">
+<meta name="color-scheme" content="light dark">
+<title>Records</title>
+<link rel="stylesheet" href="style.css">
+<link rel="alternate" type="application/rss+xml" title="Recently played" href="recent.rss">
+</head>
+<body>
+<a class="skip" href="#collection">Skip to the collection</a>
+<header class="top">
+  <h1 id="title">Records</h1>
+  <p id="count" class="muted"></p>
+</header>
+
+<section id="live" class="live" aria-labelledby="live-h" hidden>
+  <h2 id="live-h">On the turntable</h2>
+  <div aria-live="polite">
+    <div id="now" class="now"></div>
+    <div id="now-more"></div>
+  </div>
+  <div class="controls">
+    <button id="listen" type="button" aria-pressed="false" hidden>Listen live</button>
+    <a id="rss" href="recent.rss">Recently played (RSS)</a>
+  </div>
+  <p id="player-error" class="muted" role="status" hidden></p>
+  <audio id="player" preload="none"></audio>
+</section>
+
+<main id="collection" aria-labelledby="collection-h">
+  <h2 id="collection-h" class="visually-hidden">The collection</h2>
+  <form class="tools" role="search" onsubmit="return false">
+    <label>Search <input id="q" type="search" autocomplete="off" placeholder="Artist, title, song, genre"></label>
+    <label>Sort
+      <select id="sort">
+        <option value="artist">Artist</option>
+        <option value="title">Title</option>
+        <option value="added">Recently added</option>
+        <option value="played">Recently played</option>
+      </select>
+    </label>
+  </form>
+  <p id="status" class="muted" role="status">Loading the collection…</p>
+  <ul id="grid" class="grid"></ul>
+</main>
+
+<footer class="muted">Made with Needlestack.</footer>
+<script src="app.js" defer></script>
+</body>
+</html>
