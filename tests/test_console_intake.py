@@ -7,8 +7,8 @@ import urllib.parse
 import pytest
 
 from needlestack import cli
-from needlestack.console import intake as I
-from needlestack.console import server as S
+from needlestack.intake import console as I
+from needlestack.console import parts as P, server as S
 import test_console as T
 from test_console import console, fixture  # noqa: F401  (the HTTP rig)
 
@@ -100,10 +100,10 @@ def _raw(console, path, data, ctype):  # noqa: F811
 
 
 def test_routes_are_intake_operations_the_cli_can_do_too():
-    for pat, (op_id, *_r) in S.ACTIONS.items():
+    for pat, (op_id, *_r) in P.routes("ACTIONS").items():
         if op_id.endswith("Intake") or "Intake" in op_id:
             assert T.OPS[op_id]["component"] == "intake"
-    assert T.OPS[S.DOWNLOADS[r"/intake/crops/(?P<file>[0-9]+-r[0-9]{1,3}\.jpg)"]]["component"] == "intake"
+    assert T.OPS[P.routes("DOWNLOADS")[r"/intake/crops/(?P<file>[0-9]+-r[0-9]{1,3}\.jpg)"]]["component"] == "intake"
 
 
 def test_cli_intake_list_edit_and_file(monkeypatch):

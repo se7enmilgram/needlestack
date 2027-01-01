@@ -1,10 +1,12 @@
-"""The console's Intake page: take or choose photos of records, check what was read, file each record (it then waits
-in your records). Uploads go one photo at a time to uploadIntakePhoto; everything else is one intake operation per form."""
+"""intake's console part (decision 111): the Intake page (take or choose photos of records, check what was read,
+file each record: it then waits in your records), and on Review the camera on a card and what its photo read. Uploads
+go one photo at a time to uploadIntakePhoto; everything else is one intake operation per form. What the catalog found
+for a record (its lookup) is the catalog part's block, shown when the catalog looked it up."""
 from __future__ import annotations
 
+import urllib.parse
 
-from . import lookup as L
-from .pages import _act, _btn, e
+from needlestack.console.pages import PLAN_JS, _act, _btn, e
 
 KINDS = ('7"', '10"', '12"', "LP")
 
@@ -72,6 +74,7 @@ def record_card(r, csrf, others, shelves_id="shelves", lk=None):
             + (f'<button class="go" formaction="{e(_act("intake", rid, "file"))}"{" disabled" if busy else ""}>Add to my records (now)</button>'
                if not lk or lk["status"] == "failed" else "") + '</div></form>')
     if lk:                                                   # what the catalog found for it: pick one to file it (decision 73)
+        from needlestack.catalog.console import lookup as L
         form += L.options(lk, csrf, None, printed_ok=r["kind"] != "LP" and any(s.get("title") for s in r["sides"]))
     merge = ""
     if others:
@@ -137,4 +140,167 @@ def intake_page(page, csrf, shelves, lookups=None):
           '<label style="cursor:pointer"><input id="ipick" type="file" accept="image/*" multiple hidden><span class="button">Choose photos…</span></label>'
           '<span id="iupst" class="muted"></span></div></div>')
     dl = '<datalist id="shelves">' + "".join(f'<option value="{e(s)}">' for s in shelves) + "</datalist>"
+    from needlestack.catalog.console import lookup as L
     return CSS + L.CSS + up + dl + f'<div id="live">{intake_live(page, csrf, lookups)}</div>' + JS
+
+
+# ---------- on Review's cards ----------
+
+def photo_read(r, csrf):
+    """A photo taken for a Review item, as read: its crops (turn, read again) and the fields, which can be put right
+    (saving looks it up again)."""
+    rid = r["id"]
+    crops = []
+    for s in r["sides"]:
+        it = s["item"]
+        tools = (_btn(_act("intake", "items", it, "rotate"), "↻", csrf, by="90", **{"from": "review"})
+                 + _btn(_act("intake", "items", it, "read"), "read again", csrf, **{"from": "review"}))
+        src = (f'<img src="/intake/crops/{e(s["crop"])}" alt="" loading="lazy" data-zoom="" title="Tap to magnify">'
+               if s.get("crop") else '<span class="thumb"></span>')
+        crops.append(f'<div class="crop">{src}<div class="row">{tools}</div>'
+                     + ('<span class="busy" data-busy>reading…</span>' if s["status"] == "reading" else "") + "</div>")
+    busy = r["status"] == "reading"
+    fields = "".join(f'<label>{lab}<input name="{k}" value="{e(r.get(k) or "")}"></label>'
+                     for k, lab in (("artist", "Artist"), ("title", "Album"), ("catno", "Catalog number"), ("label", "Label")))
+    form = (f'<form method="post" action="{e(_act("intake", rid))}" class="read"><input type="hidden" name="csrf" value="{e(csrf)}">'
+            '<input type="hidden" name="from" value="review">'
+            f'<div class="muted">{"Reading the photo…" if busy else "Read from your photo (put it right and save: it is looked up again)"}</div>'
+            f'<div class="f">{fields}</div><div class="row"><button{" disabled" if busy else ""}>Save</button></div></form>')
+    return f'<div class="lkph"{" data-busy" if busy else ""}>{"".join(crops)}{form}</div>'
+
+
+def camera(item, csrf):
+    return (f'<label class="lkcam"><input class="lkshot" type="file" accept="image/*" capture="environment" hidden '
+            f'data-review="{e(item)}" data-csrf="{e(csrf)}"><span class="button">📷 Photo of it</span></label>')
+
+
+def review_photos(con):
+    """Photos taken from Review cards: {item id: {"records": what was read, "pending": photos not read yet}}."""
+    try:
+        code, page = con.api("listIntake")
+    except Exception:
+        return {}
+    if code != 200:
+        return {}
+    out = {}
+    for r in page["records"]:
+        if r.get("review") and r["status"] in ("open", "reading"):
+            out.setdefault(r["review"], {"records": [], "pending": 0})["records"].append(r)
+    for p in page["photos"]:
+        if p.get("review") and p["status"] in ("queued", "reading"):
+            out.setdefault(p["review"], {"records": [], "pending": 0})["pending"] += 1
+    return out
+
+
+# ---------- the part ----------
+
+NAV = [("Intake", "/intake", None)]
+UPLOAD_MAX = 30 << 20                                   # one photo, straight from a phone camera
+
+
+def _lookups(con):
+    """{intake record id: its lookup} (the catalog's listLookups); {} without the catalog or when it can't be read."""
+    if not con.has("catalog"):
+        return {}
+    try:
+        code, out = con.api("listLookups")
+    except Exception:
+        return {}
+    if code != 200:
+        return {}
+    return {d["intake"]: d for d in out["lookups"] if d["for"].startswith("intake:") and d.get("intake")}
+
+
+def intake_view(h, m):
+    page_ = h.read("listIntake")
+    if page_ is None:
+        return
+    con, csrf = h.con, h.s["csrf"]
+    lks = _lookups(con)
+    if h.path == "/intake.live":
+        return h.send(200, intake_live(page_, csrf, lks))
+    shelves = sorted({a["shelf"] for a in con.albums() or [] if a.get("shelf")}, key=str.lower)
+    msg, err = h.msg()
+    return h.send(200, h.page(intake_page(page_, csrf, shelves, lks), msg=msg, err=err, script=PLAN_JS, wide=True))
+
+
+def upload(h, m):
+    """One photo, as the raw body (the page sends each file as it is): -> uploadIntakePhoto."""
+    import json
+    from needlestack import httpio
+    s = h.session()
+    q = urllib.parse.parse_qs(urllib.parse.urlsplit(h.path_qs).query)
+    if not s or not h.con.sessions.csrf_ok(s, (q.get("csrf") or [""])[0]):
+        return h.send(403, json.dumps({"error": "log in again (stale page)"}), "application/json")
+    data, bad = httpio.read_body(h, UPLOAD_MAX)
+    if bad or not data:
+        return h.send(413, json.dumps({"error": f"photos up to {UPLOAD_MAX >> 20} MB"}), "application/json")
+    ctype = h.headers.get("Content-Type") or "image/jpeg"
+    review = (q.get("review") or [""])[0][:200]              # taken from a Review card (decision 73)
+    try:
+        code, out = h.con.api.send_raw("uploadIntakePhoto", data, ctype, query={"review": review} if review else None)
+    except Exception as ex:
+        return h.send(502, json.dumps({"error": str(ex)}), "application/json")
+    return h.send(code, json.dumps(out or {}), "application/json")
+
+
+def _intake_body(f):
+    """The intake record form -> an updateIntake / fileIntake body: what the form carries (empty clears)."""
+    out = {}
+    for k in ("artist", "title", "label", "catno", "shelf"):
+        if k in f:
+            out[k] = f[k].strip() or None
+    if f.get("kind"):
+        out["kind"] = f["kind"]
+    if f.get("ref", "").strip():                             # fileIntake: picked from its lookup, a link, or "printed"
+        out["ref"] = f["ref"].strip()
+    if f.get("played_side", "").strip():
+        out["played_side"] = f["played_side"].strip().upper()
+    sides = {}
+    for k, v in f.items():
+        what, _, item = k.partition("_")
+        if what in ("side", "title") and item.isdigit():
+            sides.setdefault(int(item), {"item": int(item)})
+            if what == "side" and v.strip():
+                sides[int(item)]["side"] = v.strip().upper()
+            elif what == "title":
+                sides[int(item)]["title"] = v.strip() or None
+    if sides:
+        out["sides"] = [sides[i] for i in sorted(sides)]
+    return out
+
+
+def _intake_back(m, f):
+    """Intake forms return to Intake, or to Review when the photo was taken from a Review card."""
+    return "/review" if f.get("from") == "review" else "/intake"
+
+
+GET = {r"/intake(\.live)?": intake_view}
+VIEWS = {"/intake": "listIntake"}
+UPLOAD = {r"/intake/photos": upload}
+ITEM = r"/intake/items/(?P<id>[0-9]+)"
+ACTIONS = {
+    r"/intake/(?P<id>[0-9]+)": ("updateIntake", lambda m, f: {"id": m["id"]}, _intake_body, _intake_back),
+    r"/intake/(?P<id>[0-9]+)/file": ("fileIntake", lambda m, f: {"id": m["id"]}, _intake_body, _intake_back),
+    r"/intake/(?P<id>[0-9]+)/merge": ("mergeIntake", lambda m, f: {"id": m["id"]},
+                                      lambda f: {"with": int(f["with"]) if f.get("with", "").isdigit() else f.get("with")}, "/intake"),
+    r"/intake/(?P<id>[0-9]+)/dismiss": ("dismissIntake", lambda m, f: {"id": m["id"]}, lambda f: None, "/intake"),
+    ITEM + "/rotate": ("rotateIntakeItem", lambda m, f: {"id": m["id"]},
+                       lambda f: {"by": int(f["by"]) if f.get("by", "").isdigit() else f.get("by")}, _intake_back),
+    ITEM + "/read": ("readIntakeItem", lambda m, f: {"id": m["id"]}, lambda f: None, _intake_back),
+    ITEM + "/split": ("splitIntakeItem", lambda m, f: {"id": m["id"]}, lambda f: None, "/intake"),
+    r"/intake/photos/(?P<id>[0-9]+)/retry": ("retryIntakePhoto", lambda m, f: {"id": m["id"]}, lambda f: None, "/intake"),
+}
+DOWNLOADS = {r"/intake/crops/(?P<file>[0-9]+-r[0-9]{1,3}\.jpg)": "getIntakeCrop"}
+DONE = {"updateIntake": "Saved.", "fileIntake": "Filed.", "mergeIntake": "Joined: one record now.", "dismissIntake": "Set aside.",
+        "rotateIntakeItem": "Turned.", "readIntakeItem": "Reading it again…", "splitIntakeItem": "Split into a record of its own.",
+        "retryIntakePhoto": "Reading the photo again…"}
+
+
+def after(h, op_id, code, payload, out, raw, f, back):
+    if 200 <= code < 300 and op_id == "fileIntake":
+        res = out.get("result") or {}
+        return (f"Answered: it was {res.get('artist')} – {res.get('title')}." if res.get("review")
+                else f"Already yours: {res.get('artist')} – {res.get('title')} (nothing added)." if res.get("status") == "owned"
+                else f"Added to your records: {res.get('artist')} – {res.get('title')}."), back
+    return None, back

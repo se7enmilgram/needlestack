@@ -67,7 +67,7 @@ Who calls whom (all HTTP, all in [docs/api.md](docs/api.md)):
 | **hls** | anywhere that reads the stream | a rolling playlist + segments (tmpfs) for public's `/hls/*` ([docs/hls.md](docs/hls.md)) | optional |
 | **publisher** | beside the catalog | what it last published (`/data/publisher`); writes the site to a dir (public's `site_dir`, the default) or, optionally, a git repo for a static host ([docs/publisher.md](docs/publisher.md)) | optional |
 | **site** | public (`site_dir`, the served model, default) or optionally a static host such as GitHub Pages (a publisher `git` target) | static assets only | core |
-| **console** | anywhere on the LAN | nothing: a client of the admin APIs | core |
+| **console** | anywhere on the LAN | nothing: a client of the admin APIs; a shell (login, nav, Components) around each configured component's own part ([docs/console.md](docs/console.md), decision 111) | core |
 | **cli** (`needlestack`) | anywhere | nothing: a thin client of the admin APIs | core |
 | **archive** | recorder on the Pi, the rest anywhere | lossless takes, best takes, the library export ([docs/archive.md](docs/archive.md)) | optional |
 | **sessions** | anywhere (tap on the Pi) | listening sessions | optional |

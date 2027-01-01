@@ -1,10 +1,12 @@
-"""The console's Library pages: every record with search and filters, a record editor, and each shelf in order (drag,
-or up/down, to move a record). Reads are getCatalog / getRecord; every change is one updateRecord or deleteRecord."""
+"""The catalog's Library pages: every record with search and filters, a record editor, and each shelf in order (drag,
+or up/down, to move a record). Reads are getCatalog / getRecord; every change is one updateRecord or deleteRecord. A
+record's plays and recordings card holds the fingerprint store's and the archive's blocks (prints.console,
+archive.console), each when that component is configured."""
 from __future__ import annotations
 
 import urllib.parse
 
-from .pages import _act, _btn, _choice, _img, _mmss, _when, e, side_times, sides_line, where
+from needlestack.console.pages import _act, _img, _mmss, e, side_times, sides_line, where
 
 KINDS = ("LP", '7"', "10\"", '12"')
 RPMS = (33, 45, 78)
@@ -76,16 +78,17 @@ def no_lengths(a):
     return any(t.get("len") is None for t in a.get("tracks") or []) or not a.get("tracks")
 
 
-def library(albums):
-    """Every record, filterable here in the page: text, shelf (or not shelved), kind, no cover, missing track lengths."""
+def library(albums, lookups=True):
+    """Every record, filterable here in the page: text, shelf (or not shelved), kind, no cover, missing track lengths.
+    Adding a record by search or link needs lookups; without them records come in through Intake (typed in)."""
     albums = sorted(albums or [], key=lambda a: (a["artist"].lower(), a["title"].lower(), a["id"]))
     sh = shelves(albums)
     bare = sum(1 for a in albums if not a.get("cover"))
     loose = sum(1 for a in albums if not a.get("shelf"))
     short = sum(1 for a in albums if no_lengths(a))
     kinds = sorted({a["kind"] for a in albums}, key=lambda k: (k not in KINDS, KINDS.index(k) if k in KINDS else 0, k))
-    chips = ('<div class="row"><a href="/find">Add a record… (search MusicBrainz / Discogs, or a link)</a></div>'
-             f'<div class="chips muted"><a href="/library?shelf=-">{loose} not shelved</a><a href="/library?nocover=1">{bare} without a cover</a>'
+    chips = (('<div class="row"><a href="/find">Add a record… (search MusicBrainz / Discogs, or a link)</a></div>' if lookups else "")
+             + f'<div class="chips muted"><a href="/library?shelf=-">{loose} not shelved</a><a href="/library?nocover=1">{bare} without a cover</a>'
              f'<a href="/library?nolen=1">{short} missing track lengths</a><a href="/library">all {len(albums)}</a></div>')
     bar = ('<div class="lbar"><input id="lq" type="search" placeholder="Search artist or title" size="28" autocomplete="off">'
            '<select id="lshelf"><option value="">All shelves</option><option value="-">Not shelved</option>'
@@ -143,90 +146,16 @@ def shelf_page(albums, name, csrf):
             f'<h3>{e(name)}</h3><div id="live">{shelf_live(albums, name, csrf)}</div>')
 
 
-SHOW = 3                                                 # spares shown before "N more recordings"
-ROLE = {"best": "Master", "fill": "Fill", "spare": "Spare", None: "Not ranked yet"}
-PLAY = {"labelled": "kept", "provisional": "kept (provisional)", "pending": "waiting for a record", "building": "playing now",
-        "rejected": "set aside"}
-
-
-def _play(p, csrf, back, tz):
-    """One stored play of a side: when, how long, how it judged, and (set aside, prints still kept) Bring back."""
-    bits = [_when(p["started"], tz), _mmss(p["duration_s"]), p.get("quality") or "", PLAY.get(p["status"], p["status"])]
-    if p.get("prints") is not None:
-        bits.append(f'{p["prints"]:,} prints')
-    note = p.get("note") or ""
-    note = note.split(" || ")[-1] if " || " in note else note
-    act = ""
-    if p["status"] == "rejected" and p.get("retained_until") and not note.startswith("superseded"):
-        act = _btn(_act("plays", p["play_id"], "restore"), "Bring back", csrf, back=back)
-    elif p["status"] == "rejected" and p.get("retained_until"):
-        note += f' (prints kept until {_when(p["retained_until"], tz)})'
-    elif p["status"] in ("labelled", "provisional", "pending"):
-        act = (f'<form method="post" action="{e(_act("plays", p["play_id"], "reject"))}" onsubmit="return confirm(\'Set this play aside? '
-               f'Its prints stop counting (Bring back undoes it while they are kept).\')"><input type="hidden" name="csrf" value="{e(csrf)}">'
-               f'<input type="hidden" name="back" value="{e(back)}"><button>Set aside</button></form>')
-    cls = "gone" if p["status"] == "rejected" else "best" if p["status"] in ("labelled", "provisional") else ""
-    return (f'<div class="take {cls}"><span class="grow">#{p["play_id"]} · ' + " · ".join(e(b) for b in bits if b)
-            + (f'<br><span class="muted">{e(note)}</span>' if note and p["status"] == "rejected" else "") + f"</span>{act}</div>")
-
-
-UNFILE_DOES = {
-    "review": "Sets its play aside now (its prints stop counting for this record) and moves the recording to Review now, "
-              "where you can name it, keep it or delete it.",
-    "session": "Sets its play aside now and copies the recording to Sessions (a minute or two, longer for a long one); "
-               "then it leaves the archive.",
-    "delete": "Sets its play aside now and moves the recording to the archive's trash now (deleted for good after the "
-              "trash's time limit: 7 days unless set otherwise).",
-}
-
-
-def unfile_choices(take, csrf, back):
-    """Decision 88: any filed take - the master too - can be told it isn't this record."""
-    act = _act("takes", take, "unfile")
-    rows = [_choice(_btn(act, "Move it to Review", csrf, then="review", back=back), UNFILE_DOES["review"]),
-            _choice(_btn(act, "Keep it as a session", csrf, then="session", back=back), UNFILE_DOES["session"]),
-            _choice(f'<form method="post" action="{e(act)}" onsubmit="return confirm(\'Move this recording to the trash? It is '
-                    f'deleted for good after the trash time limit.\')"><input type="hidden" name="csrf" value="{e(csrf)}"><input type="hidden" name="then" '
-                    f'value="delete"><input type="hidden" name="back" value="{e(back)}"><button>Move it to the trash</button></form>',
-                    UNFILE_DOES["delete"])]
-    return '<details class="unfile"><summary>Not this record…</summary>' + "".join(rows) + "</details>"
-
-
-def _take(t, side_s, csrf, back, tz):
-    """One archived take: its role, when, how much music (against the side's length), its level, the songs heard;
-    Make master / Let the keeper choose / Delete."""
-    music = t.get("music_s", t["seconds"])
-    bits = [_when(t["recorded"], tz), f"{_mmss(music)} of music" + (f" ({round(100 * music / side_s)}% of the side)" if side_s else "")]
-    if t.get("clipped"):
-        bits.append(f'{t["clipped"]} clipped')
-    if t.get("peak_db") is not None:
-        bits.append(f'peak {t["peak_db"]:.1f} dB')
-    if t.get("quality") is not None:
-        bits.append(f'score {t["quality"]:.2f}')
-    if t.get("bytes"):
-        bits.append(f'{t["bytes"] / 1e6:.0f} MB')
-    role = ROLE.get(t["kept"], t["kept"]) + (" · chosen by you" if t["pinned"] else "")
-    acts = []
-    if t["pinned"]:
-        acts.append(_btn(_act("takes", t["take"], "pin", "delete"), "Let the keeper choose", csrf, back=back))
-    else:
-        acts.append(_btn(_act("takes", t["take"], "pin"), "Keep as master" if t["kept"] == "best" else "Make master", csrf, back=back))
-    if t["kept"] == "spare" and not t["pinned"]:
-        acts.append(f'<form method="post" action="{e(_act("takes", t["take"], "delete"))}" onsubmit="return confirm(\'Move this take to the trash now? '
-                    f'It is deleted for good after the trash time limit.\')"><input type="hidden" name="csrf" value="{e(csrf)}">'
-                    f'<input type="hidden" name="back" value="{e(back)}"><button>Move to the trash</button></form>')
-    acts.append(unfile_choices(t["take"], csrf, back))
-    songs = ", ".join(t.get("songs") or [])
-    tail = (f'<br><span class="muted">heard: {e(songs)}</span>' if songs else "") + (
-        f'<br><span class="muted">pruned after {e(_when(t["prune_after"], tz))}</span>' if t.get("prune_after") else "")
-    return (f'<div class="take"><span class="role {"best" if t["kept"] == "best" else ""}">{e(role)}</span>'
-            f'<span class="grow">' + " · ".join(e(b) for b in bits) + tail + "</span>" + "".join(acts) + "</div>")
-
-
-def recordings(rec, plays, takes, csrf, tz="UTC"):
+def recordings(rec, plays, takes, csrf, tz="UTC", has=None):
     """Per side: the plays the fingerprint store keeps (and set aside), and the archive's takes (master, fills,
-    spares). plays / takes = None when that component didn't answer."""
+    spares). plays / takes = None when that component didn't answer. has = the configured parts (None = both): a
+    component that isn't configured has no block, and no "didn't answer"."""
     back = "/library/record?id=" + urllib.parse.quote(rec["id"], safe="")
+    pr, ar = has is None or "prints" in has, has is None or "archive" in has
+    if not pr:
+        plays = []
+    if not ar:
+        takes = {"sides": [], "waiting": 0}
     lens = {k: s for k, s, full in side_times(rec.get("tracks") or []) if full and s}
     order = [k for k, _, _ in side_times(rec.get("tracks") or []) if not k.startswith(("disc", "total"))]
     by_t = {x.get("side"): x for x in (takes or {}).get("sides", [])}
@@ -236,8 +165,10 @@ def recordings(rec, plays, takes, csrf, tz="UTC"):
     for k in sorted(set(by_t) | set(by_p), key=lambda s: (s is None, s or "")):
         if k not in order:
             order.append(k)
-    out = ['<div class="card rec"><b>Plays and recordings</b><div class="muted">Plays = what the fingerprint store learned from '
-           'each time a side was played; recordings = the archive\'s audio (the master goes to the music library).</div>']
+    about = ["Plays = what the fingerprint store learned from each time a side was played"] if pr else []
+    about += ["recordings = the archive's audio (the master goes to the music library)"] if ar else []
+    title = "Plays and recordings" if pr and ar else "Plays" if pr else "Recordings"
+    out = [f'<div class="card rec"><b>{title}</b><div class="muted">{"; ".join(about)}.</div>']
     if plays is None:
         out.append('<div class="muted">The fingerprint store didn\'t answer: no plays shown.</div>')
     if takes is None:
@@ -248,19 +179,13 @@ def recordings(rec, plays, takes, csrf, tz="UTC"):
             continue
         out.append(f'<h4>Side {e(k)}' + (f' <span class="muted">({_mmss(lens[k])})</span>' if k in lens else "") + "</h4>")
         if ts:
-            top = [t for t in ts if t["kept"] in ("best", "fill") or t["pinned"]]
-            rest = [t for t in ts if t not in top]
-            out.append("".join(_take(t, lens.get(k), csrf, back, tz) for t in top + rest[:SHOW]))
-            if rest[SHOW:]:
-                out.append(f"<details><summary>{len(rest) - SHOW} more recording{'' if len(rest) - SHOW == 1 else 's'}</summary>"
-                           + "".join(_take(t, lens.get(k), csrf, back, tz) for t in rest[SHOW:]) + "</details>")
-        elif takes is not None:
+            from needlestack.archive.console import side_takes
+            out.append(side_takes(ts, lens.get(k), csrf, back, tz))
+        elif takes is not None and ar:
             out.append('<div class="muted">No recording of this side.</div>')
         if ps:
-            n = {w: sum(1 for p in ps if p["status"] in st) for w, st in (("kept", ("labelled", "provisional")), ("set aside", ("rejected",)),
-                                                                          ("waiting", ("pending", "building")))}
-            out.append('<details style="margin-top:.3em"><summary>' + f'{len(ps)} play{"" if len(ps) == 1 else "s"}: '
-                       + ", ".join(f"{v} {w}" for w, v in n.items() if v) + "</summary>" + "".join(_play(p, csrf, back, tz) for p in ps) + "</details>")
+            from needlestack.prints.console import side_plays
+            out.append(side_plays(ps, csrf, back, tz))
     if not any(by_p.values()) and not any((x.get("takes") for x in by_t.values())) and plays is not None and takes is not None:
         out.append('<div class="muted">Not played yet.</div>')
     if (takes or {}).get("waiting"):
@@ -269,8 +194,9 @@ def recordings(rec, plays, takes, csrf, tz="UTC"):
     return "".join(out) + "</div>"
 
 
-def editor(rec, albums, csrf, recs=""):
-    """One record: what it is, where it lives, which pressing; its cover; its track list; remove it."""
+def editor(rec, albums, csrf, recs="", lookups=True):
+    """One record: what it is, where it lives, which pressing; its cover; its track list; remove it. The pressing (a
+    MusicBrainz / Discogs release) is asked only with lookups on: changing it re-reads the track list from there."""
     rid, sh = rec["id"], shelves(albums)
     act = _act("records", rid)
     back = "/library/record?id=" + urllib.parse.quote(rid, safe="")
@@ -301,9 +227,10 @@ def editor(rec, albums, csrf, recs=""):
             '<datalist id="shelves">' + "".join(f'<option value="{e(n)}" data-end="{e(ends[n])}">' for n in sh) + "</datalist>"
             f'<label>Position on the shelf <span class="muted">(lower is further left; a new shelf puts it at the end)</span></label>'
             f'<input name="shelf_pos" value="{e(_num(rec.get("shelf_pos")))}" inputmode="decimal" size="8" style="min-width:6em">'
-            f'<label>Pressing <span class="muted">(a MusicBrainz or Discogs release link, or mb:… / discogs:…, or pick one under Track lengths; changing it re-reads the track list)</span></label>'
-            f'<input name="release" value="{e(rec.get("release") or "")}" placeholder="https://musicbrainz.org/release/…" size="48">'
-            '<div class="row"><button class="go">Save</button></div></form>')
+            + ('<label>Pressing <span class="muted">(a MusicBrainz or Discogs release link, or mb:… / discogs:…, or pick one under Track lengths; changing it re-reads the track list)</span></label>'
+               f'<input name="release" value="{e(rec.get("release") or "")}" placeholder="https://musicbrainz.org/release/…" size="48">'
+               if lookups else "")
+            + '<div class="row"><button class="go">Save</button></div></form>')
     tracks = rec.get("tracks") or []
     tl = ""
     if tracks:

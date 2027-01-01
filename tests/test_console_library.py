@@ -4,7 +4,8 @@ import copy
 import re
 import urllib.parse
 
-from needlestack.console import library, server as S
+from needlestack.catalog.console import library
+from needlestack.console import parts as P, server as S
 import test_console as T
 from test_console import console, fixture  # noqa: F401  (the HTTP rig)
 
@@ -104,7 +105,7 @@ def test_cover_picker_from_the_editor_goes_back_to_it(console):  # noqa: F811
 
 
 def test_library_routes_are_contract_operations():
-    assert S.ACTIONS[r"/records/(?P<id>[^/]+)"][0] == "updateRecord" and S.ACTIONS[r"/records/(?P<id>[^/]+)/delete"][0] == "deleteRecord"
+    assert P.routes("ACTIONS")[r"/records/(?P<id>[^/]+)"][0] == "updateRecord" and P.routes("ACTIONS")[r"/records/(?P<id>[^/]+)/delete"][0] == "deleteRecord"
 
 
 def test_filtered_rows_really_hide():

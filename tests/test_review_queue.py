@@ -7,7 +7,8 @@ import re
 import needlestack.contracts as vc
 from needlestack.archive import server
 from needlestack.archive.keeper import Keeper
-from needlestack.console.decided import HIDE_S, Decided
+import needlestack.catalog.console as CP
+from needlestack.catalog.console.decided import HIDE_S, Decided
 from needlestack.identifier import joins
 from test_archive import kept
 from test_archive_server import NOW, RID, arch, svc_for  # noqa: F401
@@ -15,6 +16,7 @@ from test_console import console  # noqa: F401
 import pytest
 import test_console as T
 import test_console_review as TR
+import needlestack.catalog.console.review as RV
 
 
 @pytest.fixture(autouse=True)
@@ -48,7 +50,7 @@ def test_a_candidate_card_names_its_take_and_says_not_mine_removes_it():
     from needlestack.console import pages
     it = {"id": "cand-x", "kind": "candidate", "prompt": "Is A - B yours?", "heard": ["Song"], "heard_on": 3,
           "candidates": [], "evidence": ["Song is on B"]}
-    out = html.unescape(pages.review_card(it, "tok"))
+    out = html.unescape(RV.review_card(it, "tok"))
     assert "heard on take 3" in out and "Not mine – remove it" in out and "Removes this card now" in out
 
 
@@ -90,9 +92,9 @@ def test_show_it_again_puts_the_card_back(console):  # noqa: F811
 
 def test_the_badge_counts_what_review_shows(console):  # noqa: F811
     console.login()
-    n = console.con.review_count(fresh=True)
+    n = CP.review_count(console.con, fresh=True)
     console.req("POST", "/takes/418/session", {"csrf": console.csrf()})
-    assert console.con.review_count() == n - 1
+    assert CP.review_count(console.con, ) == n - 1
 
 
 def test_a_skipped_candidate_comes_back_without_a_mark():

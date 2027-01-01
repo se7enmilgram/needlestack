@@ -1,10 +1,11 @@
 """Picking a record yourself (searchSources -> answerReview / updateRecord) and choosing track lengths
-(listLengthOptions -> setLengths). Decision 61."""
+(listLengthOptions -> setLengths). Decision 61. With lookups off ([catalog] lookups = []) the search is of your own
+records only: no outside sources, no pasted links (nothing could read them)."""
 from __future__ import annotations
 
 import urllib.parse
 
-from .pages import _act, _btn, _img, _mmss, e
+from needlestack.console.pages import _act, _btn, _img, _mmss, e
 
 CSS = """<style>.opt{display:flex;gap:.7em;align-items:flex-start;padding:.5em 0;border-top:1px solid #2a2a2a}.opt:first-child{border-top:0}
 .opt .grow{flex:1}.opt img,.opt .thumb{width:64px;height:64px;object-fit:cover;border-radius:4px;background:#222;flex:none}
@@ -16,11 +17,13 @@ def _q(**kw):
     return urllib.parse.urlencode({k: v for k, v in kw.items() if v})
 
 
-def find_page(res, csrf, item=None, intake=None):
+def find_page(res, csrf, item=None, intake=None, lookups=True):
     """Search results. item = a review item (picking one answers it, adding the record first); intake = an intake
     record (picking one files it as that record, now: fileIntake); neither = Add a record (addRecord)."""
     if intake:
-        return _intake_find(res, csrf, intake)
+        return _intake_find(res, csrf, intake, lookups)
+    if not lookups:
+        return _own_find(res, csrf, item)
     head = ('<div class="row"><a href="/review">← Review</a></div><h3>Find the record</h3>'
             '<p class="muted">Picking one answers the review item; a record you don\'t have yet is added to the catalog.</p>' if item else
             '<div class="row"><a href="/library">← Library</a></div><h3>Add a record</h3>'
@@ -63,13 +66,39 @@ def find_page(res, csrf, item=None, intake=None):
     return "".join(out)
 
 
+def _own_find(res, csrf, item=None):
+    """Lookups off: search your own records (what searchSources finds among them), one click to answer the item."""
+    back = ('<div class="row"><a href="/review">← Review</a></div>' if item else '<div class="row"><a href="/library">← Library</a></div>')
+    out = [CSS, back + '<h3>Find the record</h3><p class="muted">Searches your records (outside lookups are off). '
+           + ("Picking one answers the review item." if item else "A record you don't have yet comes in through Intake.") + "</p>",
+           '<form method="get" action="/find" class="card row">' + (f'<input type="hidden" name="item" value="{e(item)}">' if item else "")
+           + f'<input name="artist" value="{e(res.get("artist") if res else "")}" placeholder="Artist" required>'
+           f'<input name="title" value="{e(res.get("title") if res else "")}" placeholder="Album (blank: named after the artist)">'
+           '<button class="go">Search</button></form>']
+    if res is None:
+        return "".join(out)
+    rows = []
+    for o in res.get("options") or []:
+        mine = o.get("record_id")
+        if not mine:
+            continue
+        meta = " · ".join(x for x in (o.get("year"), o.get("type")) if x)
+        btn = (_btn(_act("review", item, "answer"), "That's the one", csrf, "go", answer="record", record_id=mine) if item
+               else f'<a href="/library/record?id={urllib.parse.quote(mine, safe="")}">open it</a>')
+        rows.append(f'<div class="opt">{_img(o.get("thumb"), zoom=True)}<div class="grow"><b>{e(o["artist"])} – {e(o["title"])}</b>'
+                    f'<div class="muted">{e(meta)}</div></div>{btn}</div>')
+    out.append('<div class="card">' + "".join(rows) + "</div>" if rows else
+               '<p class="muted">None of your records by that artist: try the name as it is on the sleeve.</p>')
+    return "".join(out)
+
+
 def find_link(item, artist="", title="", intake=None):
     return "/find?" + _q(item=item, intake=intake, artist=artist, title=title)
 
 
-def _intake_find(res, csrf, intake):
+def _intake_find(res, csrf, intake, lookups=True):
     """Searching for an intake record's release yourself: picking one adds the record as it to your records now; a
-    link pasted does the same."""
+    link pasted does the same (with lookups on: without them only your own records are found, and no link)."""
     act = _act("intake", intake, "file")
     out = [CSS, '<div class="row"><a href="/intake">← Intake</a></div><h3>Find the record</h3>'
                 '<p class="muted">Picking one adds your photographed record as it to your records, now. A record '
@@ -79,11 +108,12 @@ def _intake_find(res, csrf, intake):
            f'<input name="artist" value="{e(res.get("artist") if res else "")}" placeholder="Artist" required>'
            f'<input name="title" value="{e(res.get("title") if res else "")}" placeholder="Album or song (blank: named after the artist)">'
            '<button class="go">Search</button></form>',
-           f'<form method="post" action="{e(act)}" class="card row"><input type="hidden" name="csrf" value="{e(csrf)}">'
-           '<input name="ref" placeholder="or paste a MusicBrainz / Discogs link" size="44" required><button>Add it from this link (now)</button></form>']
+           (f'<form method="post" action="{e(act)}" class="card row"><input type="hidden" name="csrf" value="{e(csrf)}">'
+            '<input name="ref" placeholder="or paste a MusicBrainz / Discogs link" size="44" required><button>Add it from this link (now)</button></form>'
+            if lookups else "")]
     if res is None:
         return "".join(out)
-    for n in res.get("notes") or []:
+    for n in res.get("notes") or [] if lookups else []:
         out.append(f'<p class="muted">{e(n)}</p>')
     rows = []
     for o in res.get("options") or []:
@@ -99,7 +129,7 @@ def _intake_find(res, csrf, intake):
     return "".join(out)
 
 
-def lengths_page(doc, csrf):
+def lengths_page(doc, csrf, lookups=True):
     rid = doc["record_id"]
     have = {t["n"]: t for t in doc["tracks"]}
     out = [CSS, f'<div class="row"><a href="/library/record?id={urllib.parse.quote(rid, safe="")}">← Back to the record</a></div>',
@@ -111,8 +141,8 @@ def lengths_page(doc, csrf):
                   for t in doc["tracks"])
     out.append(f'<div class="card"><b>Now</b><table class="lt">{cur}</table><div class="muted">* measured from your plays</div></div>')
     if not doc["options"]:
-        out.append('<p class="muted">No lengths to choose from: no pressing on MusicBrainz / Discogs lists them, and no play was just one '
-                   'of these songs. Lengths are also learned from the archive after a side is played.</p>')
+        out.append('<p class="muted">No lengths to choose from: ' + ("no pressing on MusicBrainz / Discogs lists them, and " if lookups else "")
+                   + 'no play was just one of these songs. Lengths are also learned from the archive after a side is played.</p>')
     for o in doc["options"]:
         ls = o["lengths"]
         new = [n for n in ls if not (have.get(n) or {}).get("len")]

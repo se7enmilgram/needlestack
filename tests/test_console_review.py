@@ -6,9 +6,10 @@ import pytest
 
 from needlestack import cli
 from needlestack.console import pages
-from needlestack.console import server as S
+from needlestack.console import parts as P, server as S
 import test_console as T
 from test_console import console, fixture  # noqa: F401  (the HTTP rig)
+import needlestack.catalog.console.review as RV
 
 REVIEW = {"items": [
     {"id": "q-7", "kind": "what_record", "prompt": "Something played at 16:01. What was it?", "play_id": 418,
@@ -51,7 +52,7 @@ def fake_review(monkeypatch):
 
 def test_new_routes_are_contract_operations_the_cli_can_do_too():
     T.test_every_action_is_one_admin_operation_with_a_cli_command()
-    for op_id in S.PICKERS.values():
+    for op_id in P.routes("PICKERS").values():
         assert T.OPS[op_id]["method"] == "GET" and T.OPS[op_id]["access"] == "admin"
 
 
@@ -161,12 +162,12 @@ def test_review_plays_the_recording_of_an_unnamed_play(console):  # noqa: F811
 
 
 def test_which_side_items_are_side_buttons_naming_the_record():
-    from needlestack.console.server import _record
+    from needlestack.catalog.console import _record
     it = {"id": "q-8", "kind": "which_side", "play_id": 41, "prompt": "Which side?", "heard": [],
           "candidates": [{"record_id": "local:12", "artist": "Smokey Robinson", "title": "Theme from Big Time", "owned": True,
                           "score": 0.9, "reasons": []}],
           "sides": [{"side": "A", "title": "Theme from Big Time"}, {"side": "B", "title": "Theme from Big Time (instrumental?)"}]}
-    html = pages.review_card(it, "tok")
+    html = RV.review_card(it, "tok")
     assert html.count('name="record_id" value="local:12"') == 2 and 'name="side" value="B"' in html
     assert 'placeholder="Album"' not in html and 'action="/review/q-8/answer"' in html
     assert _record({"answer": "record", "record_id": "local:12", "side": "b"}) == \
@@ -178,7 +179,7 @@ def test_an_auto_added_record_is_confirmed_in_one_click():
           "prompt": "Added The Notorious B.I.G. - Ready to Die automatically (4 songs in tracklist order (B1-B5)). Right?",
           "candidates": [{"record_id": "rg:5afcfeac-118a-35e6-af0d-35ec9003354d", "artist": "The Notorious B.I.G.",
                           "title": "Ready to Die", "owned": True, "score": 0.9, "reasons": []}]}
-    html = pages.review_card(it, "tok")
+    html = RV.review_card(it, "tok")
     yes = html.split(">This one<")[0].rsplit("<form", 1)[1]
     assert 'name="answer" value="record"' in yes and 'name="record_id" value="rg:5afcfeac-118a-35e6-af0d-35ec9003354d"' in yes
     assert 'name="artist"' not in yes                                          # no typing for a right answer

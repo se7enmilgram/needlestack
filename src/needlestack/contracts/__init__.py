@@ -160,7 +160,9 @@ def _merge(base, over):
 
 
 def load_config(obj_or_path=None):
-    """needlestack.toml (path, or an already-parsed dict, or None) -> full config with every default filled."""
+    """needlestack.toml (path, or an already-parsed dict, or None) -> full config with every default filled, plus
+    ``_given``: the config as written (no defaults), for what the operator chose explicitly (which components this
+    install has: component.configured)."""
     if obj_or_path is None:
         raw = {}
     elif isinstance(obj_or_path, dict):
@@ -174,6 +176,7 @@ def load_config(obj_or_path=None):
     bad = set(cfg["exposure"]["public_operations"]) - {o["id"] for o in operations() if o["access"] == "public"}
     if bad:
         raise ContractError("config", [f"exposure.public_operations: not public operations: {sorted(bad)}"])
+    cfg["_given"] = raw
     return cfg
 
 

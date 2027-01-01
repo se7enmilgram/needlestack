@@ -310,7 +310,9 @@ def status(a, cfg, tok, out, show, probe_all=None):
     """Every component's heartbeat + active state; one with its details; or run one of its actions. Exit 1 if any is
     down or red."""
     from needlestack import component
-    ts = component.targets(cfg)
+    ts = component.configured(cfg)
+    if not ts:
+        raise ValueError("no components configured: list them in [console] components (or their [urls])")
     if a.name and a.name not in ts:
         raise ValueError(f"no component {a.name!r} (known: {', '.join(sorted(ts))}; see [console] components)")
     if a.action:

@@ -99,11 +99,16 @@ def test_probe_measures_heartbeat_and_checks_the_answer():
     assert not wrong["heartbeat"] and "contract" in wrong["error"]
 
 
-def test_targets_default_to_every_url_but_the_stream():
-    t = component.targets(vc.load_config({}))
-    assert "stream" not in t and {"web-api", "catalog", "intake", "sessions", "capture", "panel"} <= set(t)
-    t = component.targets(vc.load_config({"console": {"components": {"catalog": "http://c:1"}}}))
-    assert t == {"catalog": "http://c:1"}
+def test_configured_is_the_list_or_the_urls_written_never_the_defaults():
+    """Decision 111: a schema default (http://sessions:8083) is no sign a component exists."""
+    assert component.configured(vc.load_config({})) == {}
+    t = component.configured(vc.load_config({"urls": {"catalog": "http://c:1", "stream": "http://s:1/stream.mp3",
+                                                      "web_api": "http://w:1"}}))
+    assert t == {"catalog": "http://c:1", "web-api": "http://w:1"}                  # the stream is no component
+    t = component.configured(vc.load_config({"console": {"components": {"catalog": "http://c:1"}},
+                                             "urls": {"sessions": "http://s:1"}}))
+    assert t == {"catalog": "http://c:1"}                                           # the list wins when it's set
+    assert component.configured({"urls": {"catalog": "http://c:1"}, "console": {}}) == {}   # not from load_config
 
 
 # ---------- each component's own status ----------
@@ -172,6 +177,10 @@ def test_catalog_status_yellow_when_the_feed_is_down(tmp_path):
     assert c.status()["active"] == {"state": "green", "reason": "0 records"}
     feed["error"] = "connection refused"
     assert c.status()["active"]["state"] == "yellow"
+    det = lambda: {d["label"]: d["value"] for d in c.status()["details"]}     # noqa: E731
+    assert det()["lookups"] == "musicbrainz"
+    svc.resolver = type("NoLookups", (), {"lookups": []})()   # decision 111: it says itself that lookups are off
+    assert det()["lookups"].startswith("off")
 
 
 def test_panel_status_and_screen_reset():

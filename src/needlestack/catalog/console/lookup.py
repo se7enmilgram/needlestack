@@ -1,10 +1,10 @@
 """Lookups on Review and Intake cards (decision 73): what a record was looked up by, then the records found, best first,
 one click each. A lookup that came from a photo files that intake record (fileIntake with the pick); otherwise picking
 answers the review item (answerReview with the pick). Photos for a Review item are taken right on its card: the intake
-component reads them, and what it read is shown (and can be put right) here."""
+component reads them, and what it read is shown by the intake part (intake.console.photo_read)."""
 from __future__ import annotations
 
-from .pages import _act, _btn, _img, _mmss, e
+from needlestack.console.pages import _act, _btn, _img, _mmss, e
 
 CSS = """<style>.lk{margin:.5em 0;padding:.45em .7em;border-left:3px solid #386;background:#1b201c;border-radius:4px}
 .lk.busy{border-left-color:#a83}.lk.bad{border-left-color:#a33}.lk .by{color:#999;font-size:.9em}
@@ -109,34 +109,6 @@ def options(lk, csrf, item=None, printed_ok=False):
         tail.append(_btn("/lookups", "Look it up again", csrf, item=item))
     return (f'<div class="lk">{head}{notes}{"".join(rows)}'
             + (f'<div class="row">{"".join(tail)}</div>' if tail else "") + "</div>")
-
-
-def photo_read(r, csrf):
-    """A photo taken for a Review item, as read: its crops (turn, read again) and the fields, which can be put right
-    (saving looks it up again)."""
-    rid = r["id"]
-    crops = []
-    for s in r["sides"]:
-        it = s["item"]
-        tools = (_btn(_act("intake", "items", it, "rotate"), "↻", csrf, by="90", **{"from": "review"})
-                 + _btn(_act("intake", "items", it, "read"), "read again", csrf, **{"from": "review"}))
-        src = (f'<img src="/intake/crops/{e(s["crop"])}" alt="" loading="lazy" data-zoom="" title="Tap to magnify">'
-               if s.get("crop") else '<span class="thumb"></span>')
-        crops.append(f'<div class="crop">{src}<div class="row">{tools}</div>'
-                     + ('<span class="busy" data-busy>reading…</span>' if s["status"] == "reading" else "") + "</div>")
-    busy = r["status"] == "reading"
-    fields = "".join(f'<label>{lab}<input name="{k}" value="{e(r.get(k) or "")}"></label>'
-                     for k, lab in (("artist", "Artist"), ("title", "Album"), ("catno", "Catalog number"), ("label", "Label")))
-    form = (f'<form method="post" action="{e(_act("intake", rid))}" class="read"><input type="hidden" name="csrf" value="{e(csrf)}">'
-            '<input type="hidden" name="from" value="review">'
-            f'<div class="muted">{"Reading the photo…" if busy else "Read from your photo (put it right and save: it is looked up again)"}</div>'
-            f'<div class="f">{fields}</div><div class="row"><button{" disabled" if busy else ""}>Save</button></div></form>')
-    return f'<div class="lkph"{" data-busy" if busy else ""}>{"".join(crops)}{form}</div>'
-
-
-def camera(item, csrf):
-    return (f'<label class="lkcam"><input class="lkshot" type="file" accept="image/*" capture="environment" hidden '
-            f'data-review="{e(item)}" data-csrf="{e(csrf)}"><span class="button">📷 Photo of it</span></label>')
 
 
 def look_button(item, csrf):

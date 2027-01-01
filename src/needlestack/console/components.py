@@ -75,10 +75,10 @@ def page(targets, probes, csrf):
 
 
 class Board:
-    """Who to ask (console.components, or every [urls] entry but the stream) and the console's own card."""
+    """Who to ask (component.configured: [console] components, or the [urls] written) and the console's own card."""
 
     def __init__(self, cfg, own=None, probe_all=component.probe_all):
-        self.targets = component.targets(cfg)
+        self.targets = component.configured(cfg)
         self.own = own or component.Component("console", lambda: ("green", "serving"))
         self._probe_all = probe_all
 

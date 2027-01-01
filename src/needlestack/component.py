@@ -184,12 +184,16 @@ def stay_off(name, reason, listen, token=None, log=None, serve_fn=None):
     return 0
 
 
-def targets(cfg):
-    """{name: base URL} of the components to ask: [console] components, or every [urls] entry but the stream."""
+def configured(cfg):
+    """{name: base URL} of the components this install has (decision 111): [console] components if set, else the
+    [urls] entries written in needlestack.toml (not the defaults: a default address is no sign a component exists),
+    the stream excepted (it is an audio URL, not a component). The console shows only these, and `needlestack status`
+    asks only these."""
     named = (cfg.get("console") or {}).get("components") or {}
     if named:
         return dict(named)
-    return {k.replace("_", "-"): v for k, v in cfg["urls"].items() if k != "stream"}
+    given = (cfg.get("_given") or {}).get("urls") or {}
+    return {k.replace("_", "-"): cfg["urls"][k] for k in given if k != "stream"}
 
 
 def probe(base, timeout=3.0, opener=None, clock=time.monotonic):

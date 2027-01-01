@@ -1,4 +1,5 @@
 """The console (decision 45): only contract operations, local-only, logged-in, CSRF-protected."""
+import contextlib
 import http.client
 import io
 import json
@@ -11,9 +12,11 @@ import pytest
 
 import needlestack.contracts as vc
 from needlestack import cli
-from needlestack.console import server as S
+from needlestack.console import parts as P, server as S
 from needlestack.console.client import Api
 from needlestack.console.guard import Backoff, Guard, Sessions
+import needlestack.webapi.console as W
+import needlestack.archive.sessions_console as SC
 
 EX = vc.EXAMPLES
 OPS = {o["id"]: o for o in vc.operations()}
@@ -27,7 +30,7 @@ CLI_FOR = {"setParty": "party", "fillRequest": "fill", "dropRequest": "drop",
 
 def test_every_action_is_one_admin_operation_with_a_cli_command():
     cmds = set(cli.parser()._subparsers._group_actions[0].choices)
-    for pat, (op_id, *_rest) in S.ACTIONS.items():
+    for pat, (op_id, *_rest) in P.routes("ACTIONS").items():
         assert OPS[op_id]["access"] == "admin", op_id
         assert CLI_FOR[op_id] in cmds, f"{op_id}: the console can't do what the CLI can't"
         path = re.sub(r"\(\?P<(\w+)>[^)]*\)", r"{\1}", pat)
@@ -35,9 +38,9 @@ def test_every_action_is_one_admin_operation_with_a_cli_command():
 
 
 def test_views_are_reads():
-    for op_id in S.VIEWS.values():
+    for op_id in P.routes("VIEWS").values():
         assert OPS[op_id]["method"] == "GET" and (OPS[op_id]["access"] in ("lan", "public") or OPS[op_id]["component"] == "sessions")
-    for op_id in S.DOWNLOADS.values():
+    for op_id in P.routes("DOWNLOADS").values():
         assert OPS[op_id]["method"] == "GET" and OPS[op_id]["response"] is None
 
 
@@ -184,10 +187,25 @@ class FakeComponents:
         return 200, {"id": path.split("/")[2], "reason": "dropped"}
 
 
+# every component with a console part, configured (decision 111: only configured components appear)
+ALL_URLS = {"web_api": "http://web-api:8080", "catalog": "http://catalog:8081", "intake": "http://intake:8085",
+            "sessions": "http://sessions:8083", "archive": "http://archive:8089", "prints": "http://prints:8087"}
+
+
 @pytest.fixture
 def console(tmp_path):
+    with rig(tmp_path) as c:
+        yield c
+
+
+@contextlib.contextmanager
+def rig(tmp_path, urls=None, tweak=None, **raw):
+    """A console over faked components: every part configured, or only `urls`; tweak(cfg) before it starts."""
     fake = FakeComponents()
-    cfg = vc.load_config({"console": {"allow": ["127.0.0.0/8"], "plan_file": str(tmp_path / "plan.json")}})
+    cfg = vc.load_config({"console": {"allow": ["127.0.0.0/8"], "plan_file": str(tmp_path / "plan.json")},
+                          "urls": ALL_URLS if urls is None else urls, **raw})
+    if tweak:
+        tweak(cfg)
     con = S.Console(cfg, Api(cfg["urls"], "admin-tok", call=fake), "open sesame")
     srv = S.serve(con, "127.0.0.1:0")
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -220,8 +238,10 @@ def console(tmp_path):
             return re.search(r'name="csrf" value="([^"]+)"', body).group(1)
     c = C()
     c.fake, c.con = fake, con
-    yield c
-    srv.shutdown()
+    try:
+        yield c
+    finally:
+        srv.shutdown()
 
 
 def test_nothing_without_logging_in(console):
@@ -308,8 +328,8 @@ def test_outside_the_allowlist_it_is_not_there(console):
 def test_times_are_shown_in_the_site_timezone():
     from needlestack.console import pages
     now = {"party": True, "requests_mode": "auto", "party_ends": 1765400000, "requests": []}   # 20:53:20 UTC
-    assert "ends 20:53" in pages.requests_live(now, "c")
-    assert "ends 13:53" in pages.requests_live(now, "c", "America/Denver")
+    assert "ends 20:53" in W.requests_live(now, "c")
+    assert "ends 13:53" in W.requests_live(now, "c", "America/Denver")
 
 
 def test_sessions_page_shows_the_recording_and_the_finished_ones_escaped(console):
@@ -434,7 +454,7 @@ def test_on_deck_is_shown_above_the_queue_and_can_be_taken_back():
     from datetime import datetime, timezone
     from needlestack.console import pages
     now = vc.examples("now")["on-deck"]
-    html = pages.requests_live(now, "c", "UTC", where={"r2": "Post-punk"})
+    html = W.requests_live(now, "c", "UTC", where={"r2": "Post-punk"})
     since = datetime.fromtimestamp(now["on_deck"]["at"], timezone.utc).strftime("%H:%M")
     assert "On deck:</b> Joy Division – Unknown Pleasures" in html and f"since {since}" in html
     assert html.index("On deck") < html.index("Stayin")                      # above the queue
@@ -449,7 +469,7 @@ JD = "rg:0d78f9b4-0000-4000-8000-000000000001"
 
 
 def test_plan_timing_full_partial_and_untimed_tracks():
-    from needlestack.console.plan import plan_items
+    from needlestack.webapi.planner import plan_items
     tracks = {"x:1": [{"n": "A1", "title": "a", "len": 200}, {"n": "A2", "title": "b"}, {"n": "A3", "title": "c", "len": 100},
                       {"n": "B1", "title": "d", "len": 300}, {"n": "B2", "title": "e", "len": 10}]}
     items = [{"request_id": "r1", "record_id": "x:1", "side": "A", "from": "A1", "to": "A3", "artist": "X", "title": "Y"},
@@ -463,7 +483,7 @@ def test_plan_timing_full_partial_and_untimed_tracks():
 
 
 def test_a_range_never_crosses_sides_or_runs_backwards():
-    from needlestack.console.plan import side_of, span
+    from needlestack.webapi.planner import side_of, span
     ts = [{"n": "A1"}, {"n": "A2"}, {"n": "B1"}, {"n": "1-1"}]
     assert [t["n"] for t in span(ts, "A", "A1", "A2")] == ["A1", "A2"]
     assert span(ts, "A", "A1", "B1") is None and span(ts, "A", "A2", "A1") is None and span(ts, "B", "A1", "A1") is None
@@ -471,7 +491,7 @@ def test_a_range_never_crosses_sides_or_runs_backwards():
 
 
 def test_plan_store_orders_edits_in_place_prunes_and_persists(tmp_path):
-    from needlestack.console.plan import PlanStore
+    from needlestack.webapi.planner import PlanStore
     s = PlanStore(tmp_path / "p.json")
     for r in ("a", "b", "c"):
         s.put({"request_id": r, "side": "A", "from": "A1", "to": "A1"})
@@ -583,13 +603,13 @@ def test_reorder_edit_back_to_queue_and_clear(console):
 
 
 def test_plan_routes_are_not_api_operations():
-    for pat in S.LOCAL_ACTIONS:
+    for pat in __import__("needlestack.webapi.console").webapi.console.POST:
         path = re.sub(r"\(\?P<(\w+)>[^)]*\)", r"{\1}", pat)
         assert not any(o["path"].startswith(path.split("{")[0]) for o in OPS.values()), path
 
 
 def test_drag_reorder_sets_the_whole_order_and_ignores_strangers(tmp_path):
-    from needlestack.console.plan import PlanStore
+    from needlestack.webapi.planner import PlanStore
     s = PlanStore(tmp_path / "p.json")
     for r in ("a", "b", "c", "d"):
         s.put({"request_id": r})
@@ -656,9 +676,9 @@ def test_buttons_on_the_requests_page_update_in_place():
 
 def test_prep_mode_toggle_on_the_party_card(console):
     from needlestack.console import pages
-    off = pages.requests_live({"party": True, "requests_mode": "auto", "requests": []}, "c")
+    off = W.requests_live({"party": True, "requests_mode": "auto", "requests": []}, "c")
     assert "Prep: off" in off and 'name="prep" value="on"' in off and "Prep mode:" not in off
-    on = pages.requests_live({"party": True, "requests_mode": "auto", "requests": [], "prep": True}, "c")
+    on = W.requests_live({"party": True, "requests_mode": "auto", "requests": [], "prep": True}, "c")
     assert "Prep: on" in on and 'name="prep" value="off"' in on and "Prep mode: playing records" in on
     console.login()
     st, h, _ = console.req("POST", "/party", {"csrf": console.csrf(), "prep": "on"})
@@ -676,10 +696,10 @@ def test_share_links_on_the_sessions_page():
     from needlestack.console import pages
     s = fixture("api", "listSessions", "response.json")
     done = [x for x in s["sessions"] if x["status"] == "done"][0]
-    html = pages.sessions({**s, "recording": None, "sessions": [{**done, "share": None}]}, "c", share_base="https://example.org/")
+    html = SC.sessions({**s, "recording": None, "sessions": [{**done, "share": None}]}, "c", share_base="https://example.org/")
     assert "Make a share link" in html and f'action="/sessions/{done["id"]}/share"' in html
     sh = {"token": "q3Zx8bT1nV4mW7pL2sK9dA", "path": "/s/q3Zx8bT1nV4mW7pL2sK9dA", "created": "2026-12-21T23:30:00Z"}
-    html = pages.sessions({**s, "recording": None, "sessions": [{**done, "share": sh}]}, "c", share_base="https://example.org/")
+    html = SC.sessions({**s, "recording": None, "sessions": [{**done, "share": sh}]}, "c", share_base="https://example.org/")
     assert 'value="https://example.org/s/q3Zx8bT1nV4mW7pL2sK9dA"' in html and "Stop sharing" in html
     assert f'action="/sessions/{done["id"]}/share/delete"' in html
 

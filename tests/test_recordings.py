@@ -9,7 +9,7 @@ import urllib.parse
 import needlestack.contracts as vc
 from needlestack import cli
 from needlestack.archive import server as A
-from needlestack.console import library
+from needlestack.catalog.console import library
 from needlestack.prints.store import PrintStore
 from test_archive import DAY, drop, manifest
 from test_console import console, fixture  # noqa: F401  (the HTTP rig)

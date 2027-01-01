@@ -112,7 +112,9 @@ def test_review_photos_carry_the_item_and_intake_leaves_them_out(console, monkey
 
 
 def test_found_covers_magnify_and_an_intake_card_can_search_for_another(console):  # noqa: F811
-    from needlestack.console import find, intake, pages
+    from needlestack.catalog.console import find
+    from needlestack.console import pages
+    from needlestack.intake import console as intake
     assert pages.big_image("https://coverartarchive.org/release/x/1-250.jpg") == "https://coverartarchive.org/release/x/1-1200.jpg"
     assert pages.big_image("https://i.discogs.com/abc/h:150/w:150.jpg") == "https://i.discogs.com/abc/h:150/w:150.jpg"
     rec = {"id": 31, "status": "open", "kind": '7"', "at": "2026-12-27T19:00:00Z", "artist": "Elton John", "sides": []}
@@ -135,7 +137,7 @@ def test_found_covers_magnify_and_an_intake_card_can_search_for_another(console)
 def test_an_intake_card_files_by_picking_from_its_lookup():
     rec = {"id": 31, "status": "open", "kind": "LP", "at": "2026-12-27T19:00:00Z", "artist": "Elton John", "sides": []}
     lk = LOOKUPS["lookups"][1]
-    from needlestack.console import intake
+    from needlestack.intake import console as intake
     html = intake.record_card(rec, "tok", [rec], lk=lk)
     assert 'action="/intake/31/file"' in html and 'name="ref" value="mb:00c29cb4-7411-3932-ae77-10db473c9de9"' in html
     assert "Add to my records (now)" not in html and "add it now, as printed" not in html      # an LP: no record from the sleeve alone

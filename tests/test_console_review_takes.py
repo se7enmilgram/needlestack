@@ -3,6 +3,7 @@ import io
 
 from needlestack.console.client import Api
 from test_console import console  # noqa: F401
+import needlestack.catalog.console.review as RV
 
 
 def test_unfiled_page_says_why_and_offers_the_choices(console):  # noqa: F811
@@ -72,7 +73,7 @@ def test_records_with_the_same_name_can_be_told_apart():
               {"id": "discogs:26055802", "artist": "Link Wray", "title": "Rumble"}]
     take = {"take": "9", "why": "unidentified", "recorded": "2026-12-15T02:10:00Z", "seconds": 60.0, "status": "unknown",
             "songs": [], "only_copy": True}
-    body = pages.queue([], [take], "c", albums=albums)
+    body = RV.queue([], [take], "c", albums=albums)
     assert "Link Wray – Rumble · discogs 26055802" in body and "Link Wray – Rumble · unresolved link wray|ru" in body
 
 

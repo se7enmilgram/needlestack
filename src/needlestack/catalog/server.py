@@ -142,7 +142,8 @@ BACKLOG = 20                                            # events waiting for web
 
 
 def component(svc, feed=None, follower=None):
-    """Status: green with the record count; yellow when web-api's feed can't be read or events pile up for it."""
+    """Status: green with the record count (and which outside sources it looks records up in, or off by choice);
+    yellow when web-api's feed can't be read or events pile up for it."""
     from needlestack.component import Component
     feed = feed if feed is not None else {}
 
@@ -151,7 +152,9 @@ def component(svc, feed=None, follower=None):
         with svc._lock:
             waiting = len(svc.store.outbox_peek(limit=BACKLOG * 5))
         down = feed.get("error")
+        looks = list(getattr(getattr(svc, "resolver", None), "lookups", None) or [])
         det = [("records", n),
+               ("lookups", ", ".join(looks) if looks else "off: no outbound lookups (your records only)"),
                ("web-api feed", f"can't read it: {down}" if down else "following", "yellow" if down else "green"),
                ("events waiting for web-api", f"{waiting}+" if waiting >= BACKLOG * 5 else waiting,
                 "yellow" if waiting >= BACKLOG else "green")]
