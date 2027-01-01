@@ -26,6 +26,22 @@ It doesn't print them.
 | `NEEDLESTACK_WEBHOOK_<n>` | events → webhooks | e.g. a Home Assistant automation with a *Webhook* trigger | `outputs` | shape only: a test POST would fire the webhook |
 | `NEEDLESTACK_HA_<OUTPUT>` | Home Assistant webhooks (now playing, shelf light, pushes, heartbeat) | one automation with a *Webhook* trigger each | `ha` | shape only |
 
+## The admin token's reach
+
+There is one admin token per install, and every component accepts it for every admin operation: whoever has it can
+change the catalog, the party, the archive and the recordings, run any component's actions (restart, backup) and read
+the private files. There are no narrower tokens yet, so keep the blast radius small where you can:
+
+- Give each machine only the secrets its components use. A turntable Pi (capture, identifier, prints, recorder,
+  stream, panel) needs the admin token; a Discogs token, MQTT or relay password or a webhook belongs on the machine
+  whose component uses it, not there as well. `./setup.sh` asks only for the components you add to a machine: don't
+  copy a whole `secrets.env` between machines, copy the lines that machine needs.
+- `NEEDLESTACK_PUBLIC_TOKEN` is not an admin token: what the internet-facing component sends web-api is limited to
+  listener events and forwarded requests ([public.md](public.md)). public uses the admin token only to guard its
+  own status actions (on `--status-listen`, never the public port).
+- If the token might have leaked (a machine lost, a backup of `secrets.env` shared), rotate it (below): every
+  machine needs the new line.
+
 ## An MQTT user
 
 Give the user permission to publish only under its prefix (`needlestack/#` by default):
