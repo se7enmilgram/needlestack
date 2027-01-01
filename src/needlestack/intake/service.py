@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS records (id INTEGER PRIMARY KEY, at TEXT, status TEXT
 CREATE TABLE IF NOT EXISTS items (id INTEGER PRIMARY KEY, photo_id INTEGER, n INTEGER, type TEXT, box TEXT,
   rotation INTEGER DEFAULT 0, crop TEXT, status TEXT, error TEXT, read TEXT, record_id INTEGER, side TEXT, title TEXT,
   at TEXT, secs REAL);
+CREATE TABLE IF NOT EXISTS typed (record_id INTEGER PRIMARY KEY, sides TEXT);
 """
 KINDS = ('7"', '10"', '12"', "LP")
 CROP_MAX = 1024
@@ -478,7 +479,7 @@ class IntakeService:
         except Exception as e:                            # the catalog down: the card offers the old File button
             print(f"intake: lookup for record {rid}: {type(e).__name__}: {e}", flush=True)
             return
-        if code == 202:
+        if code in (202, 409):                            # 409: nothing to look up by, or the catalog's lookups are off
             self.store.q("UPDATE records SET looked=? WHERE id=?", sig, rid)
         else:
             print(f"intake: lookup for record {rid}: {code} {(out or {}).get('error')}", flush=True)
@@ -509,7 +510,15 @@ class IntakeService:
                 out[k] = r[k]
         if r["result"]:
             out["result"] = json.loads(r["result"])
+        typed = self._typed(r["id"])
+        if typed:
+            out["tracks"] = typed
         return out
+
+    def _typed(self, rid):
+        """Each side's tracks as you typed them (api#/$defs/manual_side), or []."""
+        row = self.store.one("SELECT sides FROM typed WHERE record_id=?", rid)
+        return json.loads(row["sides"]) if row else []
 
     def _rec(self, rid):
         return self.store.one("SELECT * FROM records WHERE id=?", int(rid)) if str(rid).isdigit() else None
@@ -564,6 +573,12 @@ class IntakeService:
                 args.append(v or None)
         if sets:
             self.store.q(f"UPDATE records SET {', '.join(sets)}, edited=1 WHERE id=?", *args, r["id"])
+        if "tracks" in body:
+            if body["tracks"]:
+                self.store.q("INSERT OR REPLACE INTO typed (record_id, sides) VALUES (?, ?)", r["id"], json.dumps(body["tracks"]))
+            else:
+                self.store.q("DELETE FROM typed WHERE record_id=?", r["id"])
+            self.store.q("UPDATE records SET edited=1 WHERE id=?", r["id"])
         for s in body.get("sides", []):
             it = self.store.one("SELECT * FROM items WHERE id=? AND record_id=?", s["item"], r["id"])
             if it is None:
@@ -657,10 +672,15 @@ class IntakeService:
         if not r["artist"] and not picked:
             return None, "say who the artist is first"
         sides = [{"side": i["side"] or "A", "title": i["title"]} for i in items if i["type"] == "label" and i["title"]]
-        if (r["kind"] == "LP" or not sides) and not picked:
-            if not r["title"]:
+        typed = self._typed(r["id"])
+        if (r["kind"] in ("LP", '12"') or not sides) and not picked:
+            if not r["title"] and not (typed and r["kind"] not in ("LP", '12"')):
                 return None, "say what the album is called first" if r["kind"] == "LP" else "say what's on it first (a side's song)"
+        if ref == "printed" and not sides and not typed:
+            return None, "type each side's tracks first: a record can't be made from its sleeve alone"
         p = {"kind": r["kind"], "sides": sides, **({"artist": r["artist"]} if r["artist"] else {})}
+        if typed:
+            p["tracks"] = typed
         if ref:
             p["ref"] = ref
         if r["review"]:

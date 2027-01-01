@@ -151,7 +151,10 @@ def component(svc, feed=None, follower=None):
         with svc._lock:
             waiting = len(svc.store.outbox_peek(limit=BACKLOG * 5))
         down = feed.get("error")
+        res = svc.resolver
         det = [("records", n),
+               ("lookups", "off: nothing is looked up, records are added by hand" if res.offline
+                else ", ".join(res.lookups) + ("" if res.artwork else "; no covers fetched"), "green"),
                ("web-api feed", f"can't read it: {down}" if down else "following", "yellow" if down else "green"),
                ("events waiting for web-api", f"{waiting}+" if waiting >= BACKLOG * 5 else waiting,
                 "yellow" if waiting >= BACKLOG else "green")]

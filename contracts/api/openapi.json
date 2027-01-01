@@ -798,7 +798,7 @@
     "/records": {
       "post": {
         "operationId": "addRecord",
-        "summary": "Add a record: MusicBrainz/Discogs link, MusicBrainz id, Discogs release id, or artist + title",
+        "summary": "Add a record: MusicBrainz/Discogs link, MusicBrainz id, Discogs release id, artist + title, or typed by hand (artist, title, kind, each side's tracks)",
         "x-component": "catalog",
         "x-access": "admin",
         "responses": {
@@ -823,7 +823,7 @@
             }
           },
           "409": {
-            "description": "Already in the catalog, or found by name but needs a closer look (add it by link).",
+            "description": "Already in the catalog; found by name but needs a closer look (add it by link); or lookups are off and it isn't typed by hand.",
             "content": {
               "application/json": {
                 "schema": {
@@ -833,7 +833,7 @@
             }
           },
           "422": {
-            "description": "Error",
+            "description": "A typed track list that doesn't fit (a side twice, a position that isn't one).",
             "content": {
               "application/json": {
                 "schema": {
@@ -929,6 +929,16 @@
           },
           "401": {
             "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Lookups are off ([catalog] lookups = []).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1257,6 +1267,16 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "Lookups are off ([catalog] lookups = []).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "../schemas/api.schema.json#/$defs/error"
+                }
+              }
+            }
           }
         }
       }
@@ -1302,7 +1322,7 @@
       },
       "patch": {
         "operationId": "updateRecord",
-        "summary": "Change shelf, format, speed, guest flag, names, or the pressing you own",
+        "summary": "Change shelf, format, speed, guest flag, names, year, the pressing you own, or a side's tracks",
         "x-component": "catalog",
         "x-access": "admin",
         "responses": {
@@ -1327,7 +1347,7 @@
             }
           },
           "409": {
-            "description": "Error",
+            "description": "A pressing that is another album, or a pressing asked for with lookups off.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2782,7 +2802,7 @@
             }
           },
           "409": {
-            "description": "Error",
+            "description": "Nothing to make it from (type each side's tracks), or a source pick with lookups off.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4351,7 +4371,7 @@
             }
           },
           "409": {
-            "description": "Error",
+            "description": "Nothing to look it up by, the item is answered already, or lookups are off ([catalog] lookups = []).",
             "content": {
               "application/json": {
                 "schema": {

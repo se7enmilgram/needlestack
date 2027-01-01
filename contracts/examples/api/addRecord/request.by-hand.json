@@ -1,0 +1,20 @@
+{
+ "artist": "Mountain",
+ "title": "Climbing!",
+ "kind": "LP",
+ "year": "1970",
+ "sides": [
+  {
+   "side": "A",
+   "tracks": [
+    {"title": "Mississippi Queen", "length_s": 152},
+    {"title": "Theme for an Imaginary Western", "length_s": 309},
+    {"title": "Never in My Life"}
+   ]
+  },
+  {
+   "side": "B",
+   "text": "B1. For Yasgur's Farm 3:23\nSittin' on a Rainbow 2:23\nBoys in the Band 3:40"
+  }
+ ]
+}

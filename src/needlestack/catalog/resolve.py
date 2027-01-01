@@ -5,7 +5,9 @@ preference ([catalog] lookups for details, [catalog] artwork for covers). Pure a
   source, or for a name the first source in `lookups` that finds it.
 - Every other field (year, genres, styles, missing track lengths) comes from the first source in `lookups` that has it.
 - The cover comes from the first source in `artwork` that has one, saved under the catalog's covers directory and
-  served by the catalog (covers/<file>)."""
+  served by the catalog (covers/<file>). `artwork = []`: no covers are fetched.
+- `lookups = []` is offline: no source is asked anything (names, links, details, covers); every call answers at once
+  with OFF, and the catalog only knows records you add by hand."""
 from __future__ import annotations
 
 import hashlib
@@ -22,12 +24,18 @@ from .sources.wikipedia import Wikipedia
 from .text import main_artist, same, title_tier
 
 DETAIL_FIELDS = ("year", "genres", "styles", "genre")
+OFF = "lookups are off ([catalog] lookups = []): nothing is looked up"
+
+
+def offline(cfg):
+    """[catalog] lookups = []: no outbound calls at all."""
+    return cfg.get("lookups", ["musicbrainz"]) == []
 
 
 def make_sources(cfg, http, discogs_token=None):
     """Instances of every source the config names (lookups + artwork). Names without an implementation yet are
     reported, not fatal."""
-    wanted = list(dict.fromkeys([*cfg.get("lookups", ["musicbrainz"]), *cfg.get("artwork", ["musicbrainz"]), "musicbrainz"]))
+    wanted = list(dict.fromkeys([*cfg.get("lookups", ["musicbrainz"]), *cfg.get("artwork", ["musicbrainz"])]))
     impl = {"musicbrainz": lambda: MusicBrainz(http), "discogs": lambda: Discogs(http, discogs_token),
             "apple": lambda: Apple(http), "wikipedia": lambda: Wikipedia(http, cfg.get("wikipedia_lang", "en"))}
     # every implemented source is available for links (a Discogs link works with the default config); only the
@@ -83,10 +91,25 @@ class Resolver:
         self.http = http or Http(cfg.get("contact", "https://github.com/se7enmilgram/needlestack"), store, **kw)
         self.sources, self.unavailable = make_sources(cfg, self.http, discogs_token)
         self.covers_dir = Path(covers_dir) if covers_dir else None
+        self.offline = offline(cfg)
+        if self.offline:
+            self.http.offline = OFF                    # belt and braces: the HTTP client refuses to send anything
 
     @property
     def lookups(self):
+        """The sources asked about names and details, in order; [] when offline. A list naming no source this
+        version has falls back to MusicBrainz."""
+        if self.offline:
+            return []
         return [n for n in self.cfg.get("lookups", ["musicbrainz"]) if n in self.sources] or ["musicbrainz"]
+
+    @property
+    def artwork(self):
+        return [] if self.offline else [n for n in self.cfg.get("artwork", ["musicbrainz"]) if n in self.sources]
+
+    def _off(self, choice):
+        status = "notfound" if "artist" in choice else "error"
+        return {"status": status, "draft": None, "cover": None, "reason": None if status == "notfound" else OFF, "notes": [OFF]}
 
     def find(self, artist, title):
         """Name search across `lookups` in order: (source, [hits]) from the first source with any, else (None, [])."""
@@ -104,7 +127,10 @@ class Resolver:
 
     def resolve(self, choice, heard=()):
         """choice: {"url"} | {"musicbrainz"} | {"discogs"} | {"artist", "title"} (api#/$defs/add_record).
-        -> {"status": found | review | notfound | error, "draft", "cover", "reason", "notes"}."""
+        -> {"status": found | review | notfound | error, "draft", "cover", "reason", "notes"}. Offline: a name is
+        notfound and a link an error (OFF), at once."""
+        if self.offline:
+            return self._off(choice)
         notes = [f"{n}: not available yet" for n in self.unavailable]
         hit, review = None, None
         try:
@@ -128,7 +154,7 @@ class Resolver:
         except SourceError as e:
             return {"status": "error", "draft": None, "cover": None, "reason": str(e), "notes": notes}
         drafts = {primary_name: primary}
-        for n in [*self.lookups, *self.cfg.get("artwork", [])]:      # details + artwork from the other sources
+        for n in [*self.lookups, *self.artwork]:                     # details + artwork from the other sources
             if n in drafts or n not in self.sources:
                 continue
             try:
@@ -198,7 +224,7 @@ class Resolver:
     def _cover(self, rid, drafts, notes):
         if self.covers_dir is None:
             return None
-        for n in self.cfg.get("artwork", ["musicbrainz"]):
+        for n in self.artwork:
             if n not in drafts:
                 continue
             try:
