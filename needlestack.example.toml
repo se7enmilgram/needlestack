@@ -24,9 +24,6 @@ backup_dir = "/mnt/usb/needlestack-backup"   # the library can't be rebuilt: bac
 retention_days = 14
 requests = true
 
-[exposure]
-kind = "tailscale-funnel"
-
 [outputs.events]
 enabled = true
 mqtt = "mqtt://broker.local:1883/needlestack"

@@ -654,13 +654,12 @@ def routes():
 
 
 def make_handler(svc, token=None, comp=None):
-    from http.server import BaseHTTPRequestHandler
     from urllib.parse import unquote, urlsplit
+    from needlestack import httpio
     table = routes()
     comp = comp or component(svc)
 
-    class H(BaseHTTPRequestHandler):
-        protocol_version = "HTTP/1.1"
+    class H(httpio.Handler):
         server_version = "needlestack-sessions/0"
 
         def log_message(self, fmt, *args):
@@ -738,11 +737,11 @@ def make_handler(svc, token=None, comp=None):
             if not public and (not token or not hmac.compare_digest(auth, f"Bearer {token}")):
                 return self._send(401, {"error": "admin token required"})       # every other operation is admin
             if op["request"]:
-                n = int(self.headers.get("Content-Length") or 0)
-                if n > 4096:
-                    return self._send(413, {"error": "body too large"})
+                raw, bad = httpio.read_body(self, 4096)
+                if bad:
+                    return self._send(bad[0], {"error": bad[1]})
                 try:
-                    body = json.loads(self.rfile.read(n) or b"{}")
+                    body = json.loads(raw or b"{}")
                 except ValueError:
                     return self._send(400, {"error": "body is not JSON"})
                 errs = vc.errors(op["request"], body)

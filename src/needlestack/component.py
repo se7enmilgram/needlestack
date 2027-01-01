@@ -114,9 +114,8 @@ class Component:
         if h.command != "POST" or "/" in aid or not aid:
             _send(h, 405 if aid and "/" not in aid else 404, {"error": "use POST /component/actions/{action}"})
             return True
-        n = int(h.headers.get("Content-Length") or 0)
-        if 0 < n <= 4096:
-            h.rfile.read(n)                              # no body expected; don't leave one on the connection
+        from needlestack.httpio import read_body
+        read_body(h, 4096)                               # no body expected; one left unread closes the connection
         auth = h.headers.get("Authorization") or ""
         if not token or not hmac.compare_digest(auth, f"Bearer {token}"):
             _send(h, 401, {"error": "admin token required"})
@@ -151,10 +150,10 @@ def _exit(code):
 
 def serve(comp, listen, token=None):
     """A server answering only the component operations (for a component with no HTTP API of its own: the panel)."""
-    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from http.server import ThreadingHTTPServer
+    from needlestack.httpio import Handler
 
-    class H(BaseHTTPRequestHandler):
-        protocol_version = "HTTP/1.1"
+    class H(Handler):
         server_version = f"needlestack-{comp.name}/0"
 
         def log_message(self, fmt, *args):

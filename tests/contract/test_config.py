@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 def test_empty_config_is_the_zero_setup_default():
     c = vc.load_config()
     assert c["identifier"]["recognizers"] == []            # local + manual only
-    assert c["exposure"]["kind"] == "none"                 # LAN page, nothing exposed
+    assert c["exposure"]["cors_origins"] == []             # same-origin page, no browser calls from elsewhere
     assert c["web_api"]["retention_days"] == 14
     assert not c["web_api"]["requests"] and not c["public"]["presence"]
     assert not any(o["enabled"] for o in c["outputs"].values())
@@ -57,7 +57,6 @@ def test_default_posture_is_local_only():
     c = vc.load_config()
     assert c["identifier"]["recognizers"] == []
     assert c["catalog"]["commit_rule"] == "never"
-    assert c["exposure"]["kind"] == "none"
     assert not any(o["enabled"] for o in c["outputs"].values())
     assert c["catalog"]["lookups"] == ["musicbrainz"] and c["catalog"]["artwork"] == ["musicbrainz"]
 

@@ -7,7 +7,8 @@ Rules:
   (mode `open`); mode `closed` refuses requests even while music plays and ends a running party.
 - Requests are catalog picks only (no free text reaches anyone's phone); a guest's record can't be requested.
   Requesting an open request is a vote. One vote per listener (X-Listener token, else per network), at most
-  IP_VOTES_PER_REQ from one network, MAX_OPEN open requests, rate limits per network.
+  IP_VOTES_PER_REQ from one network, MAX_OPEN open requests, rate limits per network (an address; an IPv6 /64). The
+  rate limiter remembers at most MAX_NETS networks (the longest quiet forgotten first).
 - Fill (turntable) = "I'll put it on": the request goes ON DECK (out of the queue), and the identifier is told
   (`announce`). Its record recognised: closed `played`. Taken back, replaced or lapsed (`on_deck_minutes`): back in
   the queue with its votes if its party is still on, else closed `expired`.
@@ -22,12 +23,15 @@ import re
 import secrets
 import threading
 import time
-from collections import defaultdict, deque
+from collections import deque
+
+from needlestack.httpio import net_key
 
 MAX_OPEN = 25
 RATE_ANY = (60, 600)                # per network: actions per window (s)
 RATE_NEW = (6, 600)                 # per network: new requests per window
 IP_VOTES_PER_REQ = 10               # guests may share one Wi-Fi network, but not without limit
+MAX_NETS = 10000
 LISTENER = re.compile(r"^[A-Za-z0-9-]{8,64}$")
 MUSIC = ("play.started", "track.started", "track.identified")
 DECK_KEYS = ("id", "artist", "title", "record_id", "cover", "at")
@@ -50,7 +54,7 @@ class Party:
         self.db = api.log._db
         self.db.executescript(SCHEMA)
         self.lock = threading.RLock()
-        self._hits = defaultdict(deque)
+        self._hits = {}                                # network -> deque of (t, kind), most recently used last
         m = {k: json.loads(v) for k, v in self.db.execute("SELECT k, v FROM party_meta")}
         self.closed, self.manual, self.prep = m.get("closed", False), m.get("manual", False), m.get("prep", False)
         self.party_id, self.last_music, self.salt = m.get("party_id"), m.get("last_music", 0.0), m.get("salt") or secrets.token_hex(8)
@@ -97,18 +101,22 @@ class Party:
             self.deck["req"] = None                    # its party is over: it can't go back into a queue
 
     def _iph(self, ip):
-        return hashlib.sha256(f"{self.salt}:{ip}".encode()).hexdigest()[:16]
+        return hashlib.sha256(f"{self.salt}:{net_key(ip)}".encode()).hexdigest()[:16]
 
     def _rate(self, ip, kind, limit):
         n, window = limit
-        now = self.clock()
-        d = self._hits[ip]
-        while d and d[0][0] < now - window:
-            d.popleft()
-        if sum(1 for _, k in d if kind in (None, k)) >= n:
-            return False
-        d.append((now, kind))
-        return True
+        now, net = self.clock(), net_key(ip)
+        with self.lock:
+            d = self._hits.pop(net, None) or deque()
+            self._hits[net] = d                        # most recently used last
+            while d and d[0][0] < now - max(RATE_ANY[1], RATE_NEW[1]):
+                d.popleft()
+            while len(self._hits) > MAX_NETS:          # a flood from many networks: forget the quietest
+                del self._hits[next(iter(self._hits))]
+            if sum(1 for t, k in d if t >= now - window and kind in (None, k)) >= n:
+                return False
+            d.append((now, kind))
+            return True
 
     # ---------- the feed ----------
     def on_event(self, ev):

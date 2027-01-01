@@ -393,7 +393,7 @@ def test_presence_and_relay_count_each_listener_once():
     h = Host()
     lis = L.Listeners(h, geo={"93.184.216.34": {"country": {"iso_code": "US", "names": {"en": "United States"}},
                                                 "subdivisions": [{"names": {"en": "New Mexico"}}]}}, asn={},
-                      icecast_password="")
+                      icecast_password="", changed_every_s=0)
     assert lis.beat("93.184.216.34", {"sid": "abcd1234-0001", "ev": "start", "t": "hls"}) == 204
     assert lis.beat("fd00::7", {"sid": "abcd1234-0002", "ev": "hb", "t": "mp3"}) == 204
     assert h.snapshot() == {"listeners": 2, "where": [{"place": "New Mexico", "n": 1}, {"place": "home", "n": 1}]}

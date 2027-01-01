@@ -8,8 +8,10 @@ Contract: [`contracts/api/openapi.json`](../contracts/api/openapi.json) (OpenAPI
 
 - **lan** - open on the LAN, never exposed.
 - **public** - open, and *may* be exposed. Only the **public** component has public operations (decision 77): it is the
-  one thing an exposure adapter or a CDN points at, and every other component stays on the LAN. What is exposed is
-  `exposure.public_operations` (default: all of the public component's). Rate-limited; CORS from `exposure.cors_origins`.
+  one thing an exposure adapter or a CDN points at, and every other component stays on the LAN. The public component
+  answers only the operations in `exposure.public_operations` (default: all of its own; any other is a 404). Requests
+  and votes are rate-limited per network by web-api; presence beacons, visits and streams are capped per network
+  ([public.md](public.md#what-it-enforces)); the rest is not rate-limited. CORS from `exposure.cors_origins`.
   Exception, until it moves behind the public component: the sessions component's share links (token-gated).
 - **admin** - `Authorization: Bearer $NEEDLESTACK_ADMIN_TOKEN`; can never be listed in `public_operations` (load-time error).
 
@@ -79,14 +81,14 @@ The only internet-facing component ([public.md](public.md)). It follows web-api'
 |---|---|---|---|
 | `getSite` | `GET /` | public | The site bundle (`[public] site_dir`) with `Surrogate-Key` / `Surrogate-Control` / `ETag`; 404 when the page is published elsewhere |
 | `getPublicNow` | `GET /api/now` | public | `GET /now` without private fields (`play_id`, `prep`) |
-| `getPublicEvents` | `GET /api/events` | public | SSE: `now` (that document) on connect and on every change, `ping` every 15 s. Never the event log |
+| `getPublicEvents` | `GET /api/events` | public | SSE: `now` (that document) on connect and on every change, `ping` every 15 s. Never the event log. At most 500 followers (503) |
 | `postPublicRequest` | `POST /api/requests` | public | Request a record: forwarded to `addRequest` |
 | `postPublicVote` | `POST /api/requests/{id}/vote` | public | +1 a request: forwarded to `voteRequest` |
 | `postPresence` | `POST /api/presence` | public | Listener heartbeat `{sid, ev, t}` (only when `[public] presence` is on) |
 | `postVisit` | `POST /api/visit` | public | A page visit `{v, p, r}`: one private log line (only when `[public] visits` is on; decision 84) |
 | `getHls` | `GET /hls/{name}` | public | The hls component's playlist (`*.m3u8`) and segments (`*.ts`) from `[public] hls_dir`: any origin, CDN cache headers, Range ([hls.md](hls.md), decision 85) |
 | `getPublicPlays` | `GET /api/plays.json` | public | Per-record play statistics for the page: the catalog's `getPlays`, kept here and re-read with `If-None-Match` after a play changes and every `recent_s`; ETag (304), cached a minute; 503 before the first read |
-| `getStream` | `GET /live.mp3` | public | Stream relay (`urls.stream`), at most `max_streams` |
+| `getStream` | `GET /live.mp3` | public | Stream relay (`urls.stream`): at most `max_streams` upstream connections, probes included, 8 per network; 503 beyond |
 | `getRecent` | `GET /recent.rss` | public | Recently identified tracks as RSS 2.0 (contract: `needlestack.contracts.rss`); links to `base_url` |
 
 The relay counts each listener once with the page player's presence heartbeats (`?sid=` on `/live.mp3` = the

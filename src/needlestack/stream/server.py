@@ -180,10 +180,10 @@ def component(svc):
 
 def make_handler(svc, token=None, comp=None):
     import hmac
-    from http.server import BaseHTTPRequestHandler
+    from needlestack import httpio
     comp = comp or component(svc)
 
-    class H(BaseHTTPRequestHandler):
+    class H(httpio.Handler):
         protocol_version = "HTTP/1.0"                            # a stream has no length: it ends when it closes
         server_version = "needlestack-stream/0"
 
@@ -203,6 +203,7 @@ def make_handler(svc, token=None, comp=None):
                 return
             path = self.path.split("?")[0]
             if self.command in ("GET", "HEAD") and path == "/stream.mp3":
+                httpio.streaming(self)
                 return svc.serve_reader(self)
             if self.command == "GET" and path == "/readers":
                 return self._json(*svc.readers())
@@ -210,10 +211,9 @@ def make_handler(svc, token=None, comp=None):
                 auth = self.headers.get("Authorization") or ""
                 if not (token and hmac.compare_digest(auth, f"Bearer {token}")):
                     return self._json(401, {"error": "admin token needed"})
-                try:
-                    body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"null")
-                except ValueError:
-                    return self._json(422, {"error": "not JSON"})
+                body, bad = httpio.json_body(self, 4096)
+                if bad:
+                    return self._json(422 if bad[0] == 400 else bad[0], {"error": bad[1]})
                 return self._json(*svc.set_title(body))
             return self._json(404, {"error": "no such operation"})
 

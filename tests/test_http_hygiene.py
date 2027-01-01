@@ -1,0 +1,373 @@
+"""HTTP hygiene on every component (httpio) and the public component's abuse limits: regression tests for the
+security audit's reproductions (body desync, forwarded-address spoofing, presence inflation, slowloris, stream
+slots, exposure.public_operations)."""
+import io
+import ipaddress
+import json
+import re
+import socket
+import threading
+import time
+import urllib.request
+
+import pytest
+
+import needlestack.contracts as vc
+from needlestack import httpio
+from needlestack.public import listeners as L
+from needlestack.public.server import Public, serve as serve_public
+from needlestack.public.visits import Visits
+from needlestack.stream.fanout import Full, Hub
+from needlestack.webapi import party as P
+from needlestack.webapi.server import WebApi, serve as serve_web
+from test_public import CAT, JD, Host, StubCatalog, call, play, wait
+
+ADMIN, PUBLIC = "admin-token-0000000000", "public-token-000000000"
+
+
+@pytest.fixture
+def rig(tmp_path):
+    """-> make(**public, exposure=None) -> (web, pub, public base, public port, web port); all torn down after."""
+    servers = []
+
+    def make(exposure=None, **public):
+        stub = StubCatalog()
+        servers.append(stub.srv)
+        web = WebApi(vc.load_config({"web_api": {"db": str(tmp_path / "e.sqlite3"), "requests": True}}), token=ADMIN,
+                     public_token=PUBLIC, catalog=lambda: CAT, log=lambda *a: None)
+        ws = serve_web(web, "127.0.0.1:0")
+        servers.append(ws)
+        threading.Thread(target=ws.serve_forever, daemon=True).start()
+        cfg = {"urls": {"web_api": f"http://127.0.0.1:{ws.server_address[1]}", "catalog": stub.base},
+               "public": {"site_dir": "", "data": str(tmp_path / "pub"), "presence": True, "visits": True,
+                          "trusted_proxies": ["127.0.0.1/32"], **public}}
+        if exposure is not None:
+            cfg["exposure"] = {"public_operations": exposure}
+        pub = Public(vc.load_config(cfg), public_token=PUBLIC, log=lambda *a: None)
+        pub.recent_delay = 0.0
+        threading.Thread(target=pub.follow, daemon=True).start()
+        ps = serve_public(pub, "127.0.0.1:0")
+        servers.append(ps)
+        threading.Thread(target=ps.serve_forever, daemon=True).start()
+        assert wait(lambda: pub.now is not None)
+        port = ps.server_address[1]
+        return web, pub, f"http://127.0.0.1:{port}", port, ws.server_address[1]
+    yield make
+    for s in servers:
+        s.shutdown()
+        s.server_close()
+
+
+def raw(port, data, wait_s=2.0):
+    """Send raw bytes on one connection; -> everything that came back until it closed (or wait_s of quiet)."""
+    s = socket.create_connection(("127.0.0.1", port))
+    s.settimeout(wait_s)
+    s.sendall(data)
+    out = b""
+    try:
+        while True:
+            d = s.recv(65536)
+            if not d:
+                break
+            out += d
+    except (socket.timeout, ConnectionResetError):
+        pass
+    s.close()
+    return out
+
+
+def statuses(data):
+    return [int(x) for x in re.findall(rb"HTTP/1\.[01] (\d{3}) ", data)]
+
+
+# ---------- 1. bodies: never a desync ----------
+
+def test_a_negative_content_length_is_refused_and_closes(rig):
+    """exp2: Content-Length -1 read the socket to EOF, past MAX_BODY."""
+    *_, port, _ = rig()
+    out = raw(port, b"POST /api/presence HTTP/1.1\r\nHost: a\r\nContent-Type: application/json\r\n"
+                    b"Content-Length: -1\r\n\r\n" + b'{"sid":"abcdefgh1","ev":"start","t":"hls"}' + b" " * 100000)
+    assert statuses(out) == [400] and b"Connection: close" in out
+
+
+def test_a_body_that_isnt_json_answers_once(rig):
+    """exp4: a vote with a bad body answered 400 and then forwarded the vote anyway (two answers, one request)."""
+    *_, port, _ = rig()
+    out = raw(port, b"POST /api/requests/x/vote HTTP/1.1\r\nHost: a\r\nContent-Length: 5\r\n\r\nnotjs"
+                    b"GET /api/now HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n")
+    assert statuses(out) == [400, 200]                # the body was read: the next request is a real one
+
+
+def test_a_refused_body_is_never_read_as_the_next_request(rig):
+    """exp5: a 413 left the body on the connection, so a request smuggled inside it was answered."""
+    *_, port, wport = rig()
+    inner = b"GET /recent.rss HTTP/1.1\r\nHost: a\r\n\r\n"
+    body = inner + b"x" * (17000 - len(inner))
+    out = raw(port, b"POST /api/visit HTTP/1.1\r\nHost: a\r\nContent-Type: application/json\r\n"
+                    b"Content-Length: %d\r\n\r\n" % len(body) + body)
+    assert statuses(out) == [413] and b"Connection: close" in out
+    inner = b"GET /now HTTP/1.1\r\nHost: a\r\n\r\n"
+    for path, n in ((b"/requests", 70000), (b"/events", 100)):     # too large; no token (answered before reading)
+        body = inner + b"x" * (n - len(inner))
+        out = raw(wport, b"POST " + path + b" HTTP/1.1\r\nHost: a\r\nContent-Length: %d\r\n\r\n" % len(body) + body)
+        assert len(statuses(out)) == 1 and statuses(out)[0] in (401, 413) and b"Connection: close" in out
+
+
+def test_a_chunked_body_is_refused(rig):
+    *_, port, _ = rig()
+    out = raw(port, b"POST /api/presence HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n"
+                    b"5\r\nhello\r\n0\r\n\r\nGET /api/now HTTP/1.1\r\nHost: a\r\n\r\n")
+    assert statuses(out) == [411]
+
+
+def test_read_body_rules():
+    class H:
+        def __init__(self, headers, body=b""):
+            self.headers, self.rfile, self.close_connection, self._unread = headers, io.BytesIO(body), False, True
+    assert httpio.read_body(H({"Content-Length": "5"}, b"hello"), 10) == (b"hello", None)
+    assert httpio.read_body(H({}), 10) == (b"", None)
+    for bad in ("-1", "+5", "1_0", "5 5", "0x10", "abc"):
+        assert httpio.read_body(H({"Content-Length": bad}, b"x" * 20), 100)[1][0] == 400, bad
+    assert httpio.read_body(H({"Content-Length": "11"}, b"x" * 11), 10)[1][0] == 413
+    h = H({"Content-Length": "9"}, b"short")
+    assert httpio.read_body(h, 10)[1][0] == 400 and h.close_connection
+    assert httpio.json_body(H({"Content-Length": "2"}, b"{]"), 10)[1] == (400, "body is not JSON")
+
+
+# ---------- 2. the client's address ----------
+
+def test_forwarded_for_is_read_from_the_right():
+    proxies = [ipaddress.ip_network("127.0.0.1/32"), ipaddress.ip_network("203.0.113.0/24")]
+    ip = httpio.client_ip
+    assert ip("198.51.100.5", "192.0.2.1", proxies) == "198.51.100.5"                    # not a trusted peer
+    assert ip("127.0.0.1", "192.0.2.1, 198.51.100.7", proxies) == "198.51.100.7"         # the left is the client's
+    assert ip("127.0.0.1", "192.0.2.1, 198.51.100.7, 203.0.113.4", proxies) == "198.51.100.7"   # past our hops
+    assert ip("127.0.0.1", "nonsense, 203.0.113.4", proxies) == "203.0.113.4"
+    assert ip("127.0.0.1", None, proxies) == "127.0.0.1"
+    assert ip("198.51.100.5", "192.0.2.1, 198.51.100.9", proxies, trust_peer=True) == "198.51.100.9"
+    assert httpio.net_key("2001:db8:1:2:aaaa::1") == httpio.net_key("2001:db8:1:2::ffff") == "2001:db8:1:2::/64"
+    assert httpio.net_key("::ffff:198.51.100.5") == "198.51.100.5" and httpio.net_key("198.51.100.5") == "198.51.100.5"
+
+
+def test_votes_cant_be_stuffed_by_varying_the_forwarded_address(rig):
+    """exp1: the leftmost X-Forwarded-For (client-written) keyed the votes."""
+    web, _, base, *_ = rig()
+    play(web)
+    assert wait(lambda: web.snapshot()["party"])
+    hop = "203.0.113.9"
+    assert call(base, "POST", "/api/requests", {"record_id": JD, "artist": "Joy Division", "title": "Unknown Pleasures"},
+                {"X-Forwarded-For": f"198.51.100.1, {hop}"})[0] == 201
+    for i in range(30):
+        call(base, "POST", f"/api/requests/{JD}/vote", None, {"X-Forwarded-For": f"198.51.100.{i + 2}, {hop}"})
+    assert web.party.items[JD]["votes"] == 1
+
+
+def test_rate_limits_count_an_ipv6_64_and_forget_the_quietest(monkeypatch, tmp_path):
+    web = WebApi(vc.load_config({"web_api": {"db": str(tmp_path / "e.sqlite3"), "requests": True}}), log=lambda *a: None)
+    p = web.party
+    n = P.RATE_ANY[0]
+    assert all(p._rate(f"2001:db8:0:7::{i:x}", None, P.RATE_ANY) for i in range(n))
+    assert not p._rate("2001:db8:0:7:ffff::1", None, P.RATE_ANY) and p._rate("2001:db8:0:8::1", None, P.RATE_ANY)
+    monkeypatch.setattr(P, "MAX_NETS", 10)
+    for i in range(50):
+        p._rate(f"198.51.100.{i}", None, P.RATE_ANY)
+    assert len(p._hits) == 10 and "198.51.100.49" in p._hits
+
+
+def test_visits_count_an_ipv6_64():
+    lines = []
+    v = Visits(vc.load_config({"public": {"visits": True}}), log=lines.append, clock=lambda: 1000.0)
+    for i in range(30):
+        v.visit(f"2001:db8:0:9::{i:x}", "ua", {"v": "x", "p": "/", "r": ""})
+    assert len(lines) == 20
+
+
+# ---------- 3. presence ----------
+
+def test_one_network_cant_invent_listeners(rig):
+    _, pub, base, *_ = rig()
+    for i in range(60):
+        call(base, "POST", "/api/presence", {"sid": f"fake-sid-{i:05d}", "ev": "start", "t": "hls"},
+             {"X-Forwarded-For": f"2001:db8:0:5::{i:x}"})
+    assert len(pub.listeners.beats) == L.SIDS_PER_NET
+
+
+def test_presence_beats_are_capped(monkeypatch):
+    monkeypatch.setattr(L, "MAX_BEATS", 5)
+    lis = L.Listeners(Host(), geo={}, asn={}, icecast_password="", changed_every_s=0)
+    for i in range(20):
+        assert lis.beat(f"198.51.100.{i}", {"sid": f"abcd1234-{i:04d}", "ev": "start", "t": "hls"}) == 204
+    assert len(lis.beats) == 5
+    assert lis.beat("198.51.100.1", {"sid": "abcd1234-0001", "ev": "hb", "t": "hls"}) == 204   # a known sid goes on
+
+
+def test_listener_changes_are_debounced_and_the_last_count_goes_out():
+    h = Host()
+    lis = L.Listeners(h, geo={}, asn={}, icecast_password="", changed_every_s=0.3)
+    for i in range(50):
+        lis.beat(f"198.51.100.{i}", {"sid": f"abcd1234-{i:04d}", "ev": "start", "t": "hls"})
+    assert len(h.events) == 1
+    assert wait(lambda: h.snapshot()["listeners"] == 50, 2)
+    assert len(h.events) == 2
+
+
+def test_a_burst_of_beacons_is_not_a_burst_of_events(rig):
+    """exp1: 300 beacons appended 300 listeners.changed to web-api's log."""
+    web, _, base, *_ = rig()
+    seq0 = web.now["seq"]
+    for i in range(100):
+        call(base, "POST", "/api/presence", {"sid": f"fake-sid-{i:05d}", "ev": "start", "t": "hls"},
+             {"X-Forwarded-For": f"198.51.{i // 250}.{i % 250 + 1}"})
+    time.sleep(0.3)
+    assert web.now["seq"] - seq0 <= 2
+
+
+# ---------- 4. slowloris; streams keep going ----------
+
+def test_a_request_that_never_arrives_is_dropped(rig, monkeypatch):
+    monkeypatch.setattr(httpio.Handler, "timeout", 0.5)
+    *_, port, _ = rig()
+    s = socket.create_connection(("127.0.0.1", port))
+    s.settimeout(3)
+    s.sendall(b"GET / HTTP/1.1\r\n")
+    t = time.time()
+    try:
+        assert s.recv(100) == b""
+    except ConnectionResetError:
+        pass
+    assert time.time() - t < 2.5
+    s.close()
+
+
+class Endless:
+    headers = {"Content-Type": "audio/mpeg"}
+
+    def __init__(self):
+        self.open = True
+
+    def read1(self, n):
+        return b"\xff" * 16384 if self.open else b""
+
+    read = read1
+
+    def close(self):
+        self.open = False
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        self.close()
+
+
+def test_a_stream_outlasts_the_request_timeout(rig, monkeypatch):
+    """A listener that stops reading for longer than the request timeout still has its stream."""
+    monkeypatch.setattr(httpio.Handler, "timeout", 0.3)
+    _, pub, _, port, _ = rig()
+    pub.listeners.opener = lambda req, timeout: Endless()
+    s = socket.socket()
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+    s.connect(("127.0.0.1", port))
+    s.settimeout(3)
+    s.sendall(b"GET /live.mp3 HTTP/1.1\r\nHost: a\r\n\r\n")
+    assert s.recv(4096).startswith(b"HTTP/1.1 200")
+    time.sleep(1.2)                                          # the writer is blocked on us all this time
+    got = 0
+    while got < 4 << 20:
+        d = s.recv(65536)
+        assert d, f"the stream ended after {got} bytes"
+        got += len(d)
+    s.close()
+
+
+def test_streaming_loosens_the_timeout():
+    class C:
+        def settimeout(self, t):
+            self.t = t
+
+    class H:
+        connection, close_connection = C(), False
+    httpio.streaming(H)
+    assert H.connection.t == httpio.STREAM_S and H.close_connection
+
+
+def test_live_followers_are_bounded(rig, monkeypatch):
+    import needlestack.public.server as PS
+    monkeypatch.setattr(PS, "MAX_LIVE", 1)
+    _, pub, base, *_ = rig()
+    with urllib.request.urlopen(base + "/api/events", timeout=5) as r:
+        assert r.status == 200
+        assert call(base, "GET", "/api/events")[0] == 503
+
+
+# ---------- 5. stream slots ----------
+
+def test_probes_count_against_max_streams_and_are_cached(rig):
+    _, pub, base, port, _ = rig(max_streams=1)
+    opened = []
+
+    def opener(req, timeout):
+        opened.append(req)
+        return Endless()
+    pub.listeners.opener = opener
+    s = socket.create_connection(("127.0.0.1", port))
+    s.settimeout(3)
+    s.sendall(b"GET /live.mp3 HTTP/1.1\r\nHost: a\r\n\r\n")
+    assert s.recv(100).startswith(b"HTTP/1.1 200")
+    probe = lambda: call(base, "GET", "/live.mp3", headers={"Range": "bytes=0-1"})[0]     # noqa: E731
+    assert probe() == 503                                    # the one slot is the stream's
+    s.close()
+    assert wait(lambda: not pub.listeners.slots)
+    assert probe() == 206 and probe() == 206 and len(opened) == 2      # the second probe: from the cache
+
+
+def test_one_network_cant_take_every_stream(rig, monkeypatch):
+    monkeypatch.setattr(L, "STREAMS_PER_NET", 1)
+    _, pub, base, port, _ = rig(max_streams=5)
+    pub.listeners.opener = lambda req, timeout: Endless()
+    socks = []
+    for xff in ("198.51.100.1", "198.51.100.1", "198.51.100.2"):
+        s = socket.create_connection(("127.0.0.1", port))
+        s.settimeout(3)
+        s.sendall(b"GET /live.mp3 HTTP/1.1\r\nHost: a\r\nX-Forwarded-For: %s\r\n\r\n" % xff.encode())
+        socks.append(s)
+        time.sleep(0.2)
+    heads = [s.recv(20) for s in socks]
+    assert [h[9:12] for h in heads] == [b"200", b"503", b"200"]
+    for s in socks:
+        s.close()
+
+
+def test_the_stream_keeps_slots_for_its_own_readers():
+    h = Hub(max_readers=8)                                   # 2 kept back
+    for _ in range(6):
+        h.add("needlestack-public")
+    with pytest.raises(Full):
+        h.add("needlestack-public")
+    with pytest.raises(Full):
+        h.add("VLC/3.0")
+    h.add("needlestack-hls/1")
+    h.add("", local=True)
+    with pytest.raises(Full):
+        h.add("needlestack-relay/1")
+
+
+# ---------- 6. exposure.public_operations ----------
+
+def test_only_the_listed_public_operations_answer(rig):
+    """exp3: public_operations was validated, never enforced."""
+    _, _, base, *_ = rig(exposure=["getSite"])
+    assert call(base, "POST", "/api/presence", {"sid": "abcdefgh12", "ev": "start", "t": "hls"})[0] == 404
+    assert call(base, "GET", "/api/now")[0] == 404 and call(base, "GET", "/recent.rss")[0] == 404
+    assert call(base, "GET", "/hls/live.m3u8")[0] == 404
+    assert call(base, "POST", f"/api/requests/{JD}/vote")[0] == 404
+    assert call(base, "GET", "/")[0] == 404 and json.loads(call(base, "GET", "/")[2])["error"] == \
+        "the page is published elsewhere"                   # getSite is listed: it answers (no site here)
+
+
+def test_every_public_operation_is_mapped():
+    """Each public operation has a path the handler checks against public_operations."""
+    import needlestack.public.server as PS
+    ids = {o["id"] for o in vc.operations() if o["component"] == "public"}
+    assert ids == set(PS.GETS.values()) | set(PS.POSTS.values()) | {"getHls", "postPublicVote", "getSite"}
+    assert set(vc.load_config()["exposure"]["public_operations"]) == ids

@@ -8,10 +8,11 @@ import re
 import sys
 import urllib.parse
 from http.cookies import SimpleCookie
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import needlestack.contracts as vc
+from needlestack import httpio
 
 from . import components, find, intake, library, pages
 from .plan import PlanStore, plan_items, span
@@ -406,7 +407,8 @@ class Console:
 
 
 def make_handler(con):
-    class H(BaseHTTPRequestHandler):
+    class H(httpio.Handler):
+        protocol_version = "HTTP/1.0"
         server_version = "needlestack-console"
 
         def log_message(self, fmt, *a):
@@ -456,10 +458,10 @@ def make_handler(con):
             return s
 
         def _form(self):
-            n = int(self.headers.get("Content-Length") or 0)
-            if n > BODY_MAX:
+            raw, bad = httpio.read_body(self, BODY_MAX)
+            if bad:
                 return None
-            return {k: v[0] for k, v in urllib.parse.parse_qs(self.rfile.read(n).decode(errors="replace"), keep_blank_values=True).items()}
+            return {k: v[0] for k, v in urllib.parse.parse_qs(raw.decode(errors="replace"), keep_blank_values=True).items()}
 
         def _same_origin(self):
             """The browser says the request came from this site. Sec-Fetch-Site (set by the browser, not by page
@@ -838,10 +840,9 @@ def make_handler(con):
             q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
             if not s or not con.sessions.csrf_ok(s, (q.get("csrf") or [""])[0]):
                 return self._send(403, json.dumps({"error": "log in again (stale page)"}), "application/json")
-            n = int(self.headers.get("Content-Length") or 0)
-            if n <= 0 or n > UPLOAD_MAX:
+            data, bad = httpio.read_body(self, UPLOAD_MAX)
+            if bad or not data:
                 return self._send(413, json.dumps({"error": f"photos up to {UPLOAD_MAX >> 20} MB"}), "application/json")
-            data = self.rfile.read(n)
             ctype = self.headers.get("Content-Type") or "image/jpeg"
             review = (q.get("review") or [""])[0][:200]              # taken from a Review card (decision 73)
             try:

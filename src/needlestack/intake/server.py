@@ -12,10 +12,11 @@ import json
 import os
 import re
 import sys
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlsplit
 
 import needlestack.contracts as vc
+from needlestack import httpio
 
 from . import reader as readers
 from .service import IntakeService, err
@@ -39,8 +40,7 @@ def make_handler(svc: IntakeService, token=None, comp=None):
     comp = comp or component(svc)
     max_raw = int(svc.cfg["intake"]["max_photo_mb"] * 1024 * 1024)
 
-    class H(BaseHTTPRequestHandler):
-        protocol_version = "HTTP/1.1"
+    class H(httpio.Handler):
         server_version = "needlestack-intake/0"
 
         def log_message(self, fmt, *args):
@@ -82,18 +82,20 @@ def make_handler(svc: IntakeService, token=None, comp=None):
                 if not token or not hmac.compare_digest(auth, f"Bearer {token}"):
                     return self._send(401, {"error": "admin token required"})
             kw = dict(params)
-            n = int(self.headers.get("Content-Length") or 0)
+            n = self.headers.get("Content-Length") not in (None, "", "0") or bool(self.headers.get("Transfer-Encoding"))
             if op["id"] in RAW:
-                if n > max_raw:
-                    return self._send(413, {"error": f"photos up to {svc.cfg['intake']['max_photo_mb']} MB"})
-                kw["data"], kw["ctype"] = self.rfile.read(n), self.headers.get("Content-Type")
+                data, bad = httpio.read_body(self, max_raw)
+                if bad:
+                    return self._send(bad[0], {"error": f"photos up to {svc.cfg['intake']['max_photo_mb']} MB"
+                                               if bad[0] == 413 else bad[1]})
+                kw["data"], kw["ctype"] = data, self.headers.get("Content-Type")
                 review = (parse_qs(u.query).get("review") or [None])[-1] if u else None
                 if review:
                     kw["review"] = review[:200]
             elif op["request"] or (op["method"] == "POST" and n):
-                if n > MAX_JSON:
-                    return self._send(413, {"error": "body too large"})
-                raw = self.rfile.read(n)
+                raw, bad = httpio.read_body(self, MAX_JSON)
+                if bad:
+                    return self._send(bad[0], {"error": bad[1]})
                 if op["request"]:
                     try:
                         body = json.loads(raw or b"null")

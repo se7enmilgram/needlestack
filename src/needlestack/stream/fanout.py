@@ -2,7 +2,9 @@
 
 `publish(chunk)` never blocks: each reader has its own queue, and a reader more than `max_lag_s` of audio behind is
 dropped (its `get` raises `Dropped`), so one slow player never holds up the rest or the source. A new reader starts
-with the last `burst_s` of audio, so a player begins at once. `rate_bps` is measured from what is published."""
+with the last `burst_s` of audio, so a player begins at once. `rate_bps` is measured from what is published.
+The last `reserved` of `max_readers` are for our own readers (this machine, or a needlestack-* agent: the relay,
+hls, the identifier), so listeners relayed by the public component (one reader each) can't crowd them out."""
 from __future__ import annotations
 
 import collections
@@ -10,6 +12,8 @@ import itertools
 import threading
 import time
 
+OWN = "needlestack-"
+PUBLIC = "needlestack-public"           # public's relay: one reader per internet listener
 
 class Dropped(Exception):
     pass
@@ -22,6 +26,7 @@ class Full(Exception):
 class Reader:
     def __init__(self, rid, agent, local, since):
         self.id, self.agent, self.local, self.since = rid, agent, local, since
+        self.own = local or (agent.startswith(OWN) and not agent.startswith(PUBLIC))
         self.q, self.queued, self.sent = collections.deque(), 0, 0
         self.cv = threading.Condition()
         self.dropped = None                       # why, once dropped
@@ -60,8 +65,10 @@ class Reader:
 
 
 class Hub:
-    def __init__(self, burst_s=2.0, max_lag_s=10.0, max_readers=64, rate_guess_bps=40_000, clock=time.monotonic):
+    def __init__(self, burst_s=2.0, max_lag_s=10.0, max_readers=64, rate_guess_bps=40_000, clock=time.monotonic,
+                 reserved=None):
         self.burst_s, self.max_lag_s, self.max_readers = burst_s, max_lag_s, max_readers
+        self.reserved = min(8, max_readers // 4) if reserved is None else reserved
         self.clock = clock
         self.lock = threading.Lock()
         self.readers = {}
@@ -106,9 +113,10 @@ class Hub:
     # ---------- the reader side ----------
     def add(self, agent="", local=False):
         with self.lock:
-            if len(self.readers) >= self.max_readers:
-                raise Full(f"{self.max_readers} readers already")
             r = Reader(next(self.ids), agent or "", bool(local), time.time())
+            if len(self.readers) >= self.max_readers or (not r.own and sum(
+                    not x.own for x in self.readers.values()) >= self.max_readers - self.reserved):
+                raise Full(f"{self.max_readers} readers already")
             for b in self.burst:
                 r.q.append(b)
                 r.queued += len(b)
