@@ -21,7 +21,7 @@ def _props(node):
 def _fields():
     """The page's variable names -> the contract fields each may use (app.js keeps to these names)."""
     cat, now, ev, plays = (vc.schema(k) for k in ("catalog", "now", "event", "plays"))
-    public_now = _props(now) - {"play_id", "prep"}                  # api.schema public_now: /now less these
+    public_now = set(vc.schema("api")["$defs"]["public_now"]["propertyNames"]["enum"])   # the allowlist
     on_deck = next(o for o in now["properties"]["on_deck"]["oneOf"] if o.get("type") == "object")
     return {
         "cat": _props(cat), "album": _props(cat["$defs"]["album"]), "track": _props(cat["$defs"]["track"]),

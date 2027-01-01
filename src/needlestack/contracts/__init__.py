@@ -61,6 +61,8 @@ def _relax(node):
     for k, v in node.items():
         if k == "additionalProperties" and v is False:
             continue
+        if k == "propertyNames" and isinstance(v, dict) and "enum" in v:   # a closed set of names: the same
+            continue
         out[k] = _relax(v)
     if out.pop("x-open-enum", False) and "enum" in out:
         types = sorted({type(e).__name__ for e in out.pop("enum")})

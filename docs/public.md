@@ -14,6 +14,10 @@ replays the event log. `/recent.rss` is rendered from the catalog's `getRecentTr
 every `recent_s` (a 304 when nothing changed). When the catalog can't be read, the last list stays and the component
 shows yellow.
 
+The trimmed copy is an **allowlist**: `/api/now` and every `event: now` on `/api/events` carry only the fields the
+`public_now` schema names (`contracts/schemas/api.schema.json`). A field added to web-api's `/now` stays private until
+it is added there; `play_id`, `play_at`, `track`, `silent_since` and `prep` never go out.
+
 ## Two ways to deploy the page
 
 The served model is the default (setup wires it); the pages model is an optional style for a minimal setup

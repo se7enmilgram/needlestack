@@ -80,7 +80,7 @@ The only internet-facing component ([public.md](public.md)). It follows web-api'
 | operationId | call | access | purpose |
 |---|---|---|---|
 | `getSite` | `GET /` | public | The site bundle (`[public] site_dir`) with `Surrogate-Key` / `Surrogate-Control` / `ETag`; 404 when the page is published elsewhere |
-| `getPublicNow` | `GET /api/now` | public | `GET /now` without private fields (`play_id`, `prep`) |
+| `getPublicNow` | `GET /api/now` | public | `GET /now`'s public fields only (an allowlist in `public_now`; `play_id`, `play_at`, `track`, `silent_since`, `prep` stay private) |
 | `getPublicEvents` | `GET /api/events` | public | SSE: `now` (that document) on connect and on every change, `ping` every 15 s. Never the event log. At most 500 followers (503) |
 | `postPublicRequest` | `POST /api/requests` | public | Request a record: forwarded to `addRequest` |
 | `postPublicVote` | `POST /api/requests/{id}/vote` | public | +1 a request: forwarded to `voteRequest` |

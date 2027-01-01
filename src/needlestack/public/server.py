@@ -5,7 +5,8 @@
 Everything else (web-api, catalog, console...) stays on the LAN. This component holds no state of its own beyond
 listeners: it follows web-api's private event feed and gives the internet a trimmed copy.
 
-- ``GET /api/now`` (getPublicNow): web-api's /now without private fields (``PRIVATE``).
+- ``GET /api/now`` (getPublicNow): web-api's /now, only the fields the ``public_now`` schema names (``PUBLIC``: an
+  allowlist, so a field added to /now stays private until the schema says otherwise).
 - ``GET /api/events`` (getPublicEvents): SSE of that document: ``event: now`` on every change (and on connect),
   ``event: ping`` every 15 s. Never the event log itself.
 - ``POST /api/requests``, ``POST /api/requests/{id}/vote`` (postPublicRequest, postPublicVote): forwarded to
@@ -51,7 +52,7 @@ from .visits import Visits
 MAX_BODY = 16 * 1024
 PING_S = 15
 MAX_LIVE = 500         # /api/events followers: a thread each
-PRIVATE = ("play_id", "prep", "play_at", "track", "silent_since")
+PUBLIC = tuple(vc.schema("api")["$defs"]["public_now"]["propertyNames"]["enum"])   # /now's fields the internet sees
 PLAY_STATS = {"track.identified", "play.labelled", "play.rejected", "play.restored", "record.detached"}
 RECENT_DELAY_S = 5.0   # after an identification, ask the catalog this much later (it follows the feed every few s)
 VOTE = re.compile(r"^/api/requests/([^/]{1,300})/vote$")
@@ -88,8 +89,8 @@ def byte_range(header, size):
 
 
 def project(now):
-    """web-api's /now -> what the internet sees."""
-    return {k: v for k, v in now.items() if k not in PRIVATE}
+    """web-api's /now -> what the internet sees: the public_now schema's fields, nothing else."""
+    return {k: now[k] for k in PUBLIC if k in now}
 
 
 def http_call(base, method, path, body=None, headers=None, timeout=10, with_headers=False):

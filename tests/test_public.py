@@ -140,6 +140,20 @@ def test_public_now_is_web_apis_without_the_private_fields(pair):
     assert doc["playing"]["title"] == "Disorder"
 
 
+def test_the_public_copy_is_an_allowlist_from_the_contract():
+    """Only the fields public_now names go out: one added to /now later (or any web-api sends) stays private."""
+    from needlestack.public.server import PUBLIC, project
+    now = vc.empty_now()
+    now.update(play_id=7, play_at=1.0, track={"index": 0, "at": 1.0}, silent_since=2.0, prep=True,
+               secret_new_field="private")
+    doc = project(now)
+    assert set(doc) <= set(PUBLIC) and "secret_new_field" not in doc and "play_id" not in doc and "prep" not in doc
+    assert not vc.errors("api#/$defs/public_now", doc)
+    assert vc.errors("api#/$defs/public_now", {**doc, "secret_new_field": 1})     # the schema itself is closed
+    assert {"play_id", "play_at", "track", "silent_since", "prep"}.isdisjoint(PUBLIC)
+    assert set(PUBLIC) <= set(vc.schema("now")["properties"])                      # each is a real /now field
+
+
 def test_the_public_feed_is_state_never_the_log(pair):
     web, _, base, _ = pair
     req = urllib.request.Request(base + "/api/events", headers={"Accept": "text/event-stream"})

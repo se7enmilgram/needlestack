@@ -3426,24 +3426,27 @@
       }
     },
     "public_now": {
-      "description": "GET /api/now (public): GET /now less play_id and prep.",
+      "description": "GET /api/now (public): GET /now, only the fields named here (an allowlist: the public component copies exactly these, so a field added to /now stays private until it is added here). Not public: play_id, play_at, track, silent_since, prep.",
       "allOf": [
         {
           "$ref": "now.schema.json"
         }
       ],
-      "not": {
-        "anyOf": [
-          {
-            "required": [
-              "play_id"
-            ]
-          },
-          {
-            "required": [
-              "prep"
-            ]
-          }
+      "propertyNames": {
+        "enum": [
+          "v",
+          "seq",
+          "live",
+          "playing",
+          "listeners",
+          "where",
+          "party",
+          "party_id",
+          "party_manual",
+          "requests_mode",
+          "party_ends",
+          "requests",
+          "on_deck"
         ]
       }
     },
