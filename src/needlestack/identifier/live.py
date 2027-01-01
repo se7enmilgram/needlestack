@@ -75,6 +75,7 @@ LEN_K_RANGE = (0.9, 1.1)
 CLIP_S = 12
 CLOSE_RETRY_S = 10
 CLOSE_GIVE_UP_S = 900
+SUSPEND_FLUSH_S = 20      # at shutdown, queued prints get this long to reach the store (the rest: the resume file)
 
 
 def level_db(pcm):
@@ -1042,7 +1043,9 @@ class Live:
 
     def _close(self, p, body, cuts, duration, ended_ts):
         """Closing thread: split off earlier records, close, then say how the play ended. Retries while the store
-        is unreachable (CLOSE_GIVE_UP_S), so a store restart at the end of a side loses nothing."""
+        is unreachable (CLOSE_GIVE_UP_S, the prints still being sent included), so a store restart at the end of a
+        side loses nothing. Past that, the prints the store never took and the close itself go to the spool
+        (<data>/prints-spool), which the background loop sends when the store answers again."""
         deadline = time.monotonic() + CLOSE_GIVE_UP_S
 
         def call(fn, *a):
@@ -1054,28 +1057,20 @@ class Live:
                         raise
                     self._err(f"closing play {p.id}: {e}; retrying")
                     time.sleep(CLOSE_RETRY_S)
+        job = {"play_id": p.id, "body": body, "cuts": list(cuts), "rejoin": p.rejoin,
+               "rejoin_with": getattr(p, "rejoin_with", [])}
         try:
-            p.building.stop()
-            for cut in cuts:
-                part = call(self.prints.split_play, p.id, cut["t"])
-                pb = {"duration_s": round(cut["t"], 1), "marks": cut["marks"]}
-                if cut["record_id"]:
-                    pb.update(record_id=cut["record_id"], how=cut["how"] or "local")
-                    if cut["side"]:
-                        pb["side"] = cut["side"]
-                r = call(self.prints.close_play, part["play_id"], pb)
-                self.log(f"identifier: play {p.id} split at {cut['t']:.1f}s -> play {part['play_id']} {r['status']}")
-            r = call(self.prints.close_play, p.id, body)
-            if p.rejoin and r.get("status") != "rejected":
-                try:
-                    j = call(self.prints.join_plays, p.rejoin, getattr(p, "rejoin_with", []) + [p.id],
-                             body.get("record_id"), body.get("side"))
-                    self.log(f"identifier: play {p.id} joined into play {p.rejoin}: {j.get('status')}")
-                    r = {**r, "joined_into": p.rejoin}
-                except (Unavailable, Rejected) as e:
-                    self._err(f"joining play {p.id} into play {p.rejoin} failed: {e} (left as a play of its own)")
+            left = p.building.stop(timeout=None if self.sync_prints else max(0.0, deadline - time.monotonic()))
+            if left:
+                raise Unavailable(f"the store took none of the last {len(left)} batch(es) of prints in "
+                                  f"{CLOSE_GIVE_UP_S}s")
+            r = self._store_close(job, call)
         except (Unavailable, Rejected) as e:
             self._err(f"closing play {p.id} failed: {e}")
+            left = p.building.left()
+            if isinstance(e, Unavailable) and self._spool(job, left):
+                self.log(f"identifier: play {p.id}: {len(left)} unsent batch(es) and its close kept in the spool; "
+                         f"sent when the store answers")
             r = {"status": "pending"}
         q = r.get("quality") or ("partial" if r.get("status") != "rejected" else "suspect")
         with self.lock:
@@ -1090,6 +1085,75 @@ class Live:
                 self._write_state(doc)
         self.log(f"identifier: play {p.id} closed: {r.get('status')}"
                  + (f" ({r.get('record_id')} side {r.get('side')}, {q})" if r.get("record_id") else ""))
+
+    def _store_close(self, job, call):
+        """Split off earlier records, close, join: the store's part of closing a play. -> play_closed."""
+        pid, body = job["play_id"], job["body"]
+        while job["cuts"]:                      # each split done leaves the job, so a spooled retry never repeats one
+            cut = job["cuts"][0]
+            part = call(self.prints.split_play, pid, cut["t"])
+            pb = {"duration_s": round(cut["t"], 1), "marks": cut["marks"]}
+            if cut["record_id"]:
+                pb.update(record_id=cut["record_id"], how=cut["how"] or "local")
+                if cut["side"]:
+                    pb["side"] = cut["side"]
+            r = call(self.prints.close_play, part["play_id"], pb)
+            job["cuts"] = job["cuts"][1:]
+            self.log(f"identifier: play {pid} split at {cut['t']:.1f}s -> play {part['play_id']} {r['status']}")
+        r = call(self.prints.close_play, pid, body)
+        if job.get("rejoin") and r.get("status") != "rejected":
+            try:
+                j = call(self.prints.join_plays, job["rejoin"], list(job.get("rejoin_with") or []) + [pid],
+                         body.get("record_id"), body.get("side"))
+                self.log(f"identifier: play {pid} joined into play {job['rejoin']}: {j.get('status')}")
+                r = {**r, "joined_into": job["rejoin"]}
+            except (Unavailable, Rejected) as e:
+                self._err(f"joining play {pid} into play {job['rejoin']} failed: {e} (left as a play of its own)")
+        return r
+
+    def _spool_dir(self):
+        return self.data / "prints-spool" if self.data else None
+
+    def _spool(self, job, left):
+        d = self._spool_dir()
+        if d is None:
+            if left:
+                self._err(f"play {job['play_id']}: {len(left)} batch(es) of prints never stored (no data dir)")
+            return False
+        d.mkdir(parents=True, exist_ok=True)
+        f = d / f"{job['play_id']}.json"
+        tmp = f.with_name(f.name + ".tmp")
+        tmp.write_text(json.dumps({**job, "batches": left}))
+        os.replace(tmp, f)
+        return True
+
+    def send_spool(self):
+        """Background: plays whose close ran out of time, sent now the store may answer: their prints (batches the
+        store already has are acknowledged), then the close. Unavailable: kept for next time. -> plays closed."""
+        d = self._spool_dir()
+        if d is None or self.prints is None or not d.exists():
+            return 0
+        n = 0
+        for f in sorted(d.glob("*.json")):
+            try:
+                job = json.loads(f.read_text())
+            except (OSError, ValueError) as e:
+                self._err(f"spool {f.name}: unreadable ({e}); left for a person")
+                continue
+            try:
+                for seq, batch in job.get("batches") or []:
+                    self.prints.add_prints(job["play_id"], seq, batch)
+                r = self._store_close(job, lambda fn, *a: fn(*a))
+            except Unavailable:
+                return n
+            except Rejected as e:
+                self._err(f"spool: play {job['play_id']} refused by the store ({e}); dropped")
+                f.unlink(missing_ok=True)
+                continue
+            f.unlink(missing_ok=True)
+            n += 1
+            self.log(f"identifier: play {job['play_id']} stored late from the spool: {r.get('status')}")
+        return n
 
     def _write_state(self, doc):
         tmp = self.side_state.with_name(self.side_state.name + ".tmp")
@@ -1137,7 +1201,9 @@ class Live:
         return self.data / "resume.json" if self.data else None
 
     def suspend(self):
-        """Shutdown mid-side: save what a restart needs to carry on with the same play."""
+        """Shutdown mid-side: save what a restart needs to carry on with the same play. The prints still queued get
+        SUSPEND_FLUSH_S to reach the store, outside the lock (nothing waits on the network holding it); what didn't
+        goes into the resume file and is sent first when the play resumes."""
         f = self._resume_file()
         if f is None or self.mode != "live":
             return
@@ -1148,7 +1214,6 @@ class Live:
             if p is None or p.id is None or getattr(p, "unstored", False):
                 return
             self._flush_start()
-            p.building.flush(wait=True)
             m = self.matcher
             st = {"saved": self.clock(), "key": p.key, "play_id": p.id, "started": p.started, "t": self.play_t(),
                   "marks": p.marks, "cuts": p.cuts, "index": p.index, "how": p.how, "announced": p.announced,
@@ -1158,9 +1223,18 @@ class Live:
                               "not_this": sorted(m.not_this), "starts": m.starts,
                               "late_checked": sorted(m.late_checked), "misfit_at": m.misfit_at,
                               "misfit_title": m.misfit_title}}
-            f.write_text(json.dumps(st))
-            self.log(f"identifier: play {p.id} suspended at {st['t']:.0f}s "
-                     f"(resumable for {self.cfg['resume_max_gap']:.0f}s)")
+            building = p.building
+            if not self.sync_prints:
+                building._queue()             # everything heard so far, in batches, before the lock is let go
+        try:
+            building.stop(timeout=None if self.sync_prints else SUSPEND_FLUSH_S)
+        except Unavailable as e:
+            self._err(f"suspending play {p.id}: {e}")
+        st["unsent"] = building.left()
+        f.write_text(json.dumps(st))
+        self.log(f"identifier: play {p.id} suspended at {st['t']:.0f}s "
+                 f"(resumable for {self.cfg['resume_max_gap']:.0f}s"
+                 + (f"; {len(st['unsent'])} batch(es) of prints to send first" if st["unsent"] else "") + ")")
 
     def _resume(self):
         f = self._resume_file()
@@ -1189,6 +1263,10 @@ class Live:
         p.engine = self.engine_make(round(pt / (128 / 16000)))
         p.building = Building(self.prints, p.id, p.engine.step_s, next_seq=r["next_seq"], sync=self.sync_prints,
                               log=self.log)
+        try:
+            p.building.requeue([(seq, b) for seq, b in st.get("unsent") or [] if seq >= r["next_seq"]])
+        except (Unavailable, Rejected) as e:
+            self._err(f"resuming play {p.id}: prints saved at shutdown not stored ({e})")
         p.marks, p.cuts, p.index, p.how, p.announced = st["marks"], st["cuts"], st["index"], st["how"], st["announced"]
         self.play = p
         self._reset_side()
@@ -1210,8 +1288,12 @@ class Live:
 
     # ---------- background ----------
     def flush(self):
-        """Background: deliver queued events and the identification log."""
+        """Background: deliver queued events and the identification log; send spooled closes."""
         sent = self.feed_out.flush()
+        try:
+            self.send_spool()
+        except Exception as e:                           # never let the spool stop the feed
+            self._err(f"spool: {type(e).__name__}: {e}")
         if self.idlog and self.prints is not None:
             with self.lock:
                 batch, self.idlog = self.idlog[:500], self.idlog[500:]
