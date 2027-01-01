@@ -23,6 +23,7 @@ from .client import Api
 from .guard import Backoff, Guard, Sessions, passphrase_ok
 
 COOKIE = "ns_console"
+CSRF_HEADER = "X-CSRF-Token"      # an upload's CSRF token (its body is the photo, so no form field): never the URL
 BODY_MAX = 4096
 # a component's action (runComponentAction at that component's URL; the console's own card answers in-process)
 COMPONENT_ACTION = (r"/components/(?P<name>[a-z][a-z0-9-]{0,39})/(?P<action>[a-z][a-z0-9-]{0,39})", "runComponentAction")
@@ -174,13 +175,18 @@ def make_handler(con):
                 return False
             return True
 
+        def cookie(self, value, max_age):
+            """The session cookie; Secure when the browser came over HTTPS (through a trusted proxy)."""
+            https = con.guard.https(self.client_address[0], dict(self.headers.items()))
+            return f"{COOKIE}={value}; HttpOnly; SameSite=Strict; Path=/; Max-Age={max_age}" + ("; Secure" if https else "")
+
         def session(self):
             c = SimpleCookie(self.headers.get("Cookie") or "")
             self.sid = c[COOKIE].value if COOKIE in c else None
             s = con.sessions.get(self.sid)
             self.renew_cookie = None
             if s and s.pop("renew", False):
-                self.renew_cookie = f"{COOKIE}={self.sid}; HttpOnly; SameSite=Strict; Path=/; Max-Age={con.sessions.ttl}"
+                self.renew_cookie = self.cookie(self.sid, con.sessions.ttl)
             return s
 
         def _form(self):
@@ -272,26 +278,26 @@ def make_handler(con):
             path = self.path
             if not self._same_origin():
                 return self.send(403, "Cross-origin request refused")
-            fn, m = self._route("UPLOAD", path)                # a raw body (a photo): the part checks the session
+            fn, m = self._route("UPLOAD", path)   # a raw body (a photo): the part checks the session and CSRF_HEADER
             if fn:
                 return fn(self, m)
             f = self._form()
             if f is None:
                 return self.send(413, "Too large")
             if path == "/login":
-                if con.backoff.blocked(self.ip):
+                who = httpio.net_key(self.ip)                  # an IPv6 /64 counts as one: one host, many addresses
+                if con.backoff.blocked(who):
                     return self.send(429, pages.login(con.title, "Too many tries; wait a minute."))
                 if not passphrase_ok(f.get("passphrase"), con.passphrase):
-                    con.backoff.fail(self.ip)
+                    con.backoff.fail(who)
                     return self.send(401, pages.login(con.title, "That's not it."))
-                con.backoff.ok(self.ip)
+                con.backoff.ok(who)
                 sid = con.sessions.create()
-                cookie = f"{COOKIE}={sid}; HttpOnly; SameSite=Strict; Path=/; Max-Age={con.sessions.ttl}"
-                return self.go(con.home(), cookie)
+                return self.go(con.home(), self.cookie(sid, con.sessions.ttl))
             self.s = s = self.session()
             if path == "/logout":
                 con.sessions.drop(self.sid)
-                return self.go("/login", f"{COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0")
+                return self.go("/login", self.cookie("", 0))
             if not s:
                 return self.go("/login")
             if not con.sessions.csrf_ok(s, f.get("csrf")):

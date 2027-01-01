@@ -23,8 +23,8 @@ CSS = """<style>.icrops{display:flex;gap:.5em;flex-wrap:wrap}.icrop{display:flex
 JS = """<script>(()=>{const st=document.getElementById('iupst');
 async function send(files){const csrf=document.getElementById('iup').dataset.csrf;let n=0,bad=0;
 for(const f of files){n++;st.textContent='Sending '+n+' of '+files.length+'…';
-try{const r=await fetch('/intake/photos?csrf='+encodeURIComponent(csrf),{method:'POST',credentials:'same-origin',
-headers:{'Content-Type':f.type||'image/jpeg'},body:f});const j=await r.json().catch(()=>({}));if(!r.ok){bad++;nsToast(j.error||('upload: '+r.status),true)}}
+try{const r=await fetch('/intake/photos',{method:'POST',credentials:'same-origin',
+headers:{'Content-Type':f.type||'image/jpeg','X-CSRF-Token':csrf},body:f});const j=await r.json().catch(()=>({}));if(!r.ok){bad++;nsToast(j.error||('upload: '+r.status),true)}}
 catch(_){bad++;nsToast('upload failed: check the connection',true)}}
 st.textContent=bad?bad+' of '+files.length+' failed':files.length+' sent: reading…';await nsLive();poll()}
 for(const id of ['icam','ipick'])document.getElementById(id).addEventListener('change',ev=>{const fs=[...ev.target.files];ev.target.value='';if(fs.length)send(fs)});
@@ -251,9 +251,10 @@ def upload(h, m):
     """One photo, as the raw body (the page sends each file as it is): -> uploadIntakePhoto."""
     import json
     from needlestack import httpio
+    from needlestack.console.server import CSRF_HEADER
     s = h.session()
     q = urllib.parse.parse_qs(urllib.parse.urlsplit(h.path_qs).query)
-    if not s or not h.con.sessions.csrf_ok(s, (q.get("csrf") or [""])[0]):
+    if not s or not h.con.sessions.csrf_ok(s, h.headers.get(CSRF_HEADER) or ""):   # a header: never in a URL or log
         return h.send(403, json.dumps({"error": "log in again (stale page)"}), "application/json")
     data, bad = httpio.read_body(h, UPLOAD_MAX)
     if bad or not data:

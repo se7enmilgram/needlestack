@@ -104,7 +104,8 @@ def test_review_photos_carry_the_item_and_intake_leaves_them_out(console, monkey
                         (202, {"photo_id": 89, "status": "queued", "reader": "fake"}))
     import http.client
     c = http.client.HTTPConnection("127.0.0.1", console.server_port, timeout=5)
-    c.request("POST", f"/intake/photos?csrf={tok}&review=q-13", b"\xff\xd8\xff photo", {"Cookie": console.cookie, "Content-Type": "image/jpeg"})
+    c.request("POST", "/intake/photos?review=q-13", b"\xff\xd8\xff photo",
+              {"Cookie": console.cookie, "Content-Type": "image/jpeg", "X-CSRF-Token": tok})
     r = c.getresponse()
     assert r.status == 202 and sent == [("uploadIntakePhoto", {"review": "q-13"})]
     _, _, body = console.req("GET", "/intake")

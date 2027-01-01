@@ -264,6 +264,31 @@ def test_login_cookie_and_backoff(console):
     assert st == 429                                              # even the right one, while locked
 
 
+def test_the_cookie_is_secure_behind_a_trusted_https_proxy(tmp_path):
+    with rig(tmp_path, console={"allow": ["127.0.0.0/8"], "trusted_proxies": ["127.0.0.0/8"],
+                                "plan_file": str(tmp_path / "plan.json")}) as c:
+        h = c.login()
+        assert "Secure" not in h["Set-Cookie"]                    # plain HTTP: a Secure cookie would never come back
+        st, h, _ = c.req("POST", "/login", {"passphrase": "open sesame"},
+                         {"X-Forwarded-Proto": "https", "X-Forwarded-For": "127.0.0.9"})
+        assert st == 303 and h["Set-Cookie"].endswith("; Secure")
+    g = Guard(["private"], ["10.0.0.0/8"])
+    assert g.https("10.0.0.1", {"X-Forwarded-Proto": "https"})
+    assert not g.https("192.168.1.5", {"X-Forwarded-Proto": "https"})   # not our proxy: not believed
+    assert not g.https("10.0.0.1", {"X-Forwarded-Proto": "http"})
+
+
+def test_login_backoff_counts_an_ipv6_64_as_one(tmp_path):
+    with rig(tmp_path, console={"allow": ["::/0"], "trusted_proxies": ["127.0.0.0/8"],
+                                "plan_file": str(tmp_path / "plan.json")}) as c:
+        for i in range(5):                                        # five addresses, one /64
+            c.req("POST", "/login", {"passphrase": "nope"}, {"X-Forwarded-For": f"2001:db8:1:2::{i + 1:x}"})
+        st, _, _ = c.req("POST", "/login", {"passphrase": "open sesame"}, {"X-Forwarded-For": "2001:db8:1:2::99"})
+        assert st == 429
+        st, _, _ = c.req("POST", "/login", {"passphrase": "open sesame"}, {"X-Forwarded-For": "2001:db8:1:3::1"})
+        assert st == 303                                          # another network isn't locked out
+
+
 def test_requests_page_shows_the_queue_escaped(console):
     console.login()
     st, h, body = console.req("GET", "/requests")

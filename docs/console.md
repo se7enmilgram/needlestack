@@ -11,8 +11,11 @@ Run: `python -m needlestack.console.server [--listen 0.0.0.0:8090]`; configured 
 The console is a **shell** around **parts**. The shell (`needlestack/console/`) owns:
 
 - who may ask (`[console] allow`, `trusted_proxies`: anyone else gets a bare 404), the login
-  (`NEEDLESTACK_CONSOLE_PASSPHRASE`, or the admin token; a back-off after five wrong tries), sessions (`sessions.json`
-  beside `plan_file`, hashed; sliding `session_hours`), same-origin and CSRF checks on every POST;
+  (`NEEDLESTACK_CONSOLE_PASSPHRASE`, or the admin token; a back-off after five wrong tries from one address, an
+  IPv6 /64 counting as one), sessions (`sessions.json` beside `plan_file`, hashed; sliding `session_hours`; the
+  cookie is `HttpOnly; SameSite=Strict`, plus `Secure` when a trusted proxy says `X-Forwarded-Proto: https`),
+  same-origin and CSRF checks on every POST (a form's `csrf` field; an upload, whose body is the photo, sends it as
+  the `X-CSRF-Token` header: never in the URL, where logs and history keep it);
 - the layout and nav (`pages.page`), and the rendering toolkit every part uses (`pages.py`: `e()` escaping, `_btn` /
   `_choice` forms, `_act` action URLs, times and lengths, the CSS and the page scripts);
 - the **Components page**: every configured component's heartbeat, active state, details and actions

@@ -59,6 +59,12 @@ class Guard:
             ip = fwd.split(",")[-1].strip()           # the address our trusted proxy saw
         return str(self._norm(ip)) if self._in(ip, self.allow) else None
 
+    def https(self, peer, headers):
+        """The browser reached us over HTTPS: a trusted proxy (TLS ends there) says X-Forwarded-Proto: https. The
+        console itself speaks plain HTTP, so nothing else can."""
+        proto = next((v for k, v in headers.items() if k.lower() == "x-forwarded-proto"), None)
+        return bool(proto) and proto.split(",")[0].strip().lower() == "https" and self._in(peer, self.proxies)
+
 
 class Sessions:
     """Login sessions. `path`: kept there too (JSON, mode 600), so a restart doesn't log anyone out; only a hash of
@@ -120,7 +126,8 @@ class Sessions:
 
 
 class Backoff:
-    """After `limit` wrong passphrases from one address, refuse logins from it for `lock_s`."""
+    """After `limit` wrong passphrases from one network, refuse logins from it for `lock_s`. The key is the caller's
+    (httpio.net_key: an IPv6 /64, so one host's many addresses count as one)."""
     def __init__(self, limit=5, lock_s=60, clock=time.monotonic):
         self.limit, self.lock_s, self.clock, self._f = limit, lock_s, clock, {}
 

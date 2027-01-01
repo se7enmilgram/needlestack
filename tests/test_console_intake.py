@@ -81,20 +81,24 @@ def test_photos_are_sent_as_they_are_with_the_session_and_csrf(console, monkeypa
         seen.update(op=op_id, n=len(data), ctype=ctype)
         return 202, {"photo_id": 4, "status": "queued", "reader": "openai_compat"}
     monkeypatch.setattr(S.Api, "send_raw", send_raw)
-    st, _, _ = console.req("POST", "/intake/photos?csrf=x", None)
+    st, _, _ = console.req("POST", "/intake/photos", None, {"X-CSRF-Token": "x"})
     assert st == 403                                                # not logged in
     console.login()
     tok = console.csrf()
-    st, h, body = _raw(console, "/intake/photos?csrf=" + urllib.parse.quote(tok), b"\xff\xd8\xff\xe0fakejpeg", "image/jpeg")
+    st, h, body = _raw(console, "/intake/photos", b"\xff\xd8\xff\xe0fakejpeg", "image/jpeg", tok)
     assert st == 202 and json.loads(body)["photo_id"] == 4 and seen == {"op": "uploadIntakePhoto", "n": 12, "ctype": "image/jpeg"}
-    assert _raw(console, "/intake/photos?csrf=wrong", b"x", "image/jpeg")[0] == 403
+    assert _raw(console, "/intake/photos", b"x", "image/jpeg", "wrong")[0] == 403
+    assert _raw(console, "/intake/photos?csrf=" + urllib.parse.quote(tok), b"x", "image/jpeg")[0] == 403   # never the URL
+    from needlestack.intake import console as IC
+    assert "?csrf=" not in IC.JS and "X-CSRF-Token" in IC.JS                           # the page sends the header
 
 
-def _raw(console, path, data, ctype):  # noqa: F811
+def _raw(console, path, data, ctype, csrf=None):  # noqa: F811
     """POST a raw body to the rig's console (its req() form-encodes)."""
     import http.client
     c = http.client.HTTPConnection("127.0.0.1", console.server_port, timeout=5)
-    c.request("POST", path, data, {"Content-Type": ctype, "Cookie": console.cookie or ""})
+    c.request("POST", path, data, {"Content-Type": ctype, "Cookie": console.cookie or "",
+                                   **({"X-CSRF-Token": csrf} if csrf else {})})
     r = c.getresponse()
     return r.status, dict(r.getheaders()), r.read().decode()
 

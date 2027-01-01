@@ -23,8 +23,8 @@ CSS = """<style>.lk{margin:.5em 0;padding:.45em .7em;border-left:3px solid #386;
 JS = """<script>(()=>{
 document.addEventListener('change',async ev=>{const i=ev.target;if(!i.matches||!i.matches('input.lkshot'))return;
 const f=i.files[0];i.value='';if(!f)return;const st=i.closest('.card').querySelector('.lkst');if(st)st.textContent='Sending the photo…';
-try{const r=await fetch('/intake/photos?csrf='+encodeURIComponent(i.dataset.csrf)+'&review='+encodeURIComponent(i.dataset.review),
-{method:'POST',credentials:'same-origin',headers:{'Content-Type':f.type||'image/jpeg'},body:f});const j=await r.json().catch(()=>({}));
+try{const r=await fetch('/intake/photos?review='+encodeURIComponent(i.dataset.review),
+{method:'POST',credentials:'same-origin',headers:{'Content-Type':f.type||'image/jpeg','X-CSRF-Token':i.dataset.csrf},body:f});const j=await r.json().catch(()=>({}));
 if(!r.ok){nsToast(j.error||('upload: '+r.status),true);if(st)st.textContent='';return}
 if(st){st.textContent='Reading the photo…';st.setAttribute('data-busy','')}poll(true)}catch(_){nsToast('upload failed: check the connection',true)}});
 document.addEventListener('input',ev=>{const f=ev.target.form;if(f&&f.closest('#live'))f.dataset.dirty='1'});
