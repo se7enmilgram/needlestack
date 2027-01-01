@@ -96,8 +96,8 @@
         },
         "public": {
           "type": "string",
-          "default": "http://public:8094",
-          "description": "The public component (its status: ha's heartbeat says whether it's red)."
+          "default": "http://public:8095",
+          "description": "The public component's status port (8095: /component/*; its site and live API answer on 8094). ha's heartbeat, the console and `needlestack status` ask it."
         },
         "recorder": {
           "type": "string",

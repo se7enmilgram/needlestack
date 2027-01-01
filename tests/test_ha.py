@@ -157,6 +157,6 @@ def test_each_webhook_that_is_set_turns_its_output_on(monkeypatch):
     got = sinks_from(cfg, log=lambda *a: None, start_threads=False)
     assert [s.name for s in got] == ["ha now playing", "ha presence heartbeat"]
     assert got[0].url == "http://ha.example/api/webhook/now" and got[0].site == "https://site.example/vinyl/"
-    assert got[1].status_url == "http://public:8094/component/status" and got[1].every_s == 60
+    assert got[1].status_url == "http://public:8095/component/status" and got[1].every_s == 60
     assert sinks_from(vc.load_config({"ha": {"enabled": True}}), start_threads=False) == []
     assert main(["--listen", ""]) == 0                                       # off by default: says so and exits

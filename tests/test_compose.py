@@ -53,7 +53,8 @@ def test_default_ports_match_the_config_defaults():
     urls = vc.load_config({})["urls"]
     for name, port in DEFAULT_PORTS.items():
         if name.replace("-", "_") in urls:                   # the console is nobody's dependency: no URL
-            assert urllib.parse.urlsplit(urls[name.replace("-", "_")]).port == port
+            status = MANIFESTS[name]["run"].get("url_port", port)    # public: its status port (/component/*)
+            assert urllib.parse.urlsplit(urls[name.replace("-", "_")]).port == status
 
 
 def test_the_console_never_sees_the_components_data_and_has_its_own_profile():
