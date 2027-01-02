@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from needlestack.setup import SetupCheckFailed
+from needlestack.setup import Answer, SetupCheckFailed
 
 
 def olaf_suggest(ctx):
@@ -33,7 +33,19 @@ def olaf_dir(value, ctx, build=None):
     """The directory must hold Olaf's library and cffi module; setup offers to build the pinned commit there (decision 103)."""
     if not value:
         return "no Olaf yet: the identifier can't make prints until it's set (docs/identifier.md)"
+    given = value
+    if "{data}" in value:
+        if ctx is None:
+            raise SetupCheckFailed(f"{value}: {{data}} is the data directory, which only setup knows: give the full path")
+        value = value.replace("{data}", str(ctx.paths.data))
+    note = _olaf_dir(value, ctx, build)
+    return note if value == given else Answer(value, note)
+
+
+def _olaf_dir(value, ctx, build):
     d = Path(value).expanduser()
+    if not d.is_absolute():                            # a unit runs in /, setup wherever it was started: never relative
+        raise SetupCheckFailed(f"{value} is a relative path: give the full path (e.g. {_example(ctx)})")
     if not _has_build(d):
         if ctx is None:
             raise SetupCheckFailed(f"{value} has no Olaf build (libolaf + olaf_cffi): "
@@ -43,6 +55,10 @@ def olaf_dir(value, ctx, build=None):
             return dry
     commit = d / "COMMIT"
     return f"Olaf {commit.read_text().strip()[:12]}" if commit.is_file() else "Olaf found (no COMMIT file names its version)"
+
+
+def _example(ctx):
+    return str(ctx.paths.data / "olaf") if ctx is not None else "~/.local/share/needlestack/olaf"
 
 
 def _build(d, ctx, build=None):

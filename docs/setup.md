@@ -254,8 +254,8 @@ The contract tests ([`tests/test_setup.py`](../tests/test_setup.py)) check that:
 [`examples/minimal-offline.answers.toml`](../examples/minimal-offline.answers.toml) is a whole install's worth
 ([minimal.md](minimal.md)). Ids: a config key (`site.title`; a table-list takes the whole list), a secret's env name (`NEEDLESTACK_DISCOGS_TOKEN`; a list for a secret-list
 prefix such as `NEEDLESTACK_WEBHOOK_`), `role`, `component:NAME` (true/false), `url:NAME`, `test:NAME.ID`,
-`apt`, and a check's own yes/no such as `identifier.olaf_dir:build` (build Olaf without asking). `{data}` in a text
-answer is the data directory (`"identifier.olaf_dir" = "{data}/olaf"`). A question answered in the file is not shown
+`apt`, and a check's own yes/no such as `identifier.olaf_dir:build` (build Olaf without asking). `{data}` in an
+answer is the data directory (`"identifier.olaf_dir" = "{data}/olaf"`), in lists and tables too, and typed at a prompt. A question answered in the file is not shown
 with its help lines (they are for a person at the prompt).
 
 ```toml

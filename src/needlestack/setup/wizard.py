@@ -92,8 +92,8 @@ def pip_install(paths, *args):
 class IO:
     """Answers come from --answers (by id), then --yes (the default), then a line of input."""
 
-    def __init__(self, yes=False, answers=None, inp=None, out=None):
-        self.yes, self.answers = yes, dict(answers or {})
+    def __init__(self, yes=False, answers=None, inp=None, out=None, data=None):
+        self.yes, self.answers, self.data = yes, dict(answers or {}), data
         self.inp, self.out = inp or sys.stdin, out or sys.stdout
         self.bold = hasattr(self.out, "isatty") and self.out.isatty()
 
@@ -131,7 +131,7 @@ class IO:
         if self.yes:
             return default
         v = self._line(f"  {prompt} [{default}]: " if default != "" else f"  {prompt}: ")
-        return v if v != "" else default
+        return expand_data(v, self.data) if v != "" else default
 
     def secret(self, id, prompt):
         if id in self.answers:
@@ -1152,15 +1152,26 @@ def status(mans, state, cfg, secrets, paths, io, probe=None):
 
 # ---------- main ----------
 
+def expand_data(v, data):
+    """`{data}` in an answer (text, or inside a list or a table, at any depth) is this install's data directory."""
+    if data is None:
+        return v
+    if isinstance(v, str):
+        return v.replace("{data}", str(data))
+    if isinstance(v, list):
+        return [expand_data(x, data) for x in v]
+    if isinstance(v, dict):
+        return {k: expand_data(x, data) for k, x in v.items()}
+    return v
+
+
 def _load_answers(path, data=None):
-    """Answers by id. `{data}` in a text answer is this install's data directory (identifier.olaf_dir = "{data}/olaf")."""
+    """Answers by id. `{data}` in an answer is this install's data directory (identifier.olaf_dir = "{data}/olaf"),
+    in nested tables and lists too."""
     if not path:
         return {}
     text = Path(path).read_text()
-    answers = json.loads(text) if path.endswith(".json") else tomllib.loads(text)
-    if data is not None:
-        answers = {k: v.replace("{data}", str(data)) if isinstance(v, str) else v for k, v in answers.items()}
-    return answers
+    return expand_data(json.loads(text) if path.endswith(".json") else tomllib.loads(text), data)
 
 
 def parser():
@@ -1183,7 +1194,7 @@ def parser():
 def main(argv=None, inp=None, out=None, env=None):
     a = parser().parse_args(argv)
     paths = Paths(a.config, env)
-    io = IO(a.yes, _load_answers(a.answers, paths.data), inp, out)
+    io = IO(a.yes, _load_answers(a.answers, paths.data), inp, out, data=paths.data)
     paths.offline = paths.offline or a.offline
     if a.wheels:
         paths.wheels = Path(a.wheels).expanduser().resolve()
