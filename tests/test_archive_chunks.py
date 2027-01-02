@@ -271,3 +271,22 @@ def test_export_runs_its_on_change_hook_only_when_files_changed(tmp_path):
     ex = Exporter(tmp_path / "lib", log=lambda *a: None) if "log" in Exporter.__init__.__code__.co_varnames else Exporter(tmp_path / "lib")
     ex.run([], {"albums": []}, on_change=f"echo ran >> {hook}")
     assert not hook.exists()                                              # nothing written: Plex isn't bothered
+
+
+def test_a_cut_short_file_never_overwrites_a_numbered_partial(tmp_path):
+    """Every c9NN taken but one below the clock's starting point: that one is used. All taken: kept under its own
+    name. Never over another file."""
+    spool = tmp_path / "spool"
+    spool.mkdir()
+    for k in range(900, 1000):
+        if k != 905:
+            (spool / f"take-12.c{k}.flac").write_bytes(b"old %d" % k)
+    (spool / "take-12.flac.part").write_bytes(b"cut short")
+    Recorder(spool, writer=Writer, log=lambda *a: None, clock=lambda: 1050.0)    # starts looking at c950
+    assert (spool / "take-12.c905.flac").read_bytes() == b"cut short"
+    (spool / "take-12.flac.part").write_bytes(b"again")
+    logs = []
+    Recorder(spool, writer=Writer, log=logs.append, clock=lambda: 1050.0)
+    assert all((spool / f"take-12.c{k}.flac").read_bytes() == b"old %d" % k for k in range(900, 1000) if k != 905)
+    (kept,) = spool.glob("take-12.kept-*.flac")
+    assert kept.read_bytes() == b"again" and not list(spool.glob("*.part")) and "all taken" in logs[0]

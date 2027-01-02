@@ -234,7 +234,8 @@ chunk length:
 - **A recorder restart mid-take** leaves the file it was writing as a `.part`. At start the recorder finishes each
   one it finds in the spool under a chunk name instead of writing over it: the chunk number it had (chunk mode; the
   take's new chunks number on after it and after any of its chunks still in the spool), or a numbered partial
-  `take-T.c9NN.flac` (one FLAC per take). The take carries on in new files; its manifest names only those. Nothing
+  `take-T.c9NN.flac` (one FLAC per take; any free one, never a taken one; with c900..c999 all taken it's kept as
+  `take-T.kept-….flac`, which nothing deletes). The take carries on in new files; its manifest names only those. Nothing
   claims the earlier audio, so the mover ships it (a manifest never waits for it) and the keeper moves it to the
   archive's trash as an orphan chunk after 6 hours, where it can still be fetched back. The log says which file.
 
