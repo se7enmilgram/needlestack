@@ -31,7 +31,6 @@ import re
 import secrets as _secrets
 import subprocess
 import sys
-import tempfile
 import tomllib
 import urllib.parse
 from pathlib import Path
@@ -39,6 +38,7 @@ from pathlib import Path
 import tomlkit
 
 import needlestack.contracts as vc
+from needlestack import durable, envfile
 from needlestack import setup as S
 
 HEADER = ("needlestack.toml, kept by `needlestack setup` (docs/setup.md). Edit freely: setup changes only the keys it\n"
@@ -65,14 +65,10 @@ class Paths:
         self.asound = Path(env.get("NEEDLESTACK_ASOUND_CONF") or "/etc/asound.conf")      # decision 108 (tests move it)
 
 
-def _atomic(path, text, mode=None):
+def _atomic(path, text, mode=0o600):
+    """Written beside, fsynced and renamed into place (needlestack.durable): a power cut leaves the old file or the new."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
-    with os.fdopen(fd, "w") as f:
-        f.write(text)
-    if mode is not None:
-        os.chmod(tmp, mode)
-    os.replace(tmp, path)
+    durable.write_text(path, text, mode=mode)
 
 
 def pip_index(paths):
@@ -92,8 +88,8 @@ def pip_install(paths, *args):
 class IO:
     """Answers come from --answers (by id), then --yes (the default), then a line of input."""
 
-    def __init__(self, yes=False, answers=None, inp=None, out=None):
-        self.yes, self.answers = yes, dict(answers or {})
+    def __init__(self, yes=False, answers=None, inp=None, out=None, data=None):
+        self.yes, self.answers, self.data = yes, dict(answers or {}), data
         self.inp, self.out = inp or sys.stdin, out or sys.stdout
         self.bold = hasattr(self.out, "isatty") and self.out.isatty()
 
@@ -131,7 +127,7 @@ class IO:
         if self.yes:
             return default
         v = self._line(f"  {prompt} [{default}]: " if default != "" else f"  {prompt}: ")
-        return v if v != "" else default
+        return expand_data(v, self.data) if v != "" else default
 
     def secret(self, id, prompt):
         if id in self.answers:
@@ -166,14 +162,12 @@ def _show(v):
 # ---------- secrets.env ----------
 
 class Secrets:
+    """secrets.env, read and written by systemd's EnvironmentFile= rules (needlestack.envfile): a value with a quote,
+    a space, $, # or a backslash reads back exactly, and nothing sources it with a shell."""
+
     def __init__(self, path):
         self.path = path
-        self.d = {}
-        if path.is_file():
-            for line in path.read_text().splitlines():
-                if "=" in line and not line.lstrip().startswith("#"):
-                    k, _, v = line.partition("=")
-                    self.d[k.strip()] = v
+        self.d = envfile.load(path)
         self.original = dict(self.d)
 
     def get(self, name):
@@ -181,13 +175,16 @@ class Secrets:
 
     def set(self, name, value):
         if value:
+            why = envfile.bad_value(value)
+            if why:
+                raise ValueError(f"{name}: {why}")
             self.d[name] = value
         else:
             self.d.pop(name, None)
 
     def save(self):
         if self.d != self.original or not self.path.exists():
-            _atomic(self.path, "".join(f"{k}={v}\n" for k, v in self.d.items()), 0o600)
+            _atomic(self.path, envfile.dumps(self.d), 0o600)
         os.chmod(self.path, 0o600)
 
 
@@ -282,6 +279,7 @@ class Ctx:
         self.here = set()
         self.role = "single"
         self.system_files = []                       # (file in the config dir, where it goes): installed with the units
+        self.pending = {}                            # a name a queued system file defines -> what to use until then
 
     def system_file(self, name, text, dest):
         """Queue `text` for `dest` (outside the config dir): written to <conf>/<name> now, installed at the end."""
@@ -574,6 +572,9 @@ def _ask_secret(ask, cfg, secrets, io, ctx):
         if have and key:
             cfg.set(key, ref)
         return
+    if envfile.bad_value(v):
+        io.warn(f"not saved: {envfile.bad_value(v)} (a secret is one line)")
+        return
     ok, note = _checked(ask, v, ctx)
     if not ok:
         io.warn(f"not saved: {note}")
@@ -607,6 +608,9 @@ def _ask_secret_list(ask, cfg, secrets, io, ctx):
         io.note("removed")
     n = 1 + max([int(m.group(1)) for k in kept if (m := re.search(r"_(\d+)$", k))] or [0])
     for v in new:
+        if envfile.bad_value(v):
+            io.warn(f"not added: {envfile.bad_value(v)} (a secret is one line)")
+            continue
         ok, note = _checked(ask, v, ctx)
         if not ok:
             io.warn(f"not added: {note}")
@@ -777,7 +781,9 @@ def shared_token(name, role, secrets, io):
         io.note("Every machine of this install uses the same one. If another machine is set up already, paste its")
         io.note(f"{name} (its secrets.env; `needlestack setup --status` shows a fingerprint to compare).")
         v = io.secret(name, "Token (Enter = make one here, then copy it to the others)").strip()
-        if v:
+        if v and envfile.bad_value(v):
+            io.warn(f"not saved: {envfile.bad_value(v)}; making one here instead")
+        elif v:
             secrets.set(name, v)
             io.note(f"saved (fingerprint {token_fingerprint(v)})")
             return
@@ -903,7 +909,7 @@ def write_own_env(mans, here, secrets, paths):
     for c in mans:
         own = (c.get("run") or {}).get("own_env")
         if own is not None and c["name"] in here:
-            _atomic(env_file(c, paths), "".join(f"{n}={secrets.get(n)}\n" for n in own if secrets.get(n)), 0o600)
+            _atomic(env_file(c, paths), envfile.dumps({n: secrets.get(n) for n in own if secrets.get(n)}), 0o600)
 
 
 def hardening(comp, cfg, paths):
@@ -1152,15 +1158,26 @@ def status(mans, state, cfg, secrets, paths, io, probe=None):
 
 # ---------- main ----------
 
+def expand_data(v, data):
+    """`{data}` in an answer (text, or inside a list or a table, at any depth) is this install's data directory."""
+    if data is None:
+        return v
+    if isinstance(v, str):
+        return v.replace("{data}", str(data))
+    if isinstance(v, list):
+        return [expand_data(x, data) for x in v]
+    if isinstance(v, dict):
+        return {k: expand_data(x, data) for k, x in v.items()}
+    return v
+
+
 def _load_answers(path, data=None):
-    """Answers by id. `{data}` in a text answer is this install's data directory (identifier.olaf_dir = "{data}/olaf")."""
+    """Answers by id. `{data}` in an answer is this install's data directory (identifier.olaf_dir = "{data}/olaf"),
+    in nested tables and lists too."""
     if not path:
         return {}
     text = Path(path).read_text()
-    answers = json.loads(text) if path.endswith(".json") else tomllib.loads(text)
-    if data is not None:
-        answers = {k: v.replace("{data}", str(data)) if isinstance(v, str) else v for k, v in answers.items()}
-    return answers
+    return expand_data(json.loads(text) if path.endswith(".json") else tomllib.loads(text), data)
 
 
 def parser():
@@ -1183,7 +1200,7 @@ def parser():
 def main(argv=None, inp=None, out=None, env=None):
     a = parser().parse_args(argv)
     paths = Paths(a.config, env)
-    io = IO(a.yes, _load_answers(a.answers, paths.data), inp, out)
+    io = IO(a.yes, _load_answers(a.answers, paths.data), inp, out, data=paths.data)
     paths.offline = paths.offline or a.offline
     if a.wheels:
         paths.wheels = Path(a.wheels).expanduser().resolve()

@@ -545,3 +545,36 @@ def test_share_link_page_audio_with_range_and_revoke(server):
     assert _req(server.port, "DELETE", f"/sessions/{server.sid}/share")[0] == 200
     assert _req(server.port, "GET", sh["path"], token=None)[0] == 404                   # revoked at once
     assert _req(server.port, "GET", sh["path"] + "/audio", token=None)[0] == 404
+
+
+def test_a_session_records_at_the_capture_rate(tmp_path, monkeypatch):
+    """A 48 kHz card (the K.O.-SIDEKICK kind): the tap sends [capture] sample_rate, and sessions took only 44100."""
+    cfg = vc.load_config({"sessions": {"dir": str(tmp_path / "sessions")}, "capture": {"sample_rate": 48000}})
+    svc = S.SessionService(cfg, source=lambda: iter(()), events=lambda since: {"events": []}, seq=lambda: 0,
+                           log=lambda *a: None)
+    assert svc.rate == 48000 and svc.bps == 48000 * 4
+    cmds = []
+
+    class P:
+        stdin = None
+    monkeypatch.setattr(S.subprocess, "Popen", lambda cmd, **k: cmds.append(cmd) or P())
+    svc.encoder(tmp_path / "part-1.mp3")
+    assert cmds[0][cmds[0].index("-ar") + 1] == "48000"
+    lo = S.Loudness(tmp_path / "l.f32", 48000)
+    lo.feed(bytes(48000 * 4))                                        # 1 s of silence at 48 kHz: 20 hops of 50 ms
+    assert len(lo.read()) == 20
+
+    class R:
+        def __init__(self, rate):
+            self.headers = {"X-Rate": str(rate), "X-Channels": "2", "X-Format": "s16le"}
+
+        def read(self, n):
+            return bytes(n)
+
+        def close(self):
+            pass
+    monkeypatch.setattr(S.urllib.request, "urlopen", lambda req, timeout=None: R(44100))
+    with pytest.raises(OSError, match="need 48000 Hz"):
+        next(S.http_source("http://cap/capture.pcm", None, 48000)())
+    monkeypatch.setattr(S.urllib.request, "urlopen", lambda req, timeout=None: R(48000))
+    assert len(next(S.http_source("http://cap/capture.pcm", None, 48000)())) == 48000 * 4 // 4

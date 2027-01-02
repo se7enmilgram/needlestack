@@ -8,7 +8,7 @@ console, as an alternative to filling a request at the turntable.
 
 | Piece | Runs on | Does |
 |---|---|---|
-| `needlestack.archive.recorder` | the capture host, inside the recorder component | Reads the same input as the stream encoder (through an ALSA `dsnoop` device, so both can read it), follows the identifier's side state, and writes one FLAC (16-bit, 44.1 kHz, stereo) and one manifest per take into a spool directory. |
+| `needlestack.archive.recorder` | the capture host, inside the recorder component | Reads the same input as the stream encoder (through an ALSA `dsnoop` device, so both can read it), follows the identifier's side state, and writes one FLAC (16-bit, stereo, at `[capture] sample_rate`) and one manifest per take into a spool directory. |
 | upload | the capture host | Any one-way copy of the spool into `<archive>/incoming`. With the archive on a share the capture host can mount, `needlestack.archive.mover` does it, inside the recorder component when `[recorder] incoming` is set (below); otherwise rsync with a write-only key. Manifests are written last, so a take whose manifest has arrived is complete. |
 | `needlestack.archive.keeper` | the archive host, inside the archive component | Files attributed takes under `masters/<record>/<side>/`, picks the best take of each side, marks the rest spare (or fill, when one holds songs the best take lacks) and deletes spares after a grace period. |
 | `needlestack.archive.export` | the archive host, inside the archive component | After each keeper run, writes the music library: one tagged FLAC per song from each side's best take ([below](#music-library-export-decisions-51-52)). |

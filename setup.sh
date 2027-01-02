@@ -96,9 +96,9 @@ fi
 mkdir -p "$HOME/.local/bin"
 cat > "$HOME/.local/bin/needlestack" <<W
 #!/bin/sh
-# needlestack CLI with this install's config and admin token (written by setup.sh)
-set -a; [ -f "$CONF/secrets.env" ] && . "$CONF/secrets.env"; set +a
-NEEDLESTACK_REPO="$REPO" NEEDLESTACK_VENV="$VENV" NEEDLESTACK_CONF_DIR="$CONF" NEEDLESTACK_CONFIG="$CONF/needlestack.toml" exec "$VENV/bin/needlestack" "\$@"
+# needlestack CLI with this install's config and admin token (written by setup.sh). The CLI reads secrets.env
+# itself (NEEDLESTACK_ENV_FILE, by systemd's rules): a shell never sources it.
+NEEDLESTACK_ENV_FILE="$CONF/secrets.env" NEEDLESTACK_REPO="$REPO" NEEDLESTACK_VENV="$VENV" NEEDLESTACK_CONF_DIR="$CONF" NEEDLESTACK_CONFIG="$CONF/needlestack.toml" exec "$VENV/bin/needlestack" "\$@"
 W
 chmod +x "$HOME/.local/bin/needlestack"
 case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) warn "add ~/.local/bin to your PATH (most shells do on next login)";; esac

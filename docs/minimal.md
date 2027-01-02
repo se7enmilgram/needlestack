@@ -32,8 +32,8 @@ this install, so nothing needs editing by hand afterwards:
 
 It also answers what has an obvious answer here: no apt (install the packages first, below), no capture encoder or
 session tap (so no capture service), prints backups in
-`<data>/prints/backup`, a 44100 Hz input, Olaf built in `<data>/olaf` (`{data}` in an answers file is the data
-directory), and a console that answers this machine and private networks (`loopback`, `private`). Party requests
+`<data>/prints/backup`, Olaf built in `<data>/olaf` (`{data}` in an answer is the data
+directory; the input's sample rate is the card's, read from it), and a console that answers this machine and private networks (`loopback`, `private`). Party requests
 aren't asked at all without public.
 
 Setup then asks only what only you know: the site's name and time zone, which input is the turntable (and whether to

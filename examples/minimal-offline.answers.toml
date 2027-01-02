@@ -35,9 +35,8 @@ apt = false
 # prints: daily backups in <data>/prints/backup (a path on another disk is better, if you have one)
 "prints.backup_dir" = ""
 
-# capture: the input's settings only; no encoder (nothing reads /encoded.mp3 without the stream) and no session tap
+# capture: the input's settings only (its sample rate is the card's: setup reads what it takes); no encoder (nothing reads /encoded.mp3 without the stream) and no session tap
 # (no sessions), so no capture service runs: the identifier opens the card itself
-"capture.sample_rate" = 44100
 "capture.encode" = false
 "capture.tap" = false
 

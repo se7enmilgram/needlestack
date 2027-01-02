@@ -30,6 +30,7 @@ data = "/home/pi/.local/share/needlestack/prints"
 
 [capture]
 device = "turntable"  # the card, shared through dsnoop in /etc/asound.conf (decision 108)
+sample_rate = 48000   # what the card takes (setup asks it: arecord --dump-hw-params)
 encode = false        # no MP3 encoder: nothing reads /encoded.mp3 without a stream
 tap = false           # no session tap: nothing reads /capture.pcm without sessions, so no capture service
 

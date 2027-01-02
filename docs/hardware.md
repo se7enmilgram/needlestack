@@ -46,9 +46,12 @@ What to check before you buy:
   and control the volume downstream (see 3). A device with a USB feed taken before the main volume doesn't need that.
 - **Input gain.** Cheap USB inputs often default to a gain that clips. Set it during setup's level test so the
   loudest passages stay below full scale. Clipping hurts identification more than a low level does.
-- **Sample rate.** 44.1 or 48 kHz, 16-bit or better, stereo. `[capture] sample_rate` must be one the device
-  supports ([config.md](config.md)). The recorder archives at that rate, and the identifier resamples for
-  fingerprinting, so prints made at 44.1 kHz still match after a move to a 48 kHz device.
+- **Sample rate.** 44.1 or 48 kHz, 16-bit or better, stereo. Setup asks the card what it takes
+  (`arecord --dump-hw-params`) and shares it at its own format and rate (a 48 kHz, 24-bit-only device such as the
+  K.O.-SIDEKICK is fine), preferring 48 kHz, and sets `[capture] sample_rate` to match ([config.md](config.md)).
+  Run setup while nothing uses the card, or it can't be asked. The recorder archives at that rate, and the identifier
+  resamples for fingerprinting, so prints made at 44.1 kHz still match after a move to a 48 kHz device. A listening
+  session on another machine needs the same `[capture] sample_rate` there.
 
 ### 2. A Linux host that keeps up in real time
 

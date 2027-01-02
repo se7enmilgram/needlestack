@@ -11,3 +11,5 @@ data
 console-data
 .env
 public.env
+archive
+sessions

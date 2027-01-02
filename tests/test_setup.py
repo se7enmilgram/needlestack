@@ -36,6 +36,20 @@ card 2: Device [USB Audio Device], device 0: USB Audio [USB Audio]
   Subdevices: 1/1
 card 3: CODEC [USB AUDIO  CODEC], device 0: USB Audio [USB Audio]
 """
+# What `arecord --dump-hw-params` says of a USB card that takes only 48 kHz, 24-bit (the K.O.-SIDEKICK kind).
+HW_48K_24 = """HW Params of device "hw:CARD=Device,DEV=0":
+--------------------
+ACCESS:  MMAP_INTERLEAVED RW_INTERLEAVED
+FORMAT:  S24_3LE
+SUBFORMAT:  STD
+SAMPLE_BITS: 24
+FRAME_BITS: 48
+CHANNELS: 2
+RATE: 48000
+PERIOD_TIME: (666 2730667)
+--------------------
+arecord: set_params:1343: Sample format non available
+"""
 
 
 def tone(path, amp, seconds=1.0, rate=44100):
@@ -262,6 +276,7 @@ def test_timezone():
 @pytest.fixture
 def box(tmp_path, monkeypatch):
     monkeypatch.setattr(audio, "_arecord_l", lambda: ARECORD_L)
+    monkeypatch.setattr(audio, "_dump_hw_params", lambda hw: HW_48K_24)       # never the real card
     monkeypatch.setattr(W, "missing_commands", lambda walk, which=None: {})
     monkeypatch.setattr(W, "not_installed", lambda names: [])     # offline with no wheelhouse: as if all installed
     home = tmp_path / "home"
@@ -299,7 +314,8 @@ def test_walk_through_a_one_machine_install(box):
     cfg = box.cfg()
     assert cfg["site"]["title"] == "Our Records" and cfg["capture"]["device"] == "turntable"      # shared (decision 108)
     conf = (box.conf / "asound.conf").read_text()
-    assert 'pcm "hw:CARD=Device,DEV=0"' in conf and "type dsnoop" in conf and "rate 44100" in conf
+    assert 'pcm "hw:CARD=Device,DEV=0"' in conf and "type dsnoop" in conf and "rate 48000" in conf   # the card's own
+    assert "format S24_3LE" in conf and "channels 2" in conf and cfg["capture"]["sample_rate"] == 48000
     assert "etc-asound.conf" in box.out and "install -m 644" in box.out           # installed with the units (dry run)
     assert cfg["catalog"]["lookups"] == ["musicbrainz", "discogs"] and cfg["urls"]["catalog"] == "http://127.0.0.1:8081"
     assert cfg["urls"]["public"] == "http://127.0.0.1:8095" and cfg["urls"]["stream"] == "http://127.0.0.1:8092/stream.mp3"
@@ -350,9 +366,9 @@ def test_one_component_later_adds_it(box):
 
 def test_a_wrong_answer_keeps_the_old_value(box):
     box(answers=SINGLE)
-    box("capture", answers={"capture.device": "9", "capture.sample_rate": "96000", "test:capture.level": False})
-    assert "there's no 9" in box.out and "isn't one of 44100, 48000" in box.out
-    assert box.cfg()["capture"] == {**box.cfg()["capture"], "device": "turntable", "sample_rate": 44100}
+    box("capture", answers={"capture.device": "9", "test:capture.level": False})
+    assert "there's no 9" in box.out
+    assert box.cfg()["capture"] == {**box.cfg()["capture"], "device": "turntable", "sample_rate": 48000}
     box("console", answers={"console.allow": "loopback, not-a-net"})
     assert "not saved" in box.out and box.cfg()["console"]["allow"] == ["loopback", "private"]
     box("catalog", answers={"catalog.lookups": "musicbrainz, myspace"})
