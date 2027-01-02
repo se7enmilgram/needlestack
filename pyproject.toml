@@ -28,7 +28,7 @@ version = { attr = "needlestack.__version__" }
 
 [tool.setuptools.packages.find]
 where = ["src"]
-namespaces = false   # packages are the directories with an __init__.py; the rest (page, contracts data) is package data
+namespaces = true    # data-only folders (the page, contracts data) are packages too, so setuptools packs them without warning
 
 # Every non-Python file the code reads at run time (tests/test_packaging.py checks this list covers them): each
 # component's setup manifest (decision 101), the shipped page (docs/page.md), and the contracts (schemas, OpenAPI,
