@@ -72,7 +72,7 @@ prompt = "Spool folder for takes being recorded (a RAM disk is fine; made if mis
 key = "recorder.incoming"
 kind = "text"
 prompt = "The archive's incoming folder, a mounted share (empty = something else ships the spool)"
-check = "needlestack.setup.checks:directory"
+check = "needlestack.archive.setup_checks:incoming_dir"
 
 [[component]]
 name = "archive"
@@ -88,7 +88,8 @@ run = { module = "needlestack.archive.server", port = 8089, writes = ["archive.r
 [[component.ask]]
 key = "archive.root"
 kind = "text"
-prompt = "Archive folder (holds incoming/ and masters/)"
+prompt = "Archive folder (holds incoming/ and masters/; an existing folder with no masters/ is made a new archive)"
+check = "needlestack.archive.setup_checks:archive_root"
 
 [[component.ask]]
 key = "archive.index"

@@ -133,6 +133,7 @@ def manifest(take, start, clipped=0, seconds=600.0, music=(10, 590), quality=0.5
 
 def drop(root, m):
     (root / "incoming").mkdir(parents=True, exist_ok=True)
+    (root / "masters").mkdir(exist_ok=True)              # an archive (keeper.missing)
     (root / "incoming" / m["audio"]["file"]).write_bytes(b"fLaC")
     (root / "incoming" / f"take-{m['take']}.json").write_text(json.dumps(m))
 
@@ -145,7 +146,7 @@ DAY = 86400
 
 
 def test_unclipped_beats_clipped_and_a_better_later_play_takes_over(tmp_path):
-    k = Keeper(tmp_path, validate=lambda m: vc.validate("archive", m), log=lambda *a: None)
+    k = Keeper(tmp_path, create=True, validate=lambda m: vc.validate("archive", m), log=lambda *a: None)
     drop(tmp_path, manifest(1, 1000, clipped=500, quality=0.9))
     drop(tmp_path, manifest(2, 2000, quality=0.4))
     k.run(now=3000)
@@ -159,12 +160,12 @@ def test_unclipped_beats_clipped_and_a_better_later_play_takes_over(tmp_path):
 def test_completeness_against_the_catalog_side_length(tmp_path):
     drop(tmp_path, manifest(1, 1000, music=(10, 400), quality=0.9))      # needle lifted early
     drop(tmp_path, manifest(2, 2000, music=(10, 590), quality=0.3))
-    Keeper(tmp_path, log=lambda *a: None).run(expected=lambda r, s: 580.0, now=3000)
+    Keeper(tmp_path, create=True, log=lambda *a: None).run(expected=lambda r, s: 580.0, now=3000)
     assert kept(tmp_path) == {"1": "spare", "2": "best"}
 
 
 def test_spares_are_pruned_after_the_grace_period_best_never(tmp_path):
-    k = Keeper(tmp_path, log=lambda *a: None)
+    k = Keeper(tmp_path, create=True, log=lambda *a: None)
     drop(tmp_path, manifest(1, 1000, quality=0.2))
     drop(tmp_path, manifest(2, 2000, quality=0.9))
     k.run(now=2000 + 10 * DAY, grace_days=30)
@@ -177,7 +178,7 @@ def test_spares_are_pruned_after_the_grace_period_best_never(tmp_path):
 
 
 def test_pending_takes_wait_then_follow_their_attribution(tmp_path):
-    k = Keeper(tmp_path, log=lambda *a: None)
+    k = Keeper(tmp_path, create=True, log=lambda *a: None)
     drop(tmp_path, manifest(5, 1000, status="pending"))
     r = k.run(now=1000 + 400 * DAY)
     assert r["waiting"] == 1 and (tmp_path / "incoming/take-5.flac").exists()     # never pruned while unknown
@@ -196,7 +197,7 @@ def test_score_orders_by_the_documented_priorities():
 # ---------- catalog changes after recording ----------
 
 def test_a_relabelled_take_moves_and_a_withdrawn_one_goes_back_to_incoming(tmp_path):
-    k = Keeper(tmp_path, log=lambda *a: None)
+    k = Keeper(tmp_path, create=True, log=lambda *a: None)
     drop(tmp_path, manifest(1, 1000, rid="local:1", side="A"))
     k.run(now=2000)
     k.run(index={"1": {"status": "labelled", "record_id": "rg:c0d18068-071d-3d83-a48b-f56813265684", "side": "B"}}, now=3000)
@@ -254,7 +255,7 @@ def test_a_quick_flip_keeps_the_closed_takes_status_and_gives_the_next_its_pre_r
 
 
 def test_rejected_takes_are_deleted_once_the_index_says_so(tmp_path):
-    k = Keeper(tmp_path, log=lambda *a: None)
+    k = Keeper(tmp_path, create=True, log=lambda *a: None)
     drop(tmp_path, manifest(17, 1000, status="unknown", seconds=16))
     r = k.run(index={"17": {"status": "rejected"}}, now=2000)
     names = sorted(f.name for f in (tmp_path / "incoming").iterdir())
@@ -262,7 +263,7 @@ def test_rejected_takes_are_deleted_once_the_index_says_so(tmp_path):
 
 
 def test_a_spare_holding_songs_the_best_take_lacks_is_kept_as_fill(tmp_path):
-    k = Keeper(tmp_path, validate=lambda m: vc.validate("archive", m), log=lambda *a: None)
+    k = Keeper(tmp_path, create=True, validate=lambda m: vc.validate("archive", m), log=lambda *a: None)
     starts = {"1": None, "2": 1, "3": 0, "4": None}                # take -> first song heard (None: can't tell)
     first = lambda rid, side, m: starts[m["take"]]
     drop(tmp_path, manifest(1, 1000, quality=0.2))                  # poor, start unknown
@@ -299,7 +300,7 @@ def test_first_song_comes_from_the_split_prediction():
 # ---------- overlong takes (a continuous set, a skip that ran on) ----------
 
 def test_a_take_too_long_for_its_side_is_not_filed(tmp_path):
-    k = Keeper(tmp_path, validate=lambda m: vc.validate("archive", m), log=lambda *a: None)
+    k = Keeper(tmp_path, create=True, validate=lambda m: vc.validate("archive", m), log=lambda *a: None)
     drop(tmp_path, manifest(1, 1000, seconds=2200, music=(5, 2130)))       # 35 min under a 4 min side
     r = k.run(now=2000, limit=lambda rid, side: 1.25 * 240 + 90)
     m = json.loads((tmp_path / "incoming/take-1.json").read_text())
@@ -310,7 +311,7 @@ def test_a_take_too_long_for_its_side_is_not_filed(tmp_path):
 
 
 def test_a_filed_take_found_overlong_goes_back_and_a_fitting_one_is_filed(tmp_path):
-    k = Keeper(tmp_path, log=lambda *a: None)
+    k = Keeper(tmp_path, create=True, log=lambda *a: None)
     drop(tmp_path, manifest(1, 1000, seconds=2200, music=(5, 2130)))
     drop(tmp_path, manifest(2, 3000))
     k.run(now=4000)                                                         # no limit yet: both filed
@@ -323,7 +324,7 @@ def test_a_filed_take_found_overlong_goes_back_and_a_fitting_one_is_filed(tmp_pa
 
 
 def test_a_pinned_take_is_filed_however_long(tmp_path):
-    k = Keeper(tmp_path, log=lambda *a: None)
+    k = Keeper(tmp_path, create=True, log=lambda *a: None)
     drop(tmp_path, manifest(1, 1000, seconds=2200, music=(5, 2130)))
     k.run(now=2000)
     (tmp_path / "masters/local_1/A/pin.json").write_text(json.dumps({"take": "1", "at": 2500}))
@@ -338,3 +339,28 @@ def test_side_limits_use_the_catalog_length_else_the_format():
                       {"id": "c", "kind": "LP", "tracks": [{"n": "A1", "len": None}]}]}
     lim = side_limits(cat)
     assert (lim("a", "A"), lim("b", "A"), lim("c", "A"), lim("zz", "A")) == (590.0, 600.0, 1920.0, 1920.0)
+
+
+# ---------- the archive must really be there ----------
+
+def test_the_keeper_refuses_a_root_with_no_masters_and_makes_nothing(tmp_path):
+    from needlestack.archive import keeper as K
+    mnt = tmp_path / "mnt"
+    mnt.mkdir()                                              # a bare mountpoint: the share isn't mounted
+    with pytest.raises(K.ArchiveMissing):
+        Keeper(mnt, log=lambda *a: None)
+    with pytest.raises(K.ArchiveMissing):
+        K.keep(mnt, log=lambda *a: None)
+    with pytest.raises(K.ArchiveMissing):
+        K.keep(tmp_path / "gone", log=lambda *a: None)
+    assert list(mnt.iterdir()) == []                         # no masters/, incoming/ or lock file left on it
+    with pytest.raises(K.ArchiveMissing):
+        K.init(tmp_path / "gone")                            # init makes an archive in a folder, not the folder
+    assert K.init(mnt) is True and K.missing(mnt) is None and K.init(mnt) is False
+    assert K.keep(mnt, log=lambda *a: None)["best"] == 0
+
+
+def test_keeper_cli_init(tmp_path, capsys):
+    from needlestack.archive import keeper as K
+    K.main(["--root", str(tmp_path), "--init"])
+    assert (tmp_path / "masters").is_dir() and (tmp_path / "incoming").is_dir() and "new archive" in capsys.readouterr().out

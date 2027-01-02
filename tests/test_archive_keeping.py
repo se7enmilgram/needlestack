@@ -9,6 +9,7 @@ NOW = 1_800_000_000.0
 
 
 def cfg(root, **a):
+    (root / "masters").mkdir(parents=True, exist_ok=True)      # an archive (keeper.missing): the root really is there
     return vc.load_config({"archive": {"root": str(root), **a}, "urls": {"catalog": "http://cat:8081/"}})
 
 
@@ -22,7 +23,7 @@ class Fake:
             raise OSError("share down")
         return {"attributed": 2, "pruned": 1}
 
-    def export(self, root, catalog, out, on_change, log=None):
+    def export(self, root, catalog, out, on_change, log=None, **kw):
         self.calls.append(("export", catalog, out, on_change))
         if self.fail == "export":
             raise ValueError("bad catalog")
@@ -169,3 +170,38 @@ def test_an_export_that_could_not_write_some_files_is_yellow(tmp_path):
     assert st["active"]["state"] == "yellow" and "couldn't write 1 file(s) (e.g. War/Galaxy/02 - B.flac)" in \
         st["active"]["reason"]
     assert "2 written, 1 failed" in {d["label"]: d["value"] for d in st["details"]}["last export"]
+
+
+def test_an_unmounted_archive_is_a_failed_keep_with_nothing_written(tmp_path):
+    f = Fake(gate=(True, "changed"))
+    k = keeping(tmp_path, f, library=str(tmp_path / "lib"))
+    (tmp_path / "masters").rmdir()                           # the share went away: a bare mountpoint
+    assert k.once("asked for") is False and f.calls == []    # not even the gate (it writes its state there)
+    assert list(tmp_path.iterdir()) == []
+    rows, colour, problem = k.details()
+    assert colour == "yellow" and "masters" in problem and not k.last["keep"]["ok"]
+
+
+def test_held_removals_turn_the_archive_yellow_with_the_reason(tmp_path):
+    f = Fake(gate=(True, "changed"))
+    f.export = lambda *a, **kw: {"written": 0, "removed": 0, "covers": 0, "failed": 0, "held": 40,
+                                 "held_why": "40 of 50 file(s) would go, more than this run may remove (10)"}
+    k = Keeping(cfg(tmp_path, library=str(tmp_path / "lib")), keep=f.keep, export=f.export, gate=f.gate,
+                settle=f.settle, clock=lambda: NOW, log=lambda s: None)
+    k.once()
+    rows, colour, problem = k.details()
+    assert colour == "yellow" and "held back 40 removal(s)" in problem and "40 of 50" in problem
+    assert any(r[0] == "last export" and "removals held" in r[1] and r[2] == "yellow" for r in rows)
+
+
+def test_the_export_gets_the_configured_cap(tmp_path):
+    seen = {}
+    f = Fake(gate=(True, "changed"))
+
+    def export(*a, **kw):
+        seen.update(kw)
+        return {"written": 0}
+    k = Keeping(cfg(tmp_path, library=str(tmp_path / "lib"), library_max_removals_pct=35), keep=f.keep, export=export,
+                gate=f.gate, settle=f.settle, clock=lambda: NOW, log=lambda s: None)
+    k.once()
+    assert seen["max_removals_pct"] == 35

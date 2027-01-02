@@ -21,7 +21,12 @@ the archive component. The pinned take ranks first, so it is the side's best tak
 
 A take the index says is `joined` into another (decision 82: the identifier took one side for several plays and the
 fingerprint store joined them) is spliced onto that take, and its own files go: `join_takes`.
-A run holds `.keeper.lock` in the archive root; the archive component's changes take it too, so they never cross."""
+A run holds `.keeper.lock` in the archive root; the archive component's changes take it too, so they never cross.
+
+The archive must really be there: a run (and the library export) refuses when the root or its `masters/` is missing,
+never creating `masters/` itself, so an unmounted share (a bare mountpoint) is an error, not an empty archive whose
+library export then empties the music library. A new archive is made once, on purpose: `needlestack setup` does it
+for `[archive] root`, or `python -m needlestack.archive.keeper --root DIR --init`."""
 from __future__ import annotations
 
 import json
@@ -119,6 +124,40 @@ def safe(s):
     return re.sub(r"[^A-Za-z0-9._-]+", "_", s)
 
 
+class ArchiveMissing(OSError):
+    """The archive root or its masters/ isn't there (a share not mounted?)."""
+
+
+def missing(root):
+    """Why `root` isn't an archive (None when it is): it must be a directory holding masters/."""
+    root = Path(root)
+    if not root.is_dir():
+        return f"the archive root {root} isn't there (share not mounted?)"
+    if not (root / "masters").is_dir():
+        return (f"{root} holds no masters/ (share not mounted? a new archive is made with "
+                f"`python -m needlestack.archive.keeper --root {root} --init` or by `needlestack setup`)")
+    return None
+
+
+def require(root):
+    why = missing(root)
+    if why:
+        raise ArchiveMissing(why)
+
+
+def init(root):
+    """Make a new archive in `root`, which must exist: masters/ and incoming/. -> True if anything was made."""
+    root = Path(root)
+    if not root.is_dir():
+        raise ArchiveMissing(f"the archive root {root} isn't there: make the folder (or mount the share) first")
+    made = False
+    for d in (root / "masters", root / "incoming"):
+        if not d.is_dir():
+            d.mkdir()
+            made = True
+    return made
+
+
 class Busy(Exception):
     """The keeper lock is held (a run is under way)."""
 
@@ -173,12 +212,16 @@ def overlong(m, limit_s):
 
 
 class Keeper:
-    def __init__(self, root, validate=None, log=print, join=ffmpeg_join, clock=time.time, splice=ffmpeg_splice):
+    def __init__(self, root, validate=None, log=print, join=ffmpeg_join, clock=time.time, splice=ffmpeg_splice,
+                 create=False):
+        """create=True makes a new archive (init) first; otherwise a missing root or masters/ is ArchiveMissing."""
         self.join, self.clock, self.splice = join, clock, splice
         self.root = Path(root)
         self.incoming, self.masters = self.root / "incoming", self.root / "masters"
-        for d in (self.incoming, self.masters):
-            d.mkdir(parents=True, exist_ok=True)
+        if create:
+            init(self.root)
+        require(self.root)
+        self.incoming.mkdir(exist_ok=True)       # inside a real archive: the recorder's folder may just not exist yet
         self.validate, self.log = validate, log
 
     def manifests(self):
@@ -527,7 +570,12 @@ def main(argv=None):
     ap.add_argument("--gate", metavar="STATE", help="don't run: exit 0 if a run is due (incoming/ or the index changed, "
                     "or --every passed), else 1 - for a frequent timer's ExecCondition")
     ap.add_argument("--every", type=float, default=3600, help="with --gate: run at least this often (seconds)")
+    ap.add_argument("--init", action="store_true", help="make a new archive in --root (an existing folder): masters/ "
+                    "and incoming/, then stop. Without it a root with no masters/ is refused (a share not mounted?)")
     a = ap.parse_args(argv)
+    if a.init:
+        print(f"archive keeper: {'made a new archive in' if init(a.root) else 'already an archive:'} {a.root}")
+        return
     if a.gate:
         go, why = gate(a.root, a.index, a.gate, every=a.every)
         if go:
@@ -540,6 +588,7 @@ def keep(root, index=None, catalog=None, grace_days=30, log=print):
     """One keeper run under the lock (the CLI's and the archive component's, decision 104) -> Keeper.run's report.
     index / catalog: path or URL, or None."""
     import needlestack.contracts as vc
+    require(root)                            # before the lock file: an unmounted share gets nothing written to it
     idx = None
     if index:
         try:

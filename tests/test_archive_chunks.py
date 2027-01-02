@@ -90,6 +90,7 @@ def test_the_mover_ships_audio_as_it_closes_and_the_manifest_last(tmp_path):
     spool, dest = tmp_path / "spool", tmp_path / "incoming"
     spool.mkdir()
     dest.mkdir()
+    (tmp_path / "masters").mkdir()                                   # incoming is an archive's (mover.unready)
     (spool / "take-12.c001.flac").write_bytes(b"a" * 10)
     (spool / "take-12.c002.flac.part").write_bytes(b"b")               # still being written
     (spool / "take-12.json").write_text("{}")                          # (as if) the manifest raced ahead
@@ -131,6 +132,7 @@ def test_a_restart_mid_take_keeps_the_chunk_it_cut_short_and_numbers_on(tmp_path
     assert (spool / "take-12.c001.flac").read_bytes() == b"first"
     dest = tmp_path / "incoming"
     dest.mkdir()
+    (tmp_path / "masters").mkdir()                                   # incoming is an archive's (mover.unready)
     while mover.step(spool, dest)["audio"]:
         pass
     assert mover.step(spool, dest)["manifests"] == 0 and (dest / "take-12.json").exists()
@@ -148,9 +150,10 @@ def test_a_restart_mid_take_without_chunks_keeps_the_cut_short_file_as_a_numbere
     assert (spool / "take-12.flac").exists() and kept.read_bytes() == b"cut short"
     dest = tmp_path / "incoming"
     dest.mkdir()
+    (tmp_path / "masters").mkdir()                                   # incoming is an archive's (mover.unready)
     assert mover.step(spool, dest) == {"audio": 2, "manifests": 1, "index": False}   # the partial doesn't hold it up
     now = (dest / kept.name).stat().st_mtime + ORPHAN_S + 60
-    assert Keeper(tmp_path, log=lambda *a: None, clock=lambda: now).join_chunks() == (0, 1)
+    assert Keeper(tmp_path, create=True, log=lambda *a: None, clock=lambda: now).join_chunks() == (0, 1)
 
 
 # ---------- keeper ----------
@@ -159,6 +162,7 @@ def test_the_keeper_joins_chunks_then_files_the_take(tmp_path):
     spool, root = tmp_path / "spool", tmp_path / "archive"
     record(spool)
     (root / "incoming").mkdir(parents=True)
+    (root / "masters").mkdir()
     while mover.step(spool, root / "incoming")["audio"]:
         pass
     joined = []
@@ -188,7 +192,7 @@ def test_a_take_whose_chunks_are_still_arriving_waits(tmp_path):
     vc.validate("archive", m)
     (inc / "take-5.json").write_text(json.dumps(m))
     (inc / "take-5.c001.flac").write_bytes(b"x")
-    rep = Keeper(root, log=lambda *a: None, join=lambda f, o: 1 / 0).run()
+    rep = Keeper(root, create=True, log=lambda *a: None, join=lambda f, o: 1 / 0).run()
     assert rep["joined"] == 0 and rep["waiting"] == 1 and (inc / "take-5.json").exists()
 
 
@@ -200,7 +204,7 @@ def test_chunks_nobody_claims_are_swept_after_six_hours(tmp_path):
     new.write_bytes(b"x")
     now = old.stat().st_mtime
     os.utime(old, (now - ORPHAN_S - 60, now - ORPHAN_S - 60))
-    k = Keeper(tmp_path, log=lambda *a: None, clock=lambda: now)
+    k = Keeper(tmp_path, create=True, log=lambda *a: None, clock=lambda: now)
     assert k.join_chunks() == (0, 1) and not old.exists() and new.exists()
 
 
@@ -290,3 +294,42 @@ def test_a_cut_short_file_never_overwrites_a_numbered_partial(tmp_path):
     assert all((spool / f"take-12.c{k}.flac").read_bytes() == b"old %d" % k for k in range(900, 1000) if k != 905)
     (kept,) = spool.glob("take-12.kept-*.flac")
     assert kept.read_bytes() == b"again" and not list(spool.glob("*.part")) and "all taken" in logs[0]
+
+
+def test_the_mover_refuses_an_incoming_that_may_be_an_unmounted_share(tmp_path):
+    spool, dest = tmp_path / "spool", tmp_path / "mnt"
+    spool.mkdir()
+    dest.mkdir()                                             # a bare mountpoint: exists, empty, not mounted
+    (spool / "take-1.flac").write_bytes(b"x")
+    with pytest.raises(OSError, match="mount point"):
+        mover.step(spool, dest)
+    assert (spool / "take-1.flac").exists() and list(dest.iterdir()) == []
+    (dest / mover.MARKER).touch()                            # a plain local folder, marked as meant
+    assert mover.step(spool, dest)["audio"] == 1
+    inside = tmp_path / "archive" / "incoming"               # an archive's incoming/: masters/ beside it
+    inside.mkdir(parents=True)
+    assert mover.unready(inside) and not (tmp_path / "archive" / "masters").mkdir() and mover.unready(inside) is None
+    assert mover.unready(tmp_path / "gone").endswith("(share not mounted?)")
+
+
+def test_the_mover_trusts_a_mount_point(tmp_path, monkeypatch):
+    dest = tmp_path / "share"
+    dest.mkdir()
+    monkeypatch.setattr(mover.os.path, "ismount", lambda p: str(p) == str(dest))
+    assert mover.unready(dest) is None
+
+
+def test_setup_makes_a_new_archive_on_purpose_and_checks_incoming(tmp_path):
+    from types import SimpleNamespace
+
+    from needlestack.archive import setup_checks as C
+    from needlestack.setup import SetupCheckFailed
+    with pytest.raises(SetupCheckFailed):
+        C.archive_root(str(tmp_path / "gone"))
+    assert "dry-run" in C.archive_root(str(tmp_path), SimpleNamespace(dry=True)) and not (tmp_path / "masters").exists()
+    assert "made a new archive" in C.archive_root(str(tmp_path), SimpleNamespace(dry=False))
+    assert C.archive_root(str(tmp_path)) is None                      # already one: nothing to say
+    assert C.incoming_dir(str(tmp_path / "incoming")) is None and C.incoming_dir("") is None
+    (tmp_path / "mnt" / "bare").mkdir(parents=True)
+    with pytest.raises(SetupCheckFailed, match="mount point"):
+        C.incoming_dir(str(tmp_path / "mnt" / "bare"))

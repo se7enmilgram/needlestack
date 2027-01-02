@@ -57,6 +57,7 @@ def test_shipping_down_is_yellow_then_recovers(tmp_path):
     st = status(rec, ship)
     assert st["active"]["state"] == "yellow" and "can't be reached" in st["active"]["reason"]
     dest.mkdir()
+    (tmp_path / "masters").mkdir()
     (rec.spool / "take-3.flac").write_bytes(b"x")
     (rec.spool / "take-3.json").write_text(json.dumps({"take": "3"}))
     assert ship.once() == {"audio": 1, "manifests": 1, "index": False}

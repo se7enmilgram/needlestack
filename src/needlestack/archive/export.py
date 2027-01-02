@@ -12,7 +12,13 @@ run into each other are cut at the estimate. The side's own ends lose the needle
 ("Side A: song / song", numbered as its first song) so nothing heard is ever missing from the library.
 A best take that starts late on the side gets its missing songs from the keeper's "fill" takes, song by song.
 Tags come from the catalog, so a renamed record or a better take rewrites its files on the next run. Only files this
-exporter wrote are ever changed or removed (it keeps a list in <out>/.needlestack-export.json, with the cached cuts)."""
+exporter wrote are ever changed or removed (it keeps a list in <out>/.needlestack-export.json, with the cached cuts).
+
+Removals are guarded, so a run that sees an empty or broken archive can't empty the library: a run with no takes
+or an empty catalog removes nothing, and a run that would remove more than `max_removals_pct` of the exported files
+(20 %, at least MIN_REMOVALS) removes none of them; either way it says so (the report's `held`, the archive
+component's status is yellow) and the files stay until a run that sees them go for real. The export refuses an
+archive root with no masters/ (keeper.require)."""
 from __future__ import annotations
 
 import hashlib
@@ -24,9 +30,11 @@ import urllib.parse
 from pathlib import Path
 
 from . import split as splitter
-from .keeper import side_of
+from .keeper import require, side_of
 
 STATE = ".needlestack-export.json"
+MAX_REMOVALS_PCT = 20.0                            # of the files exported so far: more removals in one run are held
+MIN_REMOVALS = 10                                  # a run may always remove this many (a renamed record, a re-split)
 LIBRARY = ("best", "fill")                         # keeper verdicts the library is made from
 BAD = re.compile(r'[/\\:*?"<>|\x00-\x1f]')
 
@@ -172,9 +180,26 @@ def fetch(src):
 
 
 class Exporter:
-    def __init__(self, out, writer=ffmpeg_export, fetch=fetch, log=print, split=splitter.split_side):
+    def __init__(self, out, writer=ffmpeg_export, fetch=fetch, log=print, split=splitter.split_side,
+                 max_removals_pct=MAX_REMOVALS_PCT):
         self.out = Path(out)
         self.writer, self.fetch, self.log, self.split = writer, fetch, log, split
+        self.max_removals_pct = max_removals_pct
+
+    def _hold(self, manifests, catalog, gone, exported):
+        """Why this run's removals are held (None: they go ahead). gone = files to remove, exported = files so far."""
+        if not gone:
+            return None
+        if not manifests:
+            return f"no takes in the archive this run: {len(gone)} file(s) not removed"
+        if not catalog.get("albums"):
+            return f"the catalog has no records this run: {len(gone)} file(s) not removed"
+        cap = max(MIN_REMOVALS, int(exported * self.max_removals_pct / 100))
+        if len(gone) > cap:
+            return (f"{len(gone)} of {exported} file(s) would go, more than this run may remove ({cap}: "
+                    f"{self.max_removals_pct:g} % of the library, at least {MIN_REMOVALS}): none removed; if they "
+                    f"really should go, raise [archive] library_max_removals_pct for one run")
+        return None
 
     def _splits(self, manifests, catalog, cache):
         """{take: cuts} for the best takes, reusing cached cuts while the take, its marks and its songs are unchanged."""
@@ -236,7 +261,13 @@ class Exporter:
                 continue
             files[rel] = job["sig"]
             report["written"] += 1
-        for rel in [r for r in files if r not in jobs]:          # its side moved, was renamed or left the catalog
+        gone = [r for r in files if r not in jobs]              # its side moved, was renamed or left the catalog
+        held = self._hold(manifests, catalog, gone, len(files))
+        if held:
+            report["held"], report["held_why"] = len(gone), held
+            self.log(f"archive export: removals held: {held}")
+            gone = []
+        for rel in gone:
             (self.out / rel).unlink(missing_ok=True)
             del files[rel]
             report["removed"] += 1
@@ -257,7 +288,7 @@ class Exporter:
             (self.out / rel).write_bytes(body)
             covers[rel] = cov
             report["covers"] += 1
-        for rel in [r for r in covers if r not in want]:
+        for rel in [r for r in covers if r not in want] if not held else []:
             (self.out / rel).unlink(missing_ok=True)
             del covers[rel]
         for d in sorted({p for p in self.out.rglob("*") if p.is_dir()}, key=lambda p: len(p.parts), reverse=True):
@@ -282,7 +313,9 @@ class Exporter:
 
 
 def best_takes(root):
-    """The takes the library is made from: each side's best take and its fill takes."""
+    """The takes the library is made from: each side's best take and its fill takes. An archive root with no
+    masters/ is ArchiveMissing, never "no takes"."""
+    require(root)
     for p in sorted(Path(root).glob("masters/*/*/take-*.json")):
         m = json.loads(p.read_text())
         if m.get("kept") in LIBRARY:
@@ -295,20 +328,23 @@ def main(argv=None):
     ap.add_argument("--root", required=True, help="archive root (holds masters/)")
     ap.add_argument("--catalog", required=True, help="catalog.json, path or URL (tags; covers relative to it)")
     ap.add_argument("--out", required=True, help="the music library folder to write")
+    ap.add_argument("--max-removals-pct", type=float, default=MAX_REMOVALS_PCT,
+                    help=f"a run that would remove more than this %% of the exported files (at least {MIN_REMOVALS}) "
+                         "removes none (default %(default)s)")
     ap.add_argument("--on-change", metavar="CMD", help="shell command run after a run that wrote, removed or re-covered "
                     "files (e.g. tell the music server to rescan: file watchers often miss NFS writes)")
     a = ap.parse_args(argv)
-    export(a.root, a.catalog, a.out, a.on_change)
+    export(a.root, a.catalog, a.out, a.on_change, max_removals_pct=a.max_removals_pct)
 
 
-def export(root, catalog, out, on_change=None, log=print):
+def export(root, catalog, out, on_change=None, log=print, max_removals_pct=MAX_REMOVALS_PCT):
     """One export run (the CLI's and the archive component's, decision 104) -> Exporter.run's report."""
     import needlestack.contracts as vc
     takes = []
     for flac, m in best_takes(root):
         vc.validate("archive", m)
         takes.append((flac, m))
-    return Exporter(out, log=log).run(takes, json.loads(fetch(catalog)), catalog_src=catalog, on_change=on_change)
+    return Exporter(out, log=log, max_removals_pct=max_removals_pct).run(takes, json.loads(fetch(catalog)), catalog_src=catalog, on_change=on_change)
 
 
 if __name__ == "__main__":

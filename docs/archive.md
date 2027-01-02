@@ -119,6 +119,27 @@ only take ids, so nothing in it goes stale:
 - Names, track titles and track splits are derived from the catalog when a library is built from the
   masters (step 2), so they're rebuilt rather than edited in place.
 
+### <a id="the-archive-must-be-there"></a>The archive must really be there
+
+An archive on a share the machine mounts looks, while the share is away, like an empty folder (the bare mountpoint).
+Nothing treats that as an empty archive:
+
+- The keeper and the library export refuse a root that is missing or holds no `masters/`; they never create
+  `masters/` (or anything else) there. The archive component's status turns yellow ("the last keeper run failed:
+  ArchiveMissing ...") and it writes nothing to the root, not even its gate file, until the share is back.
+- A new archive is made once, on purpose: `needlestack setup` does it when `[archive] root` is an existing folder with
+  no `masters/` (it says so), or by hand `python -m needlestack.archive.keeper --root <archive> --init`. The folder
+  itself must exist (mount the share, or `mkdir` it, first).
+- The library export never empties the library on a run that sees nothing: a run with no takes, or with a catalog with
+  no records, removes no files. A run that would remove more than `[archive] library_max_removals_pct` (20) % of the
+  files it exported (10 files may always go: a renamed record, a side split into songs) removes none of them. Either
+  way the log says "removals held" with the reason, the component's status is yellow with it, and the files stay
+  listed as the export's, so a later run that really sees them gone removes them. When many really should go (a big
+  catalog clean-up), raise the setting for one run (or `export --max-removals-pct 100` by hand), then put it back.
+- The recorder's mover ships only to an `incoming` it can trust (below): a mount point, a folder with `masters/`
+  beside it (an archive's own `incoming/`), or one holding a `.needlestack-incoming` marker (a plain local folder).
+  Anything else is treated as unreachable: takes wait in the spool and its status is yellow.
+
 The archive component runs the keeper ([below](#keeping-decision-104)); by hand it is
 `python -m needlestack.archive.keeper --root <archive> --index <take index> --catalog <catalog.json>`,
 and the recorder runs as the recorder component ([below](#the-recorder-component-decision-105)).
@@ -222,7 +243,10 @@ The CLIs `python -m needlestack.archive.recorder` and `python -m needlestack.arc
 
 For a capture host with little disk or a card you'd rather not wear: put the spool on a RAM disk (`[recorder] spool`)
 and mount the archive's share (`[recorder] incoming` = its `incoming/` folder). `[recorder] chunk_s` (300) sets the
-chunk length:
+chunk length. The mover trusts `incoming` only when it is a mount point itself, has `masters/` beside it (the whole
+archive is mounted), or holds a `.needlestack-incoming` marker: an unmounted share's empty mountpoint is never taken
+for it, so takes are never written to the capture host's card and then removed from the spool.
+`python -m needlestack.archive.mover --dest <incoming> --check` says whether it would ship there.
 
 - A take is written as 5-minute FLAC chunks (`take-T.c001.flac`, ...). A chunk appears in the spool only when it
   closes, and the mover ships it within seconds. The RAM disk holds the chunk being written plus whatever couldn't
@@ -255,7 +279,8 @@ itself isn't news for the next tick.
   a rescan request). It runs as the component's user.
 - The catalog comes from `[urls] catalog` + `/catalog.json`; the take index from `[archive] index`.
 - Status shows the schedule and the last keep and export (when, why, what changed); a failed one (the share or the
-  catalog down), or an export that couldn't write some files, turns it yellow, and the next tick tries again. **Keep now** (and export) runs both at once.
+  catalog down, the archive root not there), an export that couldn't write some files, or one that held back its
+  removals ([above](#the-archive-must-be-there)), turns it yellow, and the next tick tries again. **Keep now** (and export) runs both at once.
 - The work runs at a lower CPU priority (nice 10) than the requests the component answers.
 - `keep_every_min = 0`: this component doesn't keep. Then run the CLIs yourself:
   `python -m needlestack.archive.keeper --root R --index I --gate STATE` exits 0 when a run is due and 1 otherwise
