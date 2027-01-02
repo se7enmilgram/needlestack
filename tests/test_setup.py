@@ -26,6 +26,7 @@ from needlestack.setup import checks as common
 from needlestack.setup import wizard as W
 
 ROOT = Path(__file__).resolve().parents[1]
+NOT_INSTALLED = W.not_installed
 MANIFESTS = S.manifests()
 ASKS = [(c["name"], a) for c in MANIFESTS for a in c.get("ask", [])]
 ARECORD_L = """**** List of CAPTURE Hardware Devices ****
@@ -262,17 +263,24 @@ def test_timezone():
 def box(tmp_path, monkeypatch):
     monkeypatch.setattr(audio, "_arecord_l", lambda: ARECORD_L)
     monkeypatch.setattr(W, "missing_commands", lambda walk, which=None: {})
+    monkeypatch.setattr(W, "not_installed", lambda names: [])     # offline with no wheelhouse: as if all installed
     home = tmp_path / "home"
     env = {"HOME": str(home), "NEEDLESTACK_SETUP_OFFLINE": "1", "NEEDLESTACK_VENV": str(tmp_path / "venv"),
            "NEEDLESTACK_ASOUND_CONF": str(tmp_path / "etc-asound.conf")}
 
-    def run(*args, answers=None, lines=""):
+    def root_cmd(cmd, dry, io):                                # never sudo: a run that isn't dry only says so
+        io.note(f"[{'dry-run' if dry else 'would run'}] sudo {' '.join(cmd)}")
+        return 0
+    monkeypatch.setattr(W, "_root_cmd", root_cmd)
+
+    def run(*args, answers=None, lines="", dry=True):
         f = tmp_path / "answers.json"
         f.write_text(json.dumps(answers or {}))
         out = io.StringIO()
-        code = W.main(["--dry-run", "--answers", str(f), *args], inp=io.StringIO(lines), out=out, env=env)
+        code = W.main([*(["--dry-run"] if dry else []), "--answers", str(f), *args], inp=io.StringIO(lines), out=out, env=env)
         run.out = out.getvalue()
         return code
+    run.env = env
     run.conf = home / ".config/needlestack"
     run.toml = run.conf / "needlestack.toml"
     run.cfg = lambda: vc.load_config(str(run.toml))
@@ -808,7 +816,8 @@ def test_shazam_installs_its_extra_when_chosen(box):
     cfg = W.Config(box.toml)
     assert "shazam" not in W.extras_for(MANIFESTS, here, cfg) and "identifier" in W.extras_for(MANIFESTS, here, cfg)
     box("identifier", answers={"identifier.recognizers": ["shazam"], "catalog.commit_rule": "never"})
-    assert "needs the extras " in box.out and "shazam" in box.out.split("needs the extras ", 1)[1].splitlines()[0]
+    line = [x for x in box.out.splitlines() if "extras " in x][-1]      # offline, nothing to install from: named only
+    assert "extras identifier, shazam: already installed" in line
     assert "shazam" in W.extras_for(MANIFESTS, here, W.Config(box.toml))
 
 
@@ -906,7 +915,8 @@ def _minimal(box, tmp_path, monkeypatch):
     monkeypatch.setattr(ob, "missing", lambda: [])
     monkeypatch.setattr(ob, "build", _fake_build)
     answers = {**tomllib.loads(MINIMAL.read_text()), **MINIMAL_PROMPTS}
-    return box("--olaf-src", str(tmp_path / "usb/Olaf"), "--wheels", str(tmp_path / "usb/wheels"), answers=answers)
+    return box("--olaf-src", str(tmp_path / "usb/Olaf"), "--wheels", str(tmp_path / "usb/wheels"), answers=answers,
+               dry=False)                                      # not a dry run: it builds Olaf (_fake_build)
 
 
 def test_the_minimal_offline_answers_make_exactly_the_minimal_install(box, tmp_path, monkeypatch):
@@ -930,6 +940,59 @@ def test_the_minimal_offline_answers_make_exactly_the_minimal_install(box, tmp_p
     assert "Done\n" in box.out and "not everything" not in box.out            # Olaf built from the local copy
     assert "Olaf f6f7cbefb504" in box.out
 
+
+
+
+# What docs/minimal.md says setup still asks with the minimal answers: what only the owner knows.
+MINIMAL_OWNER = {"site.title", "site.timezone", "capture.device", "capture.share", "test:capture.level",
+                 "NEEDLESTACK_CONSOLE_PASSPHRASE"}
+
+
+def test_the_minimal_answers_leave_only_what_only_you_know(box, tmp_path, monkeypatch):
+    asked = []
+    ask, secret = W.IO.ask, W.IO.secret
+
+    def asking(f):
+        def wrapped(self, id, *a):
+            if not (self.given(id) or self.yes):
+                asked.append(id)
+            return f(self, id, *a)
+        return wrapped
+    monkeypatch.setattr(W.IO, "ask", asking(ask))
+    monkeypatch.setattr(W.IO, "secret", asking(secret))
+    monkeypatch.setattr(W, "missing_commands", lambda walk, which=None: {"make": "make"})   # apt is answered too
+    assert _minimal(box, tmp_path, monkeypatch) == 0, box.out
+    assert set(asked) | set(MINIMAL_PROMPTS) == MINIMAL_OWNER, asked
+    assert "apt-get" not in box.out
+    for noise in ("installs its client", "openai_compat", "Party requests", "Discogs", "guest Wi-Fi"):
+        assert noise not in box.out, noise
+    doc = (ROOT / "docs/minimal.md").read_text()
+    for what in ("name and time zone", "which input", "share", "level test", "passphrase"):
+        assert what in doc
+
+
+def test_status_names_only_the_secrets_the_answers_call_for(box, tmp_path, monkeypatch):
+    assert _minimal(box, tmp_path, monkeypatch) == 0, box.out
+    monkeypatch.setattr(common, "health", lambda url, timeout=5: True)
+    out = io.StringIO()
+    assert W.main(["--status"], out=out, env={"HOME": str(box.conf.parent.parent)}) == 0
+    text = out.getvalue()
+    assert "NEEDLESTACK_CONSOLE_PASSPHRASE" in text                  # asked: it's named
+    assert "DISCOGS" not in text and "INTAKE_API_KEY" not in text     # lookups off, the manual reader
+
+def test_a_dry_run_builds_nothing_and_records_nothing(box, tmp_path, monkeypatch):
+    from needlestack.identifier import olaf_build as ob
+
+    def boom(*a, **k):
+        raise AssertionError("a dry run ran it")
+    monkeypatch.setattr(ob, "missing", lambda: [])
+    monkeypatch.setattr(ob, "build", boom)
+    monkeypatch.setattr(audio.subprocess, "run", boom)
+    answers = {"role": "single", "component:stream": False, "component:public": False, "capture.device": "1",
+               "test:capture.level": True, "identifier.olaf_dir:build": True}
+    assert box("--olaf-src", str(tmp_path / "usb/Olaf"), answers=answers) == 0, box.out
+    assert "[dry-run] would build Olaf f6f7cbefb504" in box.out and "[dry-run] not recording" in box.out
+    assert not (box.conf.parent.parent / ".local/share/needlestack/src").exists()
 
 def test_extras_come_from_the_wheelhouse(tmp_path):
     paths = W.Paths(env={"HOME": str(tmp_path), "NEEDLESTACK_REPO": "/opt/needlestack", "NEEDLESTACK_WHEELS": "/media/usb/wheels",
@@ -972,6 +1035,14 @@ def test_with_a_stream_capture_encodes_and_the_identifier_listens_to_it(box):
     assert cfg["capture"]["encode"] is True and cfg["identifier"]["audio"] == "stream"
     assert "stream" not in cfg["console"]["components"] or cfg["console"]["components"]["stream"] == "http://127.0.0.1:8092"
 
+
+
+def test_party_requests_are_asked_only_with_public(box):
+    assert box(answers={"role": "single", "component:stream": False, "component:public": False, "capture.device": "1",
+                        "test:capture.level": False, "web_api.requests": True}) == 0, box.out
+    assert box.cfg()["web_api"]["requests"] is False                  # not asked: the answer went unused
+    assert box(answers={**SINGLE, "component:public": True, "web_api.requests": True}) == 0, box.out
+    assert box.cfg()["web_api"]["requests"] is True
 
 def test_the_identifier_asks_for_a_stream_only_when_it_listens_to_one(box):
     base = {"role": "turntable", "component:panel": False, "component:stream": False, "url:web_api": "http://server.lan:8080",
@@ -1023,6 +1094,77 @@ def test_setup_sh_installs_from_a_wheelhouse(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     log = (tmp_path / "pip.log").read_text().splitlines()
     assert log == [f"install -q --no-index --find-links {tmp_path / 'wheels'} -e {ROOT}"]
+
+
+def test_offline_pip_never_goes_to_pypi(tmp_path):
+    """--offline: every pip install gets --no-index, with --find-links only when there's a wheelhouse."""
+    from needlestack.identifier import olaf_build as ob
+    base = {"HOME": str(tmp_path), "NEEDLESTACK_VENV": "/opt/venv"}
+    off = W.Paths(env={**base, "NEEDLESTACK_SETUP_OFFLINE": "1"})
+    assert W.pip_install(off, "x") == ["/opt/venv/bin/python", "-m", "pip", "install", "-q", "--no-index", "x"]
+    assert "--no-index" not in W.pip_install(W.Paths(env=base), "x")
+    cmds = []
+
+    def run(cmd, cwd=None, env=None):
+        cmds.append(cmd)
+        if cmd[2:4] == ["pip", "install"]:
+            raise ob.BuildFailed("stop here")
+        return ob.OLAF_COMMIT if cmd[-2:] == ["rev-parse", "HEAD"] else ""
+    src = tmp_path / "Olaf"
+    (src / ".git").mkdir(parents=True)
+    (src / "Makefile").write_text("")
+    with pytest.raises(ob.BuildFailed, match="stop here"):
+        ob.build(tmp_path / "out", src, python="py", run=run, log=lambda s: None, offline=True)
+    assert cmds[-1] == ["py", "-m", "pip", "install", "-q", "--no-index", "cffi", "setuptools"]
+    assert not any(c[:2] == ["git", "clone"] or "fetch" in c for c in cmds)
+
+def _repo_with_extras(tmp_path, extras):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "pyproject.toml").write_text("[project]\nname = 'needlestack'\n[project.optional-dependencies]\n"
+                                         + "".join(f"{k} = {json.dumps(v)}\n" for k, v in extras.items()))
+    return repo
+
+
+def test_offline_without_a_wheelhouse_stops_before_asking_when_extras_are_missing(box, tmp_path, monkeypatch):
+    monkeypatch.setattr(W, "not_installed", NOT_INSTALLED)
+    repo = _repo_with_extras(tmp_path, {"intake": ["surely-not-installed-dist>=1"], "identifier": ["jsonschema>=4"]})
+    box.env["NEEDLESTACK_REPO"] = str(repo)
+    assert box(answers={"role": "single", "component:intake": True}) == 2
+    assert "surely-not-installed-dist" in box.out and "--wheels" in box.out
+    assert "\nsite: " not in box.out and not box.toml.exists()            # nothing asked, nothing written
+
+
+def test_offline_without_a_wheelhouse_keeps_extras_that_are_installed(tmp_path):
+    repo = _repo_with_extras(tmp_path, {"identifier": ["jsonschema>=4", "tomlkit"]})
+    paths = W.Paths(env={"HOME": str(tmp_path), "NEEDLESTACK_REPO": str(repo), "NEEDLESTACK_SETUP_OFFLINE": "1"})
+    lines = []
+
+    class Out:
+        def note(self, s):
+            lines.append(s)
+        warn = note
+    W.install_extras(MANIFESTS, {"identifier"}, paths, Out(), dry=False)
+    assert lines == ["extras identifier: already installed (offline, nothing fetched)"]
+
+
+def test_setup_sh_offline_without_wheels_never_calls_pip(tmp_path):
+    venv = tmp_path / "venv"
+    (venv / "bin").mkdir(parents=True)
+    (venv / "bin/python").write_text(f"#!/bin/sh\n[ \"$1\" = -c ] && exit 1\nexec {sys.executable} \"$@\"\n")   # nothing installed
+    (venv / "bin/pip").write_text(f"#!/bin/sh\necho \"$@\" >> {tmp_path}/pip.log\n")
+    for f in ("python", "pip"):
+        (venv / "bin" / f).chmod(0o755)
+    env = {**os.environ, "HOME": str(tmp_path), "NEEDLESTACK_VENV": str(venv), "PYTHONPATH": str(ROOT / "src")}
+    r = subprocess.run(["bash", str(ROOT / "setup.sh"), "--offline", "--list"], env=env, capture_output=True, text=True,
+                       timeout=60)
+    assert r.returncode == 1 and "--wheels DIR" in r.stdout, r.stdout + r.stderr
+    assert not (tmp_path / "pip.log").exists()
+    (venv / "bin/python").write_text(f"#!/bin/sh\nexec {sys.executable} \"$@\"\n")          # installed already
+    r = subprocess.run(["bash", str(ROOT / "setup.sh"), "--offline", "--list"], env=env, capture_output=True, text=True,
+                       timeout=60)
+    assert r.returncode == 0 and "keeping what's installed" in r.stdout, r.stdout + r.stderr
+    assert not (tmp_path / "pip.log").exists()
 
 
 # ---------- unit hardening and [setup] bind ----------

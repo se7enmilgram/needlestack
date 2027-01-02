@@ -12,7 +12,8 @@ Needs git, make, a C compiler and Python's headers (Debian: git make gcc python3
 
 Offline (docs/minimal.md): a clone already in --src is used as it is, and --from clones a local copy of Olaf's
 repository instead of GitHub; either must have the pinned commit. --wheels: pip takes cffi and setuptools from there
-only. After the checkout HEAD must be exactly OLAF_COMMIT, or nothing is built."""
+only; --offline without --wheels: only what's installed already (--no-index), never PyPI. After the checkout HEAD must
+be exactly OLAF_COMMIT, or nothing is built."""
 from __future__ import annotations
 
 import argparse
@@ -92,7 +93,7 @@ def build(out, src, python=sys.executable, run=_run, log=print, commit=OLAF_COMM
                                               .replace("-std=gnu11", "-std=gnu11 -D_DEFAULT_SOURCE"))
     log("building libolaf")
     run(["make", "-s", "-f", "Makefile.needlestack", "lib"], cwd=str(src))
-    index = ["--no-index", "--find-links", str(wheels)] if wheels else []
+    index = ["--no-index", "--find-links", str(wheels)] if wheels else ["--no-index"] if offline else []   # never PyPI offline
     run([python, "-m", "pip", "install", "-q", *index, "cffi", "setuptools"])
     # The binding finds libolaf.so beside itself ($ORIGIN), not in the source tree.
     setup_py = (src / "python-wrapper/setup.py").read_text()

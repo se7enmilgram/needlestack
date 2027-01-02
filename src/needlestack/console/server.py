@@ -60,10 +60,10 @@ class Console:
         return name in self.parts
 
     def nav(self):
-        """[(label, href, badge)]: each loaded part's entries, in order, then Components."""
+        """[(label, href, badge)]: each loaded part's entries (its nav(con), else its NAV), in order, then Components."""
         out = []
         for p in self.parts.values():
-            for label, href, badge in getattr(p, "NAV", []):
+            for label, href, badge in (p.nav(self) if hasattr(p, "nav") else getattr(p, "NAV", [])):
                 out.append((label, href, badge(self) if badge else None))
         return out + [("Components", "/components", None)]
 

@@ -99,7 +99,7 @@ Needs Docker Compose 2.24 or later (`docker compose version`: optional env files
 ```sh
 cp needlestack.example.toml needlestack.toml      # edit: [urls], [catalog], ...
 touch secrets.env public.env && chmod 600 secrets.env public.env   # see docs/credentials.md
-mkdir -p data/public data/site console-data && sudo chown -R 1000 data console-data   # the image's user
+mkdir -p data/public data/site console-data archive sessions && sudo chown -R 1000 data console-data archive sessions   # the image's user
 docker compose --profile server up -d --build     # web-api :8080, catalog :8081, public :8094 (status :8095)
 docker compose ps                                 # each service turns healthy when its /component/status answers
 ```

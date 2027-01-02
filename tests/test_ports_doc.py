@@ -38,3 +38,19 @@ def test_row_matches_the_manifest_and_compose(name):
     published = [re.match(r"\$\{(NEEDLESTACK_[A-Z_]+_BIND):-127\.0\.0\.1:\}", p).group(1) for p in SERVICES[name]["ports"]]
     assert re.findall(r"`(NEEDLESTACK_[A-Z_]+_BIND)`", bind) == published
     assert ("public" in reach) == (name == "public")          # one internet-facing component (decision 77)
+
+
+def callers(name):
+    """The components whose manifest needs this one's [urls] entry (needs, needs_when)."""
+    url = MANIFESTS[name].get("url")
+    return sorted(c["name"] for c in S.manifests() if c["name"] != name and url
+                  and url in [*c.get("needs", []), *(c.get("needs_when") or {})])
+
+
+@pytest.mark.parametrize("name", sorted(MANIFESTS))
+def test_who_asks_names_every_component_that_needs_it(name):
+    who = rows()[name][5]
+    if who.startswith("every component"):
+        return
+    missing = [c for c in callers(name) if not re.search(rf"(?<![\w-]){re.escape(c)}(?![\w-])", who)]
+    assert not missing, f"{name}: add {missing} to Who asks"

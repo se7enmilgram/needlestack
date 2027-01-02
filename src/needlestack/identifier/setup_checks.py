@@ -38,7 +38,9 @@ def olaf_dir(value, ctx, build=None):
         if ctx is None:
             raise SetupCheckFailed(f"{value} has no Olaf build (libolaf + olaf_cffi): "
                                    "python -m needlestack.identifier.olaf_build --out DIR")
-        _build(d, ctx, build)
+        dry = _build(d, ctx, build)
+        if dry:
+            return dry
     commit = d / "COMMIT"
     return f"Olaf {commit.read_text().strip()[:12]}" if commit.is_file() else "Olaf found (no COMMIT file names its version)"
 
@@ -52,6 +54,8 @@ def _build(d, ctx, build=None):
     where = f"from {repo}" if ctx.paths.olaf_src else ("from " + str(src) if (src / ".git").is_dir() else f"fetches {repo}")
     if not ctx.io.yesno("identifier.olaf_dir:build", f"Build Olaf {ob.OLAF_COMMIT[:12]} into {d} now? ({where}; a few minutes)", True):
         raise SetupCheckFailed(f"{d} has no Olaf build: answer yes to build it, or give a directory that has one")
+    if getattr(ctx, "dry", False):                     # a dry run clones and builds nothing
+        return f"[dry-run] would build Olaf {ob.OLAF_COMMIT[:12]} into {d} ({where})"
     need = ob.missing()
     if need:
         raise SetupCheckFailed(f"building Olaf needs {' '.join(need)}: sudo apt-get install {' '.join(need)}")

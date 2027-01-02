@@ -11,7 +11,7 @@
 #   --yes       accept the current/default answer to every question
 #   --dry-run   change nothing outside ~/.config/needlestack and the venv: print the sudo / systemd steps instead
 #   --answers FILE   answers by id, e.g. examples/minimal-offline.answers.toml (docs/minimal.md)
-#   --offline   reach nothing outside this machine (apt only from its cache; Olaf from --olaf-src)
+#   --offline   reach nothing outside this machine (apt only from its cache; pip only from --wheels; Olaf from --olaf-src)
 #   --wheels DIR     pip installs from these wheels only (pip download on a connected machine, docs/minimal.md)
 #   --olaf-src DIR   a copy of Olaf's git repository to build from instead of GitHub
 #
@@ -78,9 +78,19 @@ STAMP=$VENV/.needlestack-installed
 if [ "${NEEDLESTACK_SETUP_NO_INSTALL:-0}" != 1 ] && { [ ! -f "$STAMP" ] || [ "$REPO/pyproject.toml" -nt "$STAMP" ]; }; then
   say "Installing Needlestack into $VENV"
   [ -x "$VENV/bin/python" ] || python3 -m venv "$VENV"
-  if [ -z "$WHEELS" ] && [ "$OFFLINE" != 1 ]; then "$VENV/bin/pip" install -q --upgrade pip >/dev/null 2>&1 || true; fi
-  "$VENV/bin/pip" install -q ${PIP_INDEX[@]+"${PIP_INDEX[@]}"} -e "$REPO"
-  touch "$STAMP"
+  if [ "$OFFLINE" = 1 ] && [ -z "$WHEELS" ]; then
+    # Offline with no wheelhouse pip has nothing to install from: go on only if Needlestack already runs in the venv.
+    if "$VENV/bin/python" -c 'import needlestack, jsonschema, referencing, tomlkit' 2>/dev/null; then
+      note "offline and no --wheels: keeping what's installed in $VENV (nothing new can be installed)"
+    else
+      warn "offline, and Needlestack isn't installed in $VENV: give setup a wheelhouse (--wheels DIR, docs/minimal.md)"
+      exit 1
+    fi
+  else
+    if [ -z "$WHEELS" ]; then "$VENV/bin/pip" install -q --upgrade pip >/dev/null 2>&1 || true; fi
+    "$VENV/bin/pip" install -q ${PIP_INDEX[@]+"${PIP_INDEX[@]}"} -e "$REPO"
+    touch "$STAMP"
+  fi
 fi
 
 mkdir -p "$HOME/.local/bin"

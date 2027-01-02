@@ -8,8 +8,10 @@
 
     --yes            keep the current answer to every question
     --answers FILE   answers by id (a TOML or JSON table: key, env name, component:NAME, test:NAME.ID, url:NAME, role)
-    --dry-run        change nothing outside the config directory: print the systemd and pip steps instead
-    --offline        reach nothing outside this machine: no checks that call out, no fetching Olaf, apt off by default
+    --dry-run        change nothing outside the config directory and run nothing heavy (no Olaf build, no level
+                     test): print the systemd, pip and build steps instead
+    --offline        reach nothing outside this machine: no checks that call out, no fetching Olaf, pip only from
+                     --wheels (never PyPI), apt off by default
     --wheels DIR     pip installs from these wheels only (--no-index), for an offline install (docs/minimal.md)
     --olaf-src DIR   a copy of Olaf's git repository to build the identifier's engine from, instead of fetching it
     --config FILE    the needlestack.toml to update (default: NEEDLESTACK_CONFIG, else <config dir>/needlestack.toml)
@@ -73,10 +75,16 @@ def _atomic(path, text, mode=None):
     os.replace(tmp, path)
 
 
+def pip_index(paths):
+    """pip's index options: the wheelhouse only when there is one, and never PyPI offline."""
+    if paths.wheels:
+        return ["--no-index", "--find-links", str(paths.wheels)]
+    return ["--no-index"] if paths.offline else []
+
+
 def pip_install(paths, *args):
     """pip install, from the wheelhouse only when there is one (an offline install)."""
-    index = ["--no-index", "--find-links", str(paths.wheels)] if paths.wheels else []
-    return [str(paths.python), "-m", "pip", "install", "-q", *index, *args]
+    return [str(paths.python), "-m", "pip", "install", "-q", *pip_index(paths), *args]
 
 
 # ---------- questions ----------
@@ -250,6 +258,7 @@ class Ctx:
     def __init__(self, cfg, secrets, io, paths):
         self.cfg, self.secrets, self.io, self.paths = cfg, secrets, io, paths
         self.offline = paths.offline
+        self.dry = False                             # --dry-run: checks and tests build, record and install nothing
         self.component = ""
         self.here = set()
         self.role = "single"
@@ -300,8 +309,9 @@ def _checked(ask, value, ctx):
 
 def ask_one(ask, cfg, secrets, io, ctx):
     kind = ask["kind"]
-    for line in ask.get("help", []):
-        io.note(line)
+    if not (io.yes or io.given(ask["env"] if kind in S.SECRET_KINDS else ask["key"])):
+        for line in ask.get("help", []):               # for a person at the prompt: not for an answer already given
+            io.note(line)
     if kind == "secret":
         return _ask_secret(ask, cfg, secrets, io, ctx)
     if kind == "secret-list":
@@ -740,10 +750,6 @@ def shared_token(name, role, secrets, io):
             + ("; copy its line to this install's other machines" if role != "single" else ""))
 
 
-def admin_token(role, secrets, io):
-    shared_token(ADMIN_TOKEN, role, secrets, io)
-
-
 def token_fingerprint(token):
     """Enough to compare two machines' tokens by eye, nothing that helps guess one."""
     import hashlib
@@ -974,10 +980,56 @@ def extras_for(mans, here, cfg):
     return sorted(out)
 
 
+def extra_requirements(extras, paths):
+    """The distributions (names only) the pip extras need, from the repo's pyproject.toml or the installed metadata."""
+    reqs = {}
+    if paths.repo and (paths.repo / "pyproject.toml").is_file():
+        opt = tomllib.loads((paths.repo / "pyproject.toml").read_text())["project"].get("optional-dependencies", {})
+        reqs = {e: opt.get(e, []) for e in extras}
+    else:
+        import importlib.metadata as md
+        try:
+            req = md.requires("needlestack") or []
+        except md.PackageNotFoundError:
+            req = []
+        for e in extras:
+            reqs[e] = [r.split(";")[0] for r in req if re.search(rf"extra\s*==\s*['\"]{re.escape(e)}['\"]", r)]
+    return sorted({re.match(r"[A-Za-z0-9_.-]+", r.strip()).group(0) for rs in reqs.values() for r in rs if r.strip()})
+
+
+def not_installed(names):
+    """The distributions of `names` this Python doesn't have (versions aren't compared)."""
+    import importlib.metadata as md
+    out = []
+    for n in names:
+        try:
+            md.distribution(n)
+        except md.PackageNotFoundError:
+            out.append(n)
+    return out
+
+
+def offline_extras_missing(mans, here, paths, cfg=None):
+    """Offline with no wheelhouse pip can't install anything: what the extras here need and this Python lacks."""
+    if not paths.offline or paths.wheels:
+        return []
+    extras = extras_for(mans, here, cfg) if cfg is not None else \
+        sorted({e for c in mans if c["name"] in here for e in c.get("extras", [])})
+    return not_installed(extra_requirements(extras, paths))
+
+
 def install_extras(mans, here, paths, io, dry, cfg=None):
     extras = extras_for(mans, here, cfg) if cfg is not None else \
         sorted({e for c in mans if c["name"] in here for e in c.get("extras", [])})
     if not extras:
+        return
+    if paths.offline and not paths.wheels:             # nothing to install from: only say what's missing
+        miss = not_installed(extra_requirements(extras, paths))
+        if miss:
+            io.warn(f"offline with no wheelhouse: {', '.join(miss)} (extras {', '.join(extras)}) can't be installed. "
+                    "Run setup again with --wheels DIR (docs/minimal.md)")
+        else:
+            io.note(f"extras {', '.join(extras)}: already installed (offline, nothing fetched)")
         return
     spec = f"{paths.repo}[{','.join(extras)}]" if paths.repo else None
     if not spec:
@@ -1020,7 +1072,7 @@ def status(mans, state, cfg, secrets, paths, io, probe=None):
             up = probe(f"http://{local_host(cfg)}:{port}/component/status")
             ok = ok and up
             line += f": {'up' if up else 'not answering'} (:{port})"
-        sec = [a for a in c.get("ask", []) if a["kind"] == "secret"]
+        sec = [a for a in c.get("ask", []) if a["kind"] == "secret" and (not a.get("when") or S.when(a["when"], cfg.get))]
         if sec:
             line += "; " + ", ".join(f"{a['env']} {'set' if secrets.get(a['env']) else 'not set'}" for a in sec)
         io.note(line)
@@ -1033,11 +1085,15 @@ def status(mans, state, cfg, secrets, paths, io, probe=None):
 
 # ---------- main ----------
 
-def _load_answers(path):
+def _load_answers(path, data=None):
+    """Answers by id. `{data}` in a text answer is this install's data directory (identifier.olaf_dir = "{data}/olaf")."""
     if not path:
         return {}
     text = Path(path).read_text()
-    return json.loads(text) if path.endswith(".json") else tomllib.loads(text)
+    answers = json.loads(text) if path.endswith(".json") else tomllib.loads(text)
+    if data is not None:
+        answers = {k: v.replace("{data}", str(data)) if isinstance(v, str) else v for k, v in answers.items()}
+    return answers
 
 
 def parser():
@@ -1059,8 +1115,8 @@ def parser():
 
 def main(argv=None, inp=None, out=None, env=None):
     a = parser().parse_args(argv)
-    io = IO(a.yes, _load_answers(a.answers), inp, out)
     paths = Paths(a.config, env)
+    io = IO(a.yes, _load_answers(a.answers, paths.data), inp, out)
     paths.offline = paths.offline or a.offline
     if a.wheels:
         paths.wheels = Path(a.wheels).expanduser().resolve()
@@ -1100,9 +1156,14 @@ def main(argv=None, inp=None, out=None, env=None):
         io.say("Components on this machine")
     here, walk = choose(mans, state, role, named, io, cfg)
     dropped = sorted(n for n in before - here if any(c["name"] == n and c.get("run") for c in mans))
+    miss = offline_extras_missing(mans, here, paths)
+    if miss:                                           # before the questions: pip has nothing to install them from
+        io.warn(f"offline with no wheelhouse, and this machine's components need {', '.join(miss)}, which isn't "
+                "installed: give setup one (--wheels DIR, docs/minimal.md). Nothing was changed")
+        return 2
 
     ctx = Ctx(cfg, secrets, io, paths)
-    ctx.here, ctx.role = here, role
+    ctx.here, ctx.role, ctx.dry = here, role, a.dry_run
     asked = wire(mans, here, walk, role, cfg, io)
     miss = missing_commands([c for c in mans if c["name"] in here])
     if miss:                                           # before the questions: a check may need them (Olaf's build)

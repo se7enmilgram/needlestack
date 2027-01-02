@@ -44,7 +44,7 @@ Each component with console UI keeps it **in its own package** as a part:
 
 | Component | Part | Pages, and what it adds to others' pages |
 |---|---|---|
-| web-api | `webapi/console.py` (+ `webapi/planner.py`) | **Requests**: the party, the queue, on deck, the set planner beside it |
+| web-api | `webapi/console.py` (+ `webapi/planner.py`) | **Requests**: the party, the queue, on deck, the set planner beside it. Only with `[web_api] requests` on or public configured: otherwise nothing can make a request, so there's no page |
 | catalog | `catalog/console/` | **Review** (one queue, decision 88; `decided.py`), **Library** (records, shelves, the record editor), **Find**, the cover picker, track lengths; the lookup block on Review and Intake cards |
 | intake | `intake/console.py` | **Intake**; on Review, the camera on a card and what its photo read |
 | sessions | `archive/sessions_console.py` | **Sessions** |
@@ -98,6 +98,7 @@ optional; the shell reads only what the module defines.
 | Name | What |
 |---|---|
 | `NAV` | `[(label, path, badge)]`: its nav entries; `badge(con)` -> a count or None (Review's waiting cards) |
+| `nav(con)` | -> its nav entries, when they depend on the install (used instead of `NAV`): web-api's Requests only with `[web_api] requests` on or public configured |
 | `GET` | `{regex: fn(h, m)}`: its pages (fullmatch on the path; `m` the match) |
 | `POST` | `{regex: fn(h, m, form)}`: form posts that aren't one operation (bulk actions, the planner's own state) |
 | `UPLOAD` | `{regex: fn(h, m)}`: raw-body posts (a photo); the part checks the session itself (`h.session()`) |

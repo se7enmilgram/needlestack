@@ -189,7 +189,8 @@ class FakeComponents:
 
 # every component with a console part, configured (decision 111: only configured components appear)
 ALL_URLS = {"web_api": "http://web-api:8080", "catalog": "http://catalog:8081", "intake": "http://intake:8085",
-            "sessions": "http://sessions:8083", "archive": "http://archive:8089", "prints": "http://prints:8087"}
+            "sessions": "http://sessions:8083", "archive": "http://archive:8089", "prints": "http://prints:8087",
+            "public": "http://public:8095"}
 
 
 @pytest.fixture
@@ -235,7 +236,7 @@ def rig(tmp_path, urls=None, tweak=None, **raw):
             return h
 
         def csrf(self):
-            _, _, body = self.req("GET", "/requests")
+            _, _, body = self.req("GET", "/components")          # every console has it
             return re.search(r'name="csrf" value="([^"]+)"', body).group(1)
     c = C()
     c.fake, c.con = fake, con

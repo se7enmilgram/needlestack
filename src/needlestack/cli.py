@@ -595,22 +595,6 @@ def session(a, base, tok, out, show):
     raise ValueError(f"unknown session action {act}")
 
 
-def add_body(what):
-    if len(what) == 1:
-        w = what[0]
-        body = {"url": w} if w.startswith("https://") else {"musicbrainz": w.removeprefix("rg:")} if len(w.removeprefix("rg:")) == 36 \
-            else {"discogs": int(w.removeprefix("discogs:"))} if w.removeprefix("discogs:").isdigit() else None
-        if body is None:
-            raise ValueError("give a MusicBrainz/Discogs/Apple Music/Wikipedia link, a MusicBrainz id, a Discogs release id, or ARTIST TITLE")
-    elif len(what) == 2:
-        body = {"artist": what[0], "title": what[1]}
-    else:
-        raise ValueError('by name it is two arguments: "ARTIST" "TITLE"')
-    if not vc.is_valid("api#/$defs/add_record", body):
-        raise ValueError(f"not a link the catalog understands: {what[0]}")
-    return body
-
-
 def review_body(item, what, side):
     """The answer the review command means: the Nth ranked guess, a record id, ARTIST TITLE, or a word."""
     sd = {"side": side.upper()} if side else {}

@@ -142,7 +142,14 @@ def requests_live(now, csrf, tz="UTC", sides=None, where=None, tracks=None, plan
 
 # ---------- the part ----------
 
-NAV = [("Requests", "/requests", None)]
+def shown(con):
+    """Requests is there when anything can make one: party requests on ([web_api] requests), or listeners (public
+    configured). Otherwise nothing could ever be in it: no nav entry, no page."""
+    return bool(con.cfg["web_api"]["requests"]) or "public" in con.board.targets
+
+
+def nav(con):
+    return [("Requests", "/requests", None)] if shown(con) else []
 
 
 def attach(con):
@@ -248,6 +255,8 @@ def where_for(con, now, clock=None):
 
 
 def requests_view(h, m):
+    if not shown(h.con):
+        return h.send(404, h.page("<p>Not here.</p>"))
     now = h.read("getNow")
     if now is None:
         return

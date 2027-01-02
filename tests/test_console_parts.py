@@ -28,7 +28,23 @@ def test_only_configured_parts_load_and_the_nav_says_so(tmp_path):
         c.login()
         st, _, body = c.req("GET", "/review")
         nav = _nav(body)
-        assert st == 200 and "Sessions" not in nav and all(x in nav for x in ("Requests", "Review", "Library", "Intake", "Components"))
+        assert st == 200 and "Sessions" not in nav and all(x in nav for x in ("Review", "Library", "Intake", "Components"))
+        assert "Requests" not in nav                          # no public and requests off: nothing could make one
+
+
+def test_requests_only_with_party_requests_on_or_public(tmp_path):
+    with rig(tmp_path, MINIMAL) as c:
+        st, h, _ = c.req("POST", "/login", {"passphrase": "open sesame"})
+        assert h["Location"] == "/review"                     # home: not an empty Requests page
+        c.cookie = h["Set-Cookie"].split(";")[0]
+        assert c.req("GET", "/requests")[0] == 404 and c.req("GET", "/requests.live")[0] == 404
+    with rig(tmp_path, MINIMAL, web_api={"requests": True}) as c:
+        c.login()
+        st, _, body = c.req("GET", "/requests")
+        assert st == 200 and "Requests" in _nav(body)
+    with rig(tmp_path, {**MINIMAL, "public": "http://public:8095"}) as c:
+        h = c.login()
+        assert h["Location"] == "/requests" and c.req("GET", "/requests")[0] == 200
 
 
 def test_review_without_the_archive_has_no_archive_banner_or_cards(tmp_path):

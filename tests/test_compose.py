@@ -163,3 +163,18 @@ def test_service_matches_its_setup_manifest(name):
 def test_every_runnable_component_is_in_compose_or_says_why_not():
     assert set(MANIFESTS) == set(SERVICES) | set(NOT_IN_COMPOSE)
     assert not set(SERVICES) & set(NOT_IN_COMPOSE)
+
+
+def test_the_header_makes_every_folder_a_service_writes_to():
+    """A bind mount Docker makes itself is root's: the image's user couldn't write there (the console's plan.json)."""
+    text = (ROOT / "compose.yml").read_text()
+    made = set(re.search(r"^#   mkdir -p (.+?)\s+#", text, re.M).group(1).split())
+    owned = set(re.search(r"^#   sudo chown -R 1000 (.+?)\s+#", text, re.M).group(1).split())
+    writable = set()
+    for svc in SERVICES.values():
+        for v in svc.get("volumes", []):
+            m = re.match(r"\$\{[A-Z_]+:-\./([^}]+)\}([^:]*):[^:]+$", v)       # a relative default, not :ro
+            if m and "." not in m.group(1):
+                writable.add(m.group(1) + m.group(2))
+    assert writable and all(any(m == w or m.startswith(w + "/") for m in made) for w in writable), writable - made
+    assert all(any(w == o or w.startswith(o + "/") for o in owned) for w in writable)
