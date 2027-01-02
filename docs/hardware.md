@@ -23,25 +23,32 @@ computer at the same time. Linux must see it as a standard USB audio (class comp
 needed. Setup lists the sound cards it finds and shares the one you pick as `turntable` (decision 108,
 [setup.md](setup.md)).
 
-- **Basic:** a powered mini mixer with a USB audio output, for example the
-  [American Recorder Mini Mix 2](https://www.bhphotovideo.com/c/product/1631004-REG/american_recorder_mini_mix_2_3_in_2_out_mini_mixer_digital_usb.html)
-  (3 in, 2 out, digital USB).
-- **More capable:** a DJ-style mixer with a multichannel USB interface, for example the
+- **Recommended:** a DJ-style mixer with a multichannel USB interface, for example the
   [teenage engineering EP-136 K.O.–SIDEKICK](https://teenage.engineering/products/ep-136). It has 2 stereo channels, an
   aux input, main and cue outputs, and USB audio at 8 in / 4 out, 48 kHz / 24-bit. It runs on USB-C or batteries.
+  Because its USB audio works both ways, sound from the host comes back into the
+  mixer over the same cable, with no second sound card.
+- **Basic:** a powered mini mixer with a USB audio output, for example the
+  [American Recorder Mini Mix 2](https://www.bhphotovideo.com/c/product/1631004-REG/american_recorder_mini_mix_2_3_in_2_out_mini_mixer_digital_usb.html)
+  (3 in, 2 out, digital USB). It captures well. To send the host's sound back into it you need another way in, and
+  a cheap USB sound adapter plugged from the host into its aux input picked up an unacceptable amount of noise in
+  testing (most likely a ground loop through the two USB connections). If you don't need sound back from the host, it's enough.
 
 What to check before you buy:
 
 - **Line inputs, or a phono stage.** A turntable's output is phono level and needs RIAA equalisation. Use a turntable
   with a built-in preamp, a separate phono preamp, or a device with a phono input. A phono signal plugged straight
   into a line input is quiet and thin, and identification suffers.
+- **Sound back from the host.** If you want to hear the host, pick a device whose USB audio also
+  plays, so the sound returns on the same cable. A second USB sound adapter into an aux input invites ground-loop noise.
 - **Where the USB feed is taken.** On many small mixers the USB feed comes *after* the main volume knob. Turning the
   music down then turns down what Needlestack hears, and turning it off silences it. Keep that knob at a fixed setting
   and control the volume downstream (see 3). A device with a USB feed taken before the main volume doesn't need that.
 - **Input gain.** Cheap USB inputs often default to a gain that clips. Set it during setup's level test so the
   loudest passages stay below full scale. Clipping hurts identification more than a low level does.
 - **Sample rate.** 44.1 or 48 kHz, 16-bit or better, stereo. `[capture] sample_rate` must be one the device
-  supports ([config.md](config.md)).
+  supports ([config.md](config.md)). The recorder archives at that rate, and the identifier resamples for
+  fingerprinting, so prints made at 44.1 kHz still match after a move to a 48 kHz device.
 
 ### 2. A Linux host that keeps up in real time
 
@@ -62,8 +69,9 @@ run on the same machine or elsewhere ([setup.md](setup.md), roles).
 
 ### 3. A passive volume control after the audio device
 
-If the device's USB feed follows its main volume (see 1), put a passive volume control between its outputs and your
-amp or powered speakers. Leave the device's main volume where you set it during setup's level test, and use the passive
+Put a passive volume control between the audio device's outputs and your amp or powered speakers. It's essential when
+the device's USB feed follows its main volume (see 1), and worth having anyway: nothing you do to the room volume can
+reach what Needlestack hears, and nothing on the device can blast the speakers past where the control is set. Leave the device's main volume where you set it during setup's level test, and use the passive
 control to turn the room up and down. What Needlestack hears stays constant.
 
 - Example: the [Schiit SYS](https://www.schiit.com/products/sys), a passive 2-input stereo RCA volume control and input
