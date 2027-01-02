@@ -17,7 +17,7 @@ PKG = ROOT / "src" / "needlestack"
 
 def _package_data():
     t = tomllib.loads((ROOT / "pyproject.toml").read_text())["tool"]["setuptools"]
-    assert t["packages"]["find"].get("namespaces") is False        # packages = directories with an __init__.py
+    assert t["packages"]["find"].get("namespaces") is True         # data-only folders are packages; their files come only from package-data
     covered = set()
     for pkg, patterns in t["package-data"].items():
         d = ROOT / "src" / Path(*pkg.split("."))
