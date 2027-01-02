@@ -1,11 +1,15 @@
 """HTTP/1.1 rules every component's server shares (stdlib http.server).
 
-- A request must arrive within REQUEST_S (the handler's socket timeout): a client that opens connections and
-  dribbles (slowloris) can't hold a thread each forever. A long response (SSE, MP3) calls streaming(h) once it is
-  sure to stream: a stream writer may wait longer on a slow reader than a request may take to arrive. HEAD on a
-  stream is head_only(h): headers, never a body.
+- A request's line and headers must all arrive within REQUEST_S (the handler's `timeout`) of the first byte being
+  waited for, however they are dribbled, and its body within REQUEST_S plus its length at BODY_RATE (a deadline for
+  the whole, checked on every read, not a timeout per read): a client that opens connections and dribbles
+  (slowloris) can't hold a thread for long. A long response (SSE, MP3) calls streaming(h) once it is sure to
+  stream: a stream writer may wait longer on a slow reader than a request may take to arrive. HEAD on a stream is
+  head_only(h): headers, never a body.
+- Server(..., max_connections=N): at most N connections at once (a thread each); past that, a connection gets a bare
+  503 and is closed. The public component uses it.
 - A body is read with read_body / json_body only. A Content-Length that isn't a plain non-negative integer is 400,
-  one above the limit 413, a Transfer-Encoding 411.
+  one above the limit 413, a Transfer-Encoding 411, one that doesn't arrive in time 408.
 - Any response sent while the body is still unread (those errors, a 401 or 404 before the body was wanted) says
   Connection: close and closes: the unread bytes would otherwise be parsed as the next request (desync).
 - client_ip: the address behind trusted proxies, walking X-Forwarded-For from the right (the left is whatever the
@@ -18,14 +22,19 @@
 from __future__ import annotations
 
 import hmac
+import io
 import ipaddress
 import json
 import re
-from http.server import BaseHTTPRequestHandler
+import socket
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
 REQUEST_S = 15
 STREAM_S = 120
+BODY_RATE = 64 * 1024     # bytes/s: the slowest a body may arrive on average (past the REQUEST_S every body gets)
 LENGTH = re.compile(r"^[0-9]{1,12}$")
 
 
@@ -61,15 +70,49 @@ def cross_site(h, origins=()):
     return None
 
 
+class _DeadlineReader(io.RawIOBase):
+    """The connection's reads, each given only what is left of the handler's deadline (none: its plain timeout)."""
+
+    def __init__(self, sock, h):
+        self.sock, self.h = sock, h
+
+    def readable(self):
+        return True
+
+    def readinto(self, b):
+        d = self.h._deadline
+        if d is None:
+            return self.sock.recv_into(b)
+        left = d - time.monotonic()
+        if left <= 0:
+            raise TimeoutError("the request took too long to arrive")
+        self.sock.settimeout(min(left, self.h.timeout or left))
+        try:
+            return self.sock.recv_into(b)
+        finally:
+            self.sock.settimeout(self.h.timeout)      # writes keep the plain timeout
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     timeout = REQUEST_S
     _unread = False
+    _deadline = None
     cross_site_check = True           # refuse cross-site browser writes (cross_site); public and console: their own
+
+    def setup(self):
+        super().setup()
+        self.rfile.close()                             # the plain makefile (the socket stays open)
+        self.rfile = io.BufferedReader(_DeadlineReader(self.connection, self))
+
+    def handle_one_request(self):
+        self._deadline = time.monotonic() + (self.timeout or REQUEST_S)     # the line and headers, all of them
+        super().handle_one_request()
 
     def parse_request(self):
         self._unread = False
         ok = super().parse_request()
+        self._deadline = None                          # read_body sets the body's own
         if ok:
             self._unread = bool(self.headers.get("Transfer-Encoding")) or \
                 (self.headers.get("Content-Length") or "0").strip() not in ("", "0")
@@ -111,7 +154,14 @@ def read_body(h, limit):
     n = int(raw)
     if n > limit:
         return None, (413, "body too large")
-    data = h.rfile.read(n) if n else b""
+    h._deadline = time.monotonic() + (getattr(h, "timeout", None) or REQUEST_S) + n / BODY_RATE
+    try:
+        data = h.rfile.read(n) if n else b""
+    except (TimeoutError, socket.timeout):
+        h.close_connection = True
+        return None, (408, "the body took too long to arrive")
+    finally:
+        h._deadline = None
     if len(data) < n:
         h.close_connection = True
         return None, (400, "body cut short")
@@ -133,10 +183,47 @@ def json_body(h, limit):
 def streaming(h):
     """This response streams (SSE, audio): it ends when either side closes, and may wait on a slow reader."""
     h.close_connection = True
+    h._deadline = None
+    h.timeout = STREAM_S
     try:
         h.connection.settimeout(STREAM_S)
     except (AttributeError, OSError):
         pass
+
+
+BUSY = b"HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\nRetry-After: 10\r\n\r\n"
+
+
+class Server(ThreadingHTTPServer):
+    """ThreadingHTTPServer with daemon threads and, with max_connections, at most that many connections at once."""
+    daemon_threads = True
+
+    def __init__(self, address, handler, max_connections=None):
+        self._slots = threading.BoundedSemaphore(max_connections) if max_connections else None
+        super().__init__(address, handler)
+
+    def process_request(self, request, client_address):
+        if self._slots is not None and not self._slots.acquire(blocking=False):
+            try:                                       # a fresh socket's buffer takes these bytes at once
+                request.settimeout(1)
+                request.sendall(BUSY)
+            except OSError:
+                pass
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            if self._slots is not None:
+                self._slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            if self._slots is not None:
+                self._slots.release()
 
 
 def head_only(h, ctype, extra=()):

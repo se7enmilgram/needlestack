@@ -39,7 +39,6 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from http.server import ThreadingHTTPServer
 from urllib.parse import urlsplit
 
 import needlestack.contracts as vc
@@ -51,6 +50,7 @@ from .visits import Visits
 
 MAX_BODY = 16 * 1024
 PING_S = 15
+MAX_CONNECTIONS = 1000  # connections at once, a thread each (followers, streams and requests); past it a bare 503
 MAX_LIVE = 500         # /api/events followers: a thread each
 LIVE_PER_NET = 20      # of them from one network (an IPv6 /64): a party on one Wi-Fi, not a script taking them all
 PUBLIC = tuple(vc.schema("api")["$defs"]["public_now"]["propertyNames"]["enum"])   # /now's fields the internet sees
@@ -577,9 +577,7 @@ def make_handler(pub: Public):
 
 def serve(pub, listen="0.0.0.0:8094"):
     host, _, port = listen.rpartition(":")
-    srv = ThreadingHTTPServer((host or "0.0.0.0", int(port)), make_handler(pub))
-    srv.daemon_threads = True
-    return srv
+    return httpio.Server((host or "0.0.0.0", int(port)), make_handler(pub), max_connections=MAX_CONNECTIONS)
 
 
 def main():

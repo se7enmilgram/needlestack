@@ -79,8 +79,12 @@ default. The bundle itself is only read, and dot-files in it (`.git`) are never 
 - **Bodies** (every component, `needlestack.httpio`): at most 16 KiB here; a `Content-Length` that isn't a plain
   non-negative number is a 400, too large a 413, a chunked body a 411. Whenever it answers without having read a
   body, it closes the connection (`Connection: close`), so those bytes are never read as a next request.
-- **Slow clients** (every component): a request must arrive within 15 s. Streams (`/api/events`, `/live.mp3`) may
-  then wait up to 2 min on a listener that has stopped reading.
+- **Slow clients** (every component): a request's line and headers must all arrive within 15 s, however slowly they
+  are sent (a deadline for the whole, not a timeout per read), and its body within 15 s plus its length at 64 KiB/s
+  (408 and closed otherwise). Streams (`/api/events`, `/live.mp3`) may then wait up to 2 min on a listener that has
+  stopped reading.
+- **Connections**: at most 1000 at once here (each is a thread: followers, streams and requests); past that, a
+  connection gets a bare 503 and is closed.
 - **Live followers** (`/api/events`): at most 500 at once and 20 from one network (503 beyond). web-api takes at most 100.
 - **Streams** (`/live.mp3`): at most `max_streams` upstream connections at once, probes included, and 8 from one
   network (503 beyond); a probe (`Range: bytes=0-N`, N < 64 KiB) is answered from the last probe's bytes for 30 s

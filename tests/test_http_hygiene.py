@@ -592,3 +592,82 @@ def test_an_empty_upstream_probe_is_not_a_bad_content_range(rig):
     pub.listeners.opener = lambda req, timeout: io.BytesIO(b"")
     st, h, _ = call(base, "GET", "/live.mp3", headers={"Range": "bytes=0-1"})
     assert st == 503 and "0--1" not in h.get("Content-Range", "")
+
+
+# ---------- slow clients: a deadline per request, not per read; a connection cap ----------
+
+def dribble(port, head, body=b"", every=0.2, budget=6.0):
+    """Send head, then body one byte every `every` s; -> (seconds until the server closed or answered, reply)."""
+    s = socket.create_connection(("127.0.0.1", port))
+    s.settimeout(0.05)
+    t0, out = time.time(), b""
+    data = head + body
+    i = 0
+    try:
+        while time.time() - t0 < budget:
+            if i < len(data):
+                s.sendall(data[i:i + 1])
+                i += 1
+            try:
+                d = s.recv(4096)
+                if not d:
+                    break
+                out += d
+                if b"\r\n\r\n" in out:
+                    break
+            except socket.timeout:
+                pass
+            time.sleep(every)
+    except (BrokenPipeError, ConnectionResetError):
+        pass
+    s.close()
+    return time.time() - t0, out
+
+
+def test_dribbled_headers_are_dropped_at_the_deadline(rig, monkeypatch):
+    """The timeout was per read: a byte every 10 s kept a request open forever (seen open past 50 s)."""
+    monkeypatch.setattr(httpio.Handler, "timeout", 1.0)
+    *_, port, _ = rig()
+    took, out = dribble(port, b"GET /api/now HTTP/1.1\r\nHost: a\r\nX-Slow: " + b"x" * 200)
+    assert took < 3.0 and not out.startswith(b"HTTP/1.1 200")
+
+
+def test_a_dribbled_body_is_dropped_at_the_deadline(rig, monkeypatch):
+    monkeypatch.setattr(httpio.Handler, "timeout", 1.0)
+    *_, port, _ = rig()
+    body = json.dumps({"sid": "abcdefgh-slow-1", "ev": "start", "t": "hls"}).encode()
+    took, out = dribble(port, b"POST /api/presence HTTP/1.1\r\nHost: a\r\nContent-Type: application/json\r\n"
+                              b"Content-Length: %d\r\n\r\n" % len(body), body[:-1])
+    assert took < 3.0 and statuses(out) in ([408], [])
+
+
+def test_a_body_at_a_fair_pace_still_arrives(rig, monkeypatch):
+    """The body's deadline grows with its length: an upload on a slow link isn't cut off at REQUEST_S."""
+    monkeypatch.setattr(httpio, "BODY_RATE", 100)            # 100 B/s: the 45-byte body gets 1 s + 0.45 s
+    monkeypatch.setattr(httpio.Handler, "timeout", 1.0)
+    *_, port, _ = rig()
+    body = json.dumps({"sid": "abcdefgh-fair-1", "ev": "start", "t": "hls"}).encode()
+    head = (b"POST /api/presence HTTP/1.1\r\nHost: a\r\nContent-Type: application/json\r\n"
+            b"Content-Length: %d\r\nConnection: close\r\n\r\n" % len(body))
+    s = socket.create_connection(("127.0.0.1", port))
+    s.sendall(head)
+    for i in range(0, len(body), 9):                          # ~1.2 s in all: past the timeout, inside the deadline
+        time.sleep(0.2)
+        s.sendall(body[i:i + 9])
+    s.settimeout(3)
+    assert s.recv(100).startswith(b"HTTP/1.1 204")
+    s.close()
+
+
+def test_public_caps_its_connections(rig, monkeypatch):
+    import needlestack.public.server as PS
+    monkeypatch.setattr(PS, "MAX_CONNECTIONS", 3, raising=False)
+    *_, port, _ = rig()
+    held = [socket.create_connection(("127.0.0.1", port)) for _ in range(3)]
+    time.sleep(0.2)
+    out = raw(port, b"GET /api/now HTTP/1.1\r\nHost: a\r\n\r\n", 1.0)
+    assert statuses(out) == [503]
+    for s in held:
+        s.close()
+    time.sleep(0.3)
+    assert statuses(raw(port, b"GET /api/now HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n", 1.0)) == [200]
