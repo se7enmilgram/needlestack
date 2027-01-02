@@ -1,7 +1,8 @@
 """Repo hygiene: nothing site-specific in the public tree.
 
 Common components (Home Assistant, Tailscale Funnel, Fastly, Loki, MQTT...) are fine by name;
-local details are not. Private words live OUTSIDE the repo, one per line, in
+local details are not. Always checked: private (RFC 1918, CGNAT) addresses, tailnet (*.ts.net) names and email
+addresses other than placeholders and noreply. Private words live OUTSIDE the repo, one per line, in
 ~/.config/needlestack/private-words (or $NEEDLESTACK_PRIVATE_WORDS) - the test skips that part if absent."""
 import os
 import re
@@ -35,6 +36,38 @@ def text(p):
 def test_no_private_addresses():
     hits = [(p.name, m.group()) for p in tracked() for m in PRIVATE_IP.finditer(text(p))]
     assert not hits, hits
+
+
+EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})")
+# Placeholders only: reserved names (RFC 2606/6761), a LAN's own suffixes, and GitHub's noreply addresses.
+PLACEHOLDER_DOMAIN = re.compile(r"(^|\.)(example(\.(com|org|net))?|invalid|test|localhost|local|lan)$|(^|\.)noreply\.", re.I)
+TAILNET = re.compile(r"\b(?:[\w-]+\.)*([\w-]+)\.ts\.net\b", re.I)
+PLACEHOLDER_TAILNET = {"tail", "tail1234", "example"}
+
+
+def test_no_real_email_addresses():
+    """The always-on half of the private-words check: an address in the tree is a placeholder or a noreply."""
+    hits = sorted({(p.relative_to(ROOT).as_posix(), m.group()) for p in tracked() for m in EMAIL.finditer(text(p))
+                   if not PLACEHOLDER_DOMAIN.search(m.group(1)) and not m.group().lower().startswith("noreply@")})
+    assert not hits, hits
+
+
+def test_no_tailnet_names():
+    """A *.ts.net name is a real tailnet (and names the machine): only the documented placeholders."""
+    hits = sorted({(p.relative_to(ROOT).as_posix(), m.group()) for p in tracked() for m in TAILNET.finditer(text(p))
+                   if m.group(1).lower() not in PLACEHOLDER_TAILNET})
+    assert not hits, hits
+
+
+def test_the_patterns_catch_what_they_are_for():
+    dot = "."                                            # built here, so this file doesn't trip its own scan
+    assert PRIVATE_IP.search(f"http://192{dot}168.1.20:8080") and PRIVATE_IP.search(f"10{dot}0.3.7")
+    assert not PRIVATE_IP.search("8.8.8.8")
+    assert [m.group(1) for m in EMAIL.finditer("me@example.org a@b.example x@users.noreply.github.com")] \
+        and all(PLACEHOLDER_DOMAIN.search(m.group(1)) for m in EMAIL.finditer("me@example.org a@b.example x@users.noreply.github.com"))
+    assert not PLACEHOLDER_DOMAIN.search("gmail.com") and not PLACEHOLDER_DOMAIN.search("examples.com")
+    assert TAILNET.search("https://pi.tail1234.ts.net/").group(1) == "tail1234"
+    assert TAILNET.search(f"turntable.my-house{dot}ts.net").group(1) == "my-house"
 
 
 def test_no_private_words():

@@ -21,8 +21,9 @@ from pathlib import Path
 from jsonschema import Draft202012Validator, FormatChecker
 from referencing import Registry, Resource
 
-REPO = Path(__file__).resolve().parents[3]
-CONTRACTS = REPO / "contracts"
+# The repository's top-level contracts/ (schemas, examples, OpenAPI) ships inside the package: `data` is a symlink to
+# it in a clone, and the build copies the files through it, so a wheel and a clone read the same paths.
+CONTRACTS = Path(__file__).resolve().parent / "data"
 SCHEMAS = CONTRACTS / "schemas"
 EXAMPLES = CONTRACTS / "examples"
 OPENAPI = CONTRACTS / "api" / "openapi.json"

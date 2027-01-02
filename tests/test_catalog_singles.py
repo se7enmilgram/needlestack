@@ -1,5 +1,4 @@
 """Decision 49: a single is filed when both its sides are heard back to back; same-title sides ask which side."""
-import json
 
 import needlestack.contracts as vc
 from fakes.feed import FakeFeed

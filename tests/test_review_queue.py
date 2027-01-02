@@ -47,7 +47,6 @@ def test_every_card_names_its_take(console):  # noqa: F811
 
 
 def test_a_candidate_card_names_its_take_and_says_not_mine_removes_it():
-    from needlestack.console import pages
     it = {"id": "cand-x", "kind": "candidate", "prompt": "Is A - B yours?", "heard": ["Song"], "heard_on": 3,
           "candidates": [], "evidence": ["Song is on B"]}
     out = html.unescape(RV.review_card(it, "tok"))

@@ -5,7 +5,7 @@ import re
 import urllib.parse
 
 from needlestack.catalog.console import library
-from needlestack.console import parts as P, server as S
+from needlestack.console import parts as P
 import test_console as T
 from test_console import console, fixture  # noqa: F401  (the HTTP rig)
 

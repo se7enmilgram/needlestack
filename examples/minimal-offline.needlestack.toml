@@ -1,5 +1,5 @@
 # What `./setup.sh --answers examples/minimal-offline.answers.toml` writes (docs/minimal.md), for a user `pi` who
-# named the site "Our Records", is in America/Denver and picked a USB sound card as the input. Everything not here is
+# named the site "Our Records", is in Europe/London and picked a USB sound card as the input. Everything not here is
 # its default (docs/config.md). Secrets (the admin token, the console passphrase) are in secrets.env, not here.
 # A test checks that setup still writes exactly this (tests/test_setup.py).
 
@@ -14,7 +14,7 @@ intake = "http://127.0.0.1:8085"
 
 [site]
 title = "Our Records"
-timezone = "America/Denver"
+timezone = "Europe/London"
 
 [web_api]
 db = "/home/pi/.local/share/needlestack/events.sqlite3"

@@ -3,11 +3,9 @@ the catalog (proposeRecord), added to your records. Photos here are synthetic (c
 records the project owner owns."""
 import io
 import json
-import re
 import threading
 import urllib.error
 import urllib.request
-from pathlib import Path
 
 import pytest
 from PIL import Image, ImageDraw

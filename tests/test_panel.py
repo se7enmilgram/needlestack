@@ -8,7 +8,6 @@ import needlestack.contracts as vc
 from needlestack.panel import art, host as H, link as L
 from needlestack.panel.demo import DemoSource
 from needlestack.panel.model import Model, Settings, ascii_text, buttons, by_label
-from needlestack.testkit import scenario
 
 T0 = 1_800_000_000.0
 

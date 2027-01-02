@@ -5,9 +5,26 @@ on: [push, pull_request]
 jobs:
   test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13"]     # requires-python's floor, the image's, the Pi's
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python }}
       - run: sh tools/ci.sh
+
+  # The Olaf engine test skips without a build (NEEDLESTACK_OLAF_DIR): here it gets one, the pinned commit
+  # (identifier/olaf_build.py, as setup builds it), fetched from GitHub.
+  olaf:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python -m venv .venv && .venv/bin/pip install -q -e '.[test,identifier]'
+      - run: .venv/bin/python -m needlestack.identifier.olaf_build --out "$RUNNER_TEMP/olaf" --src "$RUNNER_TEMP/Olaf"
+      - run: NEEDLESTACK_OLAF_DIR="$RUNNER_TEMP/olaf" .venv/bin/pytest -rs -k olaf tests/test_identifier_live.py

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "needlestack"   # not published to PyPI (that name belongs to another project): install from a clone or use the images
-version = "0.1.0"
+dynamic = ["version"]   # needlestack.__version__ is the one place it is written
 description = "Turntable -> stream -> identification -> catalog -> web page (contracts, test kit, components)"
 license = "AGPL-3.0-or-later"
 requires-python = ">=3.11"
@@ -23,11 +23,19 @@ archive = ["numpy>=1.26"]   # optional: the level meter is ~20x cheaper with it 
 identifier = ["numpy>=1.26", "cffi>=1.16"]   # Olaf through cffi (built outside: [identifier] olaf_dir) + the groove watch
 shazam = ["shazamio>=0.6"]  # the opt-in recognizer: an unofficial API, personal use only
 
+[tool.setuptools.dynamic]
+version = { attr = "needlestack.__version__" }
+
 [tool.setuptools.packages.find]
 where = ["src"]
+namespaces = false   # packages are the directories with an __init__.py; the rest (page, contracts data) is package data
 
+# Every non-Python file the code reads at run time (tests/test_packaging.py checks this list covers them): each
+# component's setup manifest (decision 101), the shipped page (docs/page.md), and the contracts (schemas, OpenAPI,
+# fixtures; contracts/data is a symlink to the repository's contracts/, copied into the wheel).
 [tool.setuptools.package-data]
-needlestack = ["*/setup.toml", "publisher/page/*"]   # each component's setup manifest (decision 101); the shipped page (docs/page.md)
+needlestack = ["*/setup.toml", "publisher/page/*"]
+"needlestack.contracts" = ["data/schemas/*.json", "data/api/*.json", "data/examples/**/*.json", "data/examples/**/*.xml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

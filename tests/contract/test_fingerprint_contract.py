@@ -42,4 +42,4 @@ def test_golden_prints(engine, spec):
     golden = json.loads(path.read_text())
     pcm, _ = synth.render(SPECS[spec], engine.sample_rate)
     got = [[round(t, 3), h] for t, h in engine.prints(pcm)]
-    assert jaccard(got, golden[spec]) >= 0.97, f"regenerate with tools/regen_golden.py only if the change is intended"
+    assert jaccard(got, golden[spec]) >= 0.97, f"{path.name}: regenerate with tools/regen_golden.py only if the change is intended"

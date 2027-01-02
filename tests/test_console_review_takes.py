@@ -68,7 +68,6 @@ def test_an_unidentified_recording_can_be_named_by_ear(console):  # noqa: F811
 
 
 def test_records_with_the_same_name_can_be_told_apart():
-    from needlestack.console import pages
     albums = [{"id": "unresolved:link wray|rumble", "artist": "Link Wray", "title": "Rumble"},
               {"id": "discogs:26055802", "artist": "Link Wray", "title": "Rumble"}]
     take = {"take": "9", "why": "unidentified", "recorded": "2026-12-15T02:10:00Z", "seconds": 60.0, "status": "unknown",

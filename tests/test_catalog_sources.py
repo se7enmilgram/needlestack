@@ -1,5 +1,4 @@
 """catalog sources: MusicBrainz, Discogs, Cover Art Archive, the resolver. Fixture transport only - no network."""
-import json
 
 import pytest
 

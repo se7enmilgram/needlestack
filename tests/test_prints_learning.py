@@ -2,7 +2,7 @@
 import pytest
 
 from needlestack.prints import index
-from test_prints import ENG, RID, clip, side_a, stored_play
+from test_prints import clip, side_a, stored_play
 from needlestack.prints.store import PrintStore
 
 

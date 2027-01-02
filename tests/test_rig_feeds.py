@@ -1,6 +1,5 @@
 """Test rig for the derived feeds: the synthetic evening -> recent.rss and plays.json, checked against
 their contracts and against what the evening actually contained."""
-import json
 from pathlib import Path
 
 import pytest

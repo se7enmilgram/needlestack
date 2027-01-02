@@ -26,7 +26,7 @@ def sinks_from(cfg, log=print, start_threads=True):
     if h["now_playing"]:
         out.append(HaNowPlaying(resolve(h["now_playing"]), page, log=log))
     if h["shelf_light"]:
-        s = ShelfLight(resolve(h["shelf_light"]), log=log)
+        s = ShelfLight(resolve(h["shelf_light"]), stages=h["shelf_light_stages"], log=log)
         if start_threads:
             s.run_ticks()
         out.append(s)
