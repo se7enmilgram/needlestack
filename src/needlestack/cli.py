@@ -13,6 +13,7 @@
                        [--shelf S] [--side ITEM=LETTER:SONG] [--tracks LETTER TRACK...] | file ID [--printed] | merge ID OTHER | split ITEM | rotate ITEM [DEG]
                        | read ITEM | retry PHOTO | dismiss ID                (photos of records -> filed; docs/intake.md)
     needlestack now
+    needlestack --version
     needlestack session start [TITLE] | stop | status | list | show ID | download ID [--cue] [-o FILE] | delete ID | share ID | unshare ID
 
 Config: --config or NEEDLESTACK_CONFIG (for [urls]); admin token: NEEDLESTACK_ADMIN_TOKEN.
@@ -27,6 +28,7 @@ import urllib.error
 import urllib.request
 
 import needlestack.contracts as vc
+from needlestack import __version__
 
 
 
@@ -108,6 +110,7 @@ def manual_body(a):
 
 def parser():
     ap = argparse.ArgumentParser(prog="needlestack", description="Needlestack command line")
+    ap.add_argument("--version", action="version", version=f"needlestack {__version__}")
     ap.add_argument("--config", default=os.environ.get("NEEDLESTACK_CONFIG"))
     ap.add_argument("--catalog", help="catalog URL (default: [urls] catalog)")
     ap.add_argument("--web-api", dest="web_api", help="web-api URL (default: [urls] web_api)")
@@ -252,6 +255,9 @@ def release_ref(s):
 def main(argv=None, out=None):
     out = out or sys.stdout
     args = sys.argv[1:] if argv is None else list(argv)
+    if args[:1] == ["--version"]:                   # to `out`, like everything else here (argparse's goes to stdout)
+        out.write(f"needlestack {__version__}\n")
+        return 0
     if args[:1] == ["setup"]:                       # the wizard parses its own arguments (decision 101)
         from needlestack.setup.wizard import main as setup
         return setup(args[1:], out=out)
