@@ -179,7 +179,7 @@ def test_the_default_is_still_musicbrainz_and_artwork_can_be_off_alone():
 # ---------- typing a record ----------
 
 def test_track_text_is_one_title_per_line_with_optional_position_and_length():
-    assert manual.parse_line("A1. Mississippi Queen 2:32") == {"title": "Mississippi Queen", "length_s": 152}
+    assert manual.parse_line("A1. Mississippi Queen 2:32") == {"title": "Mississippi Queen", "length_s": 152, "n": "A1"}
     assert manual.parse_line("3) Side-Long Jam - 1:02:10") == {"title": "Side-Long Jam", "length_s": 3730}
     assert manual.parse_line("1999") == {"title": "1999"} and manual.parse_line("2:00") == {"title": "2:00"}
     assert manual.parse_line("   ") is None
@@ -189,6 +189,19 @@ def test_track_text_is_one_title_per_line_with_optional_position_and_length():
                 [{"tracks": [{"title": "x", "n": "a-b-c"}]}]):
         with pytest.raises(ValueError):
             manual.tracks(bad)
+
+
+def test_a_typed_lead_position_is_kept_or_refused_never_dropped():
+    """"A. Title" keeps no "A." in the title; "A3) Title" stays A3; a position naming another side is refused with
+    a word instead of becoming A1 (or B2 filed under side A)."""
+    assert manual.parse_line("A. Mississippi Queen") == {"title": "Mississippi Queen", "n": "A"}
+    assert manual.parse_line("B2) For Yasgur's Farm") == {"title": "For Yasgur's Farm", "n": "B2"}
+    assert manual.parse_line("A Day in the Life") == {"title": "A Day in the Life"}      # a word, not a position
+    t = manual.tracks([{"side": "A", "text": "A1. Mississippi Queen\nA3) Never in My Life"}])
+    assert [(x["n"], x["title"]) for x in t] == [("A1", "Mississippi Queen"), ("A3", "Never in My Life")]
+    assert [x["n"] for x in manual.tracks([{"text": "A. One"}, {"text": "B. Two"}], '7"')] == ["A", "B"]
+    with pytest.raises(ValueError, match="B2 is a position on side B"):
+        manual.tracks([{"side": "A", "text": "B2) For Yasgur's Farm"}])
 
 
 @pytest.fixture
@@ -309,7 +322,7 @@ def _play(rig, pid, seq, starts, secs):
     evs.append(("play.ended", {"play_id": pid, "duration_s": secs, "quality": "clean"}))
     for k, (ty, data) in enumerate(evs):
         body = {"v": 1, "seq": seq + k, "ts": "2026-12-23T23:00:00Z", "type": ty, "source": "test", "data": data}
-        rig.svc.store.db.execute("INSERT INTO feed(seq, type, play_id, body) VALUES (?,?,?,?)", (seq + k, ty, pid, json.dumps(body)))
+        rig.svc.store.feed_put(body)
 
 
 def test_answering_side_b_with_a_local_record_adds_side_b_from_the_play(off):
@@ -355,3 +368,50 @@ def test_needlestack_add_by_hand_and_from_a_file(off, tmp_path):
     code, text = off.cli("edit", rid, "--side", "B", "Can't Get Over Losing You 2:58")
     assert code == 0 and off.svc.store.get(rid)["tracks"][1]["len"] == 178
     assert off.cli("add", "Mountain", "Climbing!")[0] == 1                        # by name: lookups are off
+
+
+def _at_once(off, second):
+    """Run `second` in another thread while the first add is between allocating its id and storing it."""
+    import threading
+    real, other = off.svc.store.add, {}
+
+    def add(rec, *a, **kw):
+        if not other:
+            other["t"] = threading.Thread(target=lambda: other.update(r=second()))
+            other["t"].start()
+            other["t"].join(0.5)                          # the old code ran it to the end right here
+        return real(rec, *a, **kw)
+    off.svc.store.add = add
+    return other
+
+
+def test_two_records_typed_at_once_get_their_own_ids(off):
+    other = _at_once(off, lambda: off.svc.addRecord({**CLIMBING, "title": "Nantucket Sleighride"}))
+    code, a = off.svc.addRecord(CLIMBING)
+    other["t"].join(5)
+    code2, b = other["r"]
+    assert (code, code2) == (201, 201) and a["record_id"] != b["record_id"]
+    assert len({r["id"] for r in off.svc.store.list()}) == 2
+
+
+def test_the_same_record_typed_twice_at_once_is_added_once(off):
+    other = _at_once(off, lambda: off.svc.addRecord(CLIMBING))
+    code, _ = off.svc.addRecord(CLIMBING)
+    other["t"].join(5)
+    assert sorted([code, other["r"][0]]) == [201, 409] and len(off.svc.store.list()) == 1
+
+
+def test_local_ids_are_reserved_as_they_are_handed_out(off):
+    st = off.svc.store
+    a, b = st.next_local_id(), st.next_local_id()
+    assert a != b                                         # neither added yet: still two ids
+
+
+def test_a_record_that_exists_already_is_a_409_not_a_500(off, monkeypatch):
+    from needlestack.catalog.store import Exists
+
+    def clash(body, **_):
+        raise Exists("local:1")
+    monkeypatch.setattr(off.svc, "addRecord", clash)
+    code, _, out = off.call("POST", "/records", CLIMBING, op="addRecord")
+    assert code == 409 and "local:1" in out["error"]

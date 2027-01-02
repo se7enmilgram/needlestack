@@ -245,6 +245,16 @@ def test_public_starts_at_nows_seq_without_reading_old_events(pair):
     assert pub.seq == pub.now["seq"] >= 3
 
 
+def test_a_new_web_api_log_moves_the_position_back(pair):
+    """web-api's database was replaced: its seqs start again at 1. The position follows /now down, or the live feed
+    (which sends only seqs above it) would say nothing until the new log passed the old one."""
+    web, pub, _, _ = pair
+    web.publish({"v": 1, "type": "listeners.changed", "source": "web-api", "data": {"count": 0, "where": []}})
+    pub.seq = 10**6
+    pub.refresh()
+    assert pub.seq == pub.now["seq"] < 10**6
+
+
 def test_cors_only_for_configured_origins(pair):
     _, _, base, _ = pair
     assert call(base, "GET", "/api/now", headers={"Origin": "https://example.github.io"})[1].get("Access-Control-Allow-Origin") == "https://example.github.io"

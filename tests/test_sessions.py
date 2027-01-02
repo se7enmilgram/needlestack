@@ -227,6 +227,22 @@ def test_a_session_records_through_a_dropout_until_stopped_then_has_chapters_and
     assert r.svc.deleteSession(r.sid)[0] == 200 and not d.exists() and r.svc.getSession(r.sid)[0] == 404
 
 
+def test_chapters_come_from_a_new_web_api_log_started_during_the_session(tmp_path):
+    """web-api's database was replaced mid-session: its seqs start again below seq_start. Chapters are read from
+    the new log's start (by time) rather than lost."""
+    r = Rig(tmp_path)
+    t0 = 1_800_000_000.0
+    new_log = [{**ev(t0, "track.identified", play_id=9, index=0, track={"artist": "War", "title": "Galaxy"}), "seq": 3}]
+    m = {"started": iso(t0), "stopped": iso(t0 + 60), "seq_start": 500}
+    asked = []
+
+    def events(since):
+        asked.append(since)
+        return {"events": [e for e in new_log if e["seq"] > since], "last_seq": 3, "oldest_seq": 1, "log": "new"}
+    r.svc.events = events
+    assert [e["data"]["play_id"] for e in r.svc._collect(m)] == [9] and asked[:2] == [500, 0]
+
+
 def test_downloads_and_delete_wait_for_a_finished_session(tmp_path):
     r = Rig(tmp_path, chunks=(2,))
     r.start()

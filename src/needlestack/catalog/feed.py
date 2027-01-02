@@ -7,6 +7,8 @@
   database beside the plays, and it starts from the beginning of the log (it needs every event). If web-api has
   already purged events the catalog never saw, the gap is counted (feed_missed), logged the shared way, and the
   catalog shows yellow for a day: those plays are missing from the counts.
+- An event is kept once, known by what it says (``store.feed_key``: ts, type, source, data), not by its seq: a new
+  web-api log, or an older copy of it, hands out seqs the catalog already holds for other events, and those count.
 
 Events are read tolerantly (needlestack.contracts.receive_event): unknown types are skipped."""
 from __future__ import annotations

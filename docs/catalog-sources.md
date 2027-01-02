@@ -72,7 +72,7 @@ catalog's status says `lookups: off` (green: it's a choice). What changes:
 
 - **Adding a record** is by hand: `addRecord` with the artist, title, kind and each side's tracks (`sides`, below),
   or `needlestack add "ARTIST" "TITLE" --side A "Song 3:45" "Song" --side B "Song"`, or `needlestack add --from
-  FILE`. It becomes `local:N`. By name or by link is refused (409) with that hint; so are collection imports.
+  FILE`. It becomes `local:N` (N never handed out twice, even to two records typed at once; the same record typed twice at once is added once, the other a 409). By name or by link is refused (409) with that hint; so are collection imports.
 - **Intake** doesn't ask the catalog to look anything up (the card offers File it). A single is made from its labels;
   an LP from its sleeve's title and the tracks you typed for each side (`updateIntake` `tracks`), never "add it by
   link" ([intake.md](intake.md#an-lp-typed-by-hand)).
@@ -92,9 +92,10 @@ A record typed by hand (`api#/$defs/manual_record`):
 ```
 
 `kind` defaults to LP, `rpm` to 45 for a 7" and 33 otherwise. A side is a list of tracks or `text`, one track per
-line: an optional position in front (`A1.`, `3)`), an optional length at the end (`3:45`, `(3:45)`, `- 1:02:10`).
-Without `side`, sides are A, B, C, ... in order. A track's position is as given (`n`), else the side letter and its
-number (`A1`), or just the letter for a 7" or 10" side with one track. The same sides, each with its `side`, replace
+line: an optional position in front (`A1.`, `B2)`, `A.`, `3)`), an optional length at the end (`3:45`, `(3:45)`,
+`- 1:02:10`). Without `side`, sides are A, B, C, ... in order. A track's position is as given (`n`, or typed in
+front with the side's letter: `A3)` stays A3; one naming another side is refused, 422; a bare `3)` is only
+stripped), else the side letter and its number (`A1`), or just the letter for a 7" or 10" side with one track. The same sides, each with its `side`, replace
 a record's sides in `updateRecord` `tracks` (other sides stay, as do lengths measured from plays on them). A file for
 `needlestack add --from` is that JSON, or TOML with the sides as a table:
 

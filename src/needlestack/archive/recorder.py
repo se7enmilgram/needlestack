@@ -7,7 +7,8 @@ start/end come later from the loudness envelope (levels.trim).
 
 A recorder that stops mid-take (a restart, a crash) leaves its file as a ``.part``. At start, each one left in the
 spool is finished under a chunk name (``take-T.cNNN.flac``: in chunk mode the number it had, otherwise a numbered
-partial ``c9NN``) rather than overwritten, and in chunk mode the take's next chunks number on after it. No manifest
+partial ``c9NN``, whichever is free) rather than overwritten (with all of c900..c999 taken it is kept as
+``take-T.kept-….flac``, which nothing deletes: a person decides), and in chunk mode the take's next chunks number on after it. No manifest
 ever claims it, so the mover ships it and the keeper moves it to the trash as an orphan chunk after ORPHAN_S: the
 audio from before the restart is kept there, not lost."""
 from __future__ import annotations
@@ -67,11 +68,18 @@ class Recorder:
             if not m:
                 continue
             take = m.group(1)
-            if m.group(2):
+            free = lambda k: not (self.spool / self._name(take, k)).exists()   # noqa: E731
+            if m.group(2) and free(int(m.group(2))):
                 n = int(m.group(2))
-            else:
-                n = next((k for k in range(900 + int(self.clock()) % 100, 1000)
-                          if not (self.spool / self._name(take, k)).exists()), 999)
+            else:                                          # a numbered partial: any free c900..c999, never a taken one
+                start = int(self.clock()) % 100
+                n = next((900 + (start + i) % 100 for i in range(100) if free(900 + (start + i) % 100)), None)
+            if n is None:
+                keep = self.spool / f"take-{take}.kept-{int(self.clock())}-{f.stat().st_ino}.flac"
+                os.replace(f, keep)
+                self.log(f"archive: take {take}: a recording was cut short, and c900..c999 are all taken: kept as "
+                         f"{keep.name} (the mover ships it; nothing deletes it: a person decides)")
+                continue
             used = [int(x.group(1)) for x in (re.fullmatch(rf"take-{re.escape(take)}\.c(\d{{3}})\.flac(?:\.part)?", g.name)
                                              for g in self.spool.glob(f"take-{take}.c*.flac*")) if x]
             os.replace(f, self.spool / self._name(take, n))

@@ -198,7 +198,7 @@ class Public:
         with self._lock:
             changed = doc != self.now
             self.now, self.feed_at, self.feed_error = doc, self.clock(), None
-            self.seq = max(self.seq or 0, out.get("seq") or 0)
+            self.seq = out.get("seq") or 0      # /now's, not the highest seen: a new web-api log starts at 1 again
             clients = list(self._clients) if changed else []
         for q in clients:
             try:

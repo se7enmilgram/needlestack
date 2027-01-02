@@ -1,10 +1,11 @@
 """Records typed by hand (no lookup): a manual body's sides -> catalog tracks.
 
 A side is {"side": "A", "tracks": [{"title", "n"?, "length_s"?}]} or {"side": "A", "text": "one track per line"}
-(api#/$defs/manual_side). In text, a line is a title with an optional position in front ("A1.", "3)") and an
-optional length at the end ("3:45", "(3:45)", "- 1:02:10"); blank lines are skipped. Without `side`, sides are
-A, B, C, ... in order. Positions: given ones as written (upper-cased); else a side's one track on a 7" or 10" is
-the side letter ("A"), and otherwise the letter and the track's number on that side ("A1")."""
+(api#/$defs/manual_side). In text, a line is a title with an optional position in front ("A1.", "B2)", "A.", "3)")
+and an optional length at the end ("3:45", "(3:45)", "- 1:02:10"); blank lines are skipped. Without `side`, sides
+are A, B, C, ... in order. Positions: given ones as written (upper-cased), in text too when they carry the side's
+letter (one naming another side is refused; a bare number is only stripped); else a side's one track on a 7" or
+10" is the side letter ("A"), and otherwise the letter and the track's number on that side ("A1")."""
 from __future__ import annotations
 
 import re
@@ -14,7 +15,7 @@ from .commit import side_of
 SIDES = "ABCDEFGH"
 SINGLES = ('7"', '10"')
 POS = re.compile(r"^([A-Z]{1,2}[0-9]{0,2}|[0-9]{1,2}|[0-9]{1,2}-[0-9]{1,2}|[A-Z]+ [0-9]{1,2})$")   # catalog#/$defs/track n
-LEAD = re.compile(r"^\s*(?:[A-H]?\d{1,2}[.)]|[A-H]\d{1,2}(?=\s))\s*")
+LEAD = re.compile(r"^\s*(?:(?P<p>[A-H]\d{0,2}|\d{1,2})[.)]|(?P<q>[A-H]\d{1,2})(?=\s))\s*")
 LENGTH = re.compile(r"\s*(?:[-–—]\s*)?\(?((?:\d{1,2}:)?\d{1,2}:\d{2})\)?\s*$")
 
 
@@ -27,10 +28,17 @@ def seconds(s):
 
 
 def parse_line(line):
-    """'A1. Mississippi Queen 2:32' -> {"title": "Mississippi Queen", "length_s": 152}; None for a blank line."""
+    """'A1. Mississippi Queen 2:32' -> {"title": "Mississippi Queen", "length_s": 152, "n": "A1"}; None for a blank
+    line. A lead position with a side letter ("B2)", "A.", "A1 ") is kept as n; a bare number ("3)") is only
+    stripped: the track's place on its side says the same."""
     s = line.strip()
-    s = LEAD.sub("", s, count=1) or s                  # "1999" alone is a title, not a position
     t = {}
+    m = LEAD.match(s)
+    if m and s[m.end():].strip():                      # "1999" alone is a title, not a position
+        pos = m.group("p") or m.group("q")
+        if not pos.isdigit():
+            t["n"] = pos
+        s = s[m.end():]
     m = LENGTH.search(s)
     if m and s[:m.start()].strip():
         t["length_s"] = seconds(m.group(1))
@@ -39,11 +47,17 @@ def parse_line(line):
     return {"title": s, **t} if s else None
 
 
-def side_tracks(side):
-    """A manual side -> [{"title", "n"?, "length_s"?}] (its text parsed)."""
+def side_tracks(side, letter=None):
+    """A manual side -> [{"title", "n"?, "length_s"?}] (its text parsed). A position typed in a side's text names
+    that side (letter): "B2" under side A is refused (ValueError) rather than filed as A1 or B2 without a word."""
     if side.get("tracks") is not None:
         return [dict(t) for t in side["tracks"]]
-    return [t for t in (parse_line(x) for x in (side.get("text") or "").splitlines()) if t]
+    out = [t for t in (parse_line(x) for x in (side.get("text") or "").splitlines()) if t]
+    for i, t in enumerate(out, 1):
+        if letter and t.get("n") and side_of(t["n"]) != letter:
+            raise ValueError(f"side {letter}, track {i}: {t['n']} is a position on side {side_of(t['n'])}: type it "
+                             f"under side {side_of(t['n'])}, or leave the position out")
+    return out
 
 
 def tracks(sides, kind="LP"):
@@ -58,7 +72,7 @@ def tracks(sides, kind="LP"):
         if letter in used:
             raise ValueError(f"side {letter} is there twice")
         used.add(letter)
-        ts = side_tracks(s)
+        ts = side_tracks(s, letter)
         if not ts:
             raise ValueError(f"side {letter} has no tracks: type one title per line")
         for i, t in enumerate(ts, 1):

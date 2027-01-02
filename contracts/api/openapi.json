@@ -4126,7 +4126,7 @@
     "/plays/{id}/split": {
       "post": {
         "operationId": "splitPlay",
-        "summary": "Split a building play where another record started: the part before is a play of its own",
+        "summary": "Split a building play where another record started: the part before is a play of its own (idempotent by play and at_s)",
         "x-component": "prints",
         "x-access": "admin",
         "parameters": [

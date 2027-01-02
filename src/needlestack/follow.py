@@ -16,8 +16,10 @@
 - **Another log**: every page names its log (``log``, made with web-api's database). The position keeps it; when it
   changes (web-api's database was replaced) the follower logs it and starts again from the start of the new log. A
   position past the log's ``last_seq`` under the same log (a restored copy without its high-water file) moves back
-  to ``last_seq``: what the copy holds up to there was already read. Consumers must take a replayed event
-  calmly (the catalog stores events by seq; outputs' ``fresh(N)`` drops old news).
+  to ``last_seq``: what the copy holds up to there was already read. Either way the seqs that come next may be ones
+  the consumer has seen before, on other events, so a consumer must not key events by seq alone: it must take a
+  replayed event calmly and a reused seq as news (the catalog knows an event by what it says, not its seq; outputs'
+  ``Sink.reset`` forgets the seqs it finished and ``fresh(N)`` drops old news).
 - **Back-pressure**: a consumer with ``ready()`` answering False (its queue is full) stops the step before the next
   event is offered to anyone; the follower reads on from there next step, so nothing is dropped. ``held`` says so.
 - Events are read tolerantly (``needlestack.contracts.receive_event``): unknown types are skipped; a broken one is

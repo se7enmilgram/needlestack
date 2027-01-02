@@ -36,3 +36,34 @@ def test_lookups_off_is_asked_once_per_record(svc):  # noqa: F811
     rid = page(svc)["records"][0]["id"]
     svc._lookup(rid)                                                     # settled again (a merge, a re-read): not asked
     assert len(asked) == 1
+
+
+def test_a_record_that_goes_takes_its_typed_tracks_with_it(svc):  # noqa: F811
+    """Its photo read again: the record goes and a new one comes. The new one has no tracks of its own, and never
+    the old one's (ids aren't reused, and the typed row goes with its record)."""
+    pid = send(svc, (GREEN, (700, 600), "lp"))
+    old = page(svc)["records"][0]["id"]
+    svc.updateIntake(old, {"tracks": TYPED})
+    svc.reader.next.append(__import__("test_intake").boxes((GREEN, (700, 600), "lp")))
+    assert svc.retryIntakePhoto(pid)[0] == 202
+    svc.drain()
+    (rec,) = page(svc)["records"]
+    assert rec["id"] != old and "tracks" not in rec
+    assert svc.fileIntake(rec["id"], {"ref": "printed"})[0] == 409 and not svc.proposed
+    assert not svc.store.q("SELECT * FROM typed")
+
+
+def test_a_merge_keeps_the_typed_tracks(svc):  # noqa: F811
+    """Merged away, a record's typed tracks go to the one it joins, unless that one has its own."""
+    send(svc, (RED, (250, 300), "label"))
+    send(svc, (GREEN, (700, 600), "lp"))
+    send(svc, (GREEN, (700, 600), "lp"))
+    a, b, c = sorted(r["id"] for r in page(svc)["records"])
+    svc.updateIntake(b, {"tracks": TYPED})
+    code, out = svc.mergeIntake(a, {"with": b})
+    assert code == 200 and out["tracks"] == TYPED
+    mine = [{"side": "A", "text": "Crazy Mama"}]
+    svc.updateIntake(c, {"tracks": mine})
+    code, out = svc.mergeIntake(c, {"with": a})
+    assert code == 200 and out["tracks"] == mine
+    assert [r["record_id"] for r in svc.store.q("SELECT record_id FROM typed")] == [c]

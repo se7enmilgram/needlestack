@@ -22,7 +22,7 @@ from .reader import ReaderError, timed
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS photos (id INTEGER PRIMARY KEY, at TEXT, file TEXT, status TEXT, error TEXT, found INTEGER);
-CREATE TABLE IF NOT EXISTS records (id INTEGER PRIMARY KEY, at TEXT, status TEXT, kind TEXT, artist TEXT, title TEXT,
+CREATE TABLE IF NOT EXISTS records (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, status TEXT, kind TEXT, artist TEXT, title TEXT,
   label TEXT, catno TEXT, shelf TEXT, edited INTEGER DEFAULT 0, result TEXT, error TEXT, filed_at TEXT);
 CREATE TABLE IF NOT EXISTS items (id INTEGER PRIMARY KEY, photo_id INTEGER, n INTEGER, type TEXT, box TEXT,
   rotation INTEGER DEFAULT 0, crop TEXT, status TEXT, error TEXT, read TEXT, record_id INTEGER, side TEXT, title TEXT,
@@ -314,7 +314,7 @@ class IntakeService:
                      "title=COALESCE(title, ?) WHERE id=?", src["artist"], src["label"], src["catno"], src["title"], dst["id"])
         if any(i["type"] == "label" for i in self.store.q("SELECT * FROM items WHERE record_id=?", dst["id"])):
             self.store.q("UPDATE records SET kind=? WHERE id=? AND kind='LP'", '7"', dst["id"])
-        self.store.q("DELETE FROM records WHERE id=?", src["id"])
+        self._drop_record(src["id"], into=dst["id"])
         self._sides(dst["id"])
         if src["id"] != mine["id"]:
             self._settle(dst["id"])
@@ -490,7 +490,17 @@ class IntakeService:
             (self.dir / "crops" / it["crop"]).unlink(missing_ok=True)
         self.store.q("DELETE FROM items WHERE id=?", iid)
         if it and not self.store.one("SELECT 1 FROM items WHERE record_id=?", it["record_id"]):
-            self.store.q("DELETE FROM records WHERE id=?", it["record_id"])
+            self._drop_record(it["record_id"])
+
+    def _drop_record(self, rid, into=None):
+        """A record goes, with the tracks typed for it; merged into another, those go with it (the other's own kept
+        if it has some). Ids are never reused (AUTOINCREMENT), so nothing of it can turn up on a later record."""
+        with self.store.lock:
+            if into is not None:
+                self.store.q("INSERT OR IGNORE INTO typed (record_id, sides) SELECT ?, sides FROM typed WHERE record_id=?",
+                             into, rid)
+            self.store.q("DELETE FROM typed WHERE record_id=?", rid)
+            self.store.q("DELETE FROM records WHERE id=?", rid)
 
     # ---------- documents ----------
     def record_doc(self, r):
@@ -630,7 +640,7 @@ class IntakeService:
         self.store.q("UPDATE items SET record_id=? WHERE record_id=?", r["id"], o["id"])
         self.store.q("UPDATE records SET artist=COALESCE(artist, ?), label=COALESCE(label, ?), catno=COALESCE(catno, ?), edited=1 WHERE id=?",
                      o["artist"], o["label"], o["catno"], r["id"])
-        self.store.q("DELETE FROM records WHERE id=?", o["id"])
+        self._drop_record(o["id"], into=r["id"])
         self._sides(r["id"])
         self._settle(r["id"])
         return 200, self.record_doc(self._rec(r["id"]))

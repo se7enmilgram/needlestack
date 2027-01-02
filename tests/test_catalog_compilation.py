@@ -26,8 +26,7 @@ def heard(rig, pid, songs):
         body = {"v": 1, "seq": pid * 10 + i, "ts": "2026-12-23T23:57:43Z", "type": "track.identified", "source": "test",
                 "data": {"play_id": pid, "index": i, "track": {"artist": artist, "title": title, "album": album},
                          "method": "recognizer", "evidence": []}}
-        rig.svc.store.db.execute("INSERT INTO feed(seq, type, play_id, body) VALUES (?,?,?,?)",
-                                 (pid * 10 + i, "track.identified", pid, json.dumps(body)))
+        rig.svc.store.feed_put(body)
 
 
 def draft(tracks, title=HM.replace(" (", ": ").rstrip(")"), artist="Various Artists"):

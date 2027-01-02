@@ -23,6 +23,7 @@ from needlestack import httpio
 
 from .feed import FeedFollower, http_fetch
 from .service import NOT_BUILT, CatalogService, Retry, err
+from .store import Exists
 
 MAX_BODY = 64 * 1024
 QUERY = {"searchSources": ("artist", "title")}          # operations that take query parameters
@@ -112,6 +113,8 @@ def make_handler(svc: CatalogService, token=None, comp=None):
                 kw["body"] = body
             try:
                 code, out = getattr(svc, op["id"])(**kw)
+            except Exists as e:                          # two requests added the same record at once: one wins
+                code, out = err(409, f"already in the catalog as {e.args[0]}")
             except Exception as e:                       # never leak a traceback; log it
                 print(f"{op['id']}: {type(e).__name__}: {e}", flush=True)
                 code, out = err(500, "internal error")

@@ -130,7 +130,7 @@
     "manual_side": {
       "type": "object",
       "additionalProperties": false,
-      "description": "One side's tracks, typed by hand: a list, or text with one track per line (an optional position in front, \"A1.\" or \"3)\", and an optional length at the end, \"3:45\"). The text form is what a form's textarea sends.",
+      "description": "One side's tracks, typed by hand: a list, or text with one track per line (an optional position in front, \"A1.\", \"A.\" or \"3)\": one with a letter is kept and must be this side's, and an optional length at the end, \"3:45\"). The text form is what a form's textarea sends.",
       "properties": {
         "side": {
           "type": "string",

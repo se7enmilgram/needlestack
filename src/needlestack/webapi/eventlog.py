@@ -10,7 +10,6 @@ this and tests/fakes FakeFeed)."""
 from __future__ import annotations
 
 import json
-import os
 import sqlite3
 import threading
 import time
@@ -18,6 +17,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
+from needlestack import durable
 from needlestack.contracts import validate
 
 SCHEMA = """
@@ -71,9 +71,7 @@ class EventLog:
 
     def _mark(self, seq):
         if self._hw:
-            tmp = self._hw.with_name(self._hw.name + ".tmp")
-            tmp.write_text(str(seq))
-            os.replace(tmp, self._hw)
+            durable.write_text(self._hw, str(seq))      # fsynced: a power cut can't leave it empty (and seqs reused)
 
     def publish(self, event_in):
         """event_in (api#/$defs/event_in) -> stored event with seq. Raises ContractError if invalid;
@@ -85,14 +83,15 @@ class EventLog:
         validate("event", draft)                                  # before touching the db
         with self._lock:
             self._db.execute("BEGIN IMMEDIATE")
-            cur = self._db.execute("INSERT INTO events(ts, epoch, type, source, body) VALUES (?,?,?,?,?)",
-                                   (ts, epoch_of(ts), draft["type"], draft["source"], json.dumps(draft["data"])))
-            try:
+            try:                                      # any failure (the insert, the mark, the commit): nothing kept
+                cur = self._db.execute("INSERT INTO events(ts, epoch, type, source, body) VALUES (?,?,?,?,?)",
+                                       (ts, epoch_of(ts), draft["type"], draft["source"], json.dumps(draft["data"])))
                 self._mark(cur.lastrowid)             # before the commit: the file may run ahead, never behind
+                self._db.execute("COMMIT")
             except BaseException:
-                self._db.execute("ROLLBACK")
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
                 raise
-            self._db.execute("COMMIT")
             ev = dict(draft, seq=cur.lastrowid)
             subs = list(self._subs)
         for fn in subs:

@@ -1,5 +1,4 @@
 """Picking a record yourself and choosing track lengths (decision 61). Fixtures: Fleetwood Mac - Rumours (owned)."""
-import json
 
 import pytest
 
@@ -64,7 +63,7 @@ def feed_play(rig, pid, title, secs, seq, quality="clean", artist="Fleetwood Mac
            ("play.ended", {"play_id": pid, "duration_s": secs, "quality": quality})]
     for k, (ty, data) in enumerate(evs):
         body = {"v": 1, "seq": seq + k, "ts": "2026-12-23T23:00:00Z", "type": ty, "source": "test", "data": data}
-        rig.svc.store.db.execute("INSERT INTO feed(seq, type, play_id, body) VALUES (?,?,?,?)", (seq + k, ty, pid, json.dumps(body)))
+        rig.svc.store.feed_put(body)
 
 
 def test_lengths_from_your_plays_or_a_pressing_fill_or_replace(rig):
