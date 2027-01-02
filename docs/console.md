@@ -15,7 +15,8 @@ Run: `python -m needlestack.console.server [--listen 0.0.0.0:8090]`; configured 
 - **Don't put Docker's bridge range in `allow` or `trusted_proxies`** (by default inside 172.16/12, or what `docker network
   inspect` shows; `private` contains it) unless the userland proxy is off. With it on, such an entry lets in everyone
   who can reach the port, and in `trusted_proxies` lets anyone set their own address with `X-Forwarded-For`. The
-  same goes for `[web_api]` and `[public] trusted_proxies`.
+  same goes for `[web_api]` and `[public] trusted_proxies`. (public's own service trusts the gateway for you, and
+  only while its port stays on 127.0.0.1 behind a proxy: [public.md](public.md#under-compose).)
 - With the proxy on, **the published address is the only gate**: keep `NEEDLESTACK_CONSOLE_BIND` at its default
   (127.0.0.1: this host only) or an address only trusted networks reach, not one a guest Wi-Fi can.
 - To have `allow` tell clients apart, turn the proxy off (`"userland-proxy": false` in `/etc/docker/daemon.json`,

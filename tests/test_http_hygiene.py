@@ -715,3 +715,59 @@ def test_lan_reads_refuse_a_rebound_name(rig):
     assert call(lan, "GET", "/now", None, {"Host": f"web-api:{wport}"})[0] == 200      # a Compose service name
     assert call(lan, "GET", "/now")[0] == 200                                           # an address
     assert call(base, "GET", "/api/now", None, {"Host": "records.example.org"})[0] == 200   # public: by name
+
+
+# ---------- under Compose: the Docker gateway's X-Forwarded-For ----------
+
+def test_the_default_gateway_is_read_from_the_routing_table(tmp_path):
+    route = tmp_path / "route"
+    route.write_text("Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n"
+                     "eth0\t000012AC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0\n"
+                     "eth0\t00000000\t010200C0\t0003\t0\t0\t0\t00000000\t0\t0\t0\n")
+    assert httpio.default_gateway(str(route)) == "192.0.2.1"
+    assert httpio.default_gateway(str(tmp_path / "none")) is None
+
+
+@pytest.fixture
+def lone_public(tmp_path):
+    """public with no proxy trusted (web-api unreachable: it isn't needed here). -> make(gateway=None) -> (pub, base)."""
+    servers = []
+
+    def make(gateway=None):
+        cfg = vc.load_config({"urls": {"web_api": "http://127.0.0.1:9"},
+                              "public": {"site_dir": "", "data": str(tmp_path / "pub"), "presence": True,
+                                         "trusted_proxies": []}})
+        pub = Public(cfg, public_token=PUBLIC, log=lambda *a: None)
+        pub.trust_gateway, pub.gateway = gateway is not None, gateway
+        ps = serve_public(pub, "127.0.0.1:0")
+        servers.append(ps)
+        threading.Thread(target=ps.serve_forever, daemon=True).start()
+        return pub, f"http://127.0.0.1:{ps.server_address[1]}"
+    yield make
+    for s in servers:
+        s.shutdown()
+        s.server_close()
+
+
+def test_under_compose_listeners_keep_their_own_networks(lone_public):
+    """Every connection came from the Docker gateway and its X-Forwarded-For was ignored: the whole internet was one
+    network (20 presence ids, 8 streams, web-api's limits in all) and at home (no listener.joined)."""
+    pub, base = lone_public(gateway="127.0.0.1")              # the test's peer plays the gateway
+    for i in range(30):
+        call(base, "POST", "/api/presence", {"sid": f"compose-sid-{i:04d}", "ev": "start", "t": "hls"},
+             {"X-Forwarded-For": f"198.51.{100 + i % 2}.{i + 1}"})
+    assert len(pub.listeners.beats) == 30
+    assert {s["ip"] for s in pub.listeners.sessions.values()} == {f"198.51.{100 + i % 2}.{i + 1}" for i in range(30)}
+    from needlestack.public.server import component
+    assert {"label": "trusted gateway", "value": "127.0.0.1"} in component(pub).status()["details"]
+
+
+def test_status_warns_when_a_private_peers_forwarded_for_is_ignored(lone_public):
+    pub, base = lone_public()
+    pub.now = vc.empty_now()
+    from needlestack.public.server import component
+    assert "X-Forwarded-For" not in component(pub).status()["active"]["reason"]
+    call(base, "POST", "/api/presence", {"sid": "compose-sid-x001", "ev": "start", "t": "hls"},
+         {"X-Forwarded-For": "198.51.100.9"})
+    st = component(pub).status()["active"]
+    assert st["state"] == "yellow" and "X-Forwarded-For from 127.0.0.1 ignored" in st["reason"]

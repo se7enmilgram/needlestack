@@ -295,12 +295,31 @@ def _addr(s):
     return a.ipv4_mapped if a.version == 6 and a.ipv4_mapped else a
 
 
+def in_networks(ip, nets):
+    """Whether address `ip` (a str; IPv4-mapped IPv6 as IPv4) is in one of `nets`."""
+    a = _addr(ip or "")
+    return a is not None and any(a in n for n in nets if n.version == a.version)
+
+
+def default_gateway(route="/proc/net/route"):
+    """This host's (this container's) IPv4 default gateway, from the kernel's routing table; None if there isn't one.
+    Under Docker it is the bridge's address, where docker-proxy's connections come from."""
+    try:
+        with open(route) as f:
+            for line in f.readlines()[1:]:
+                x = line.split()
+                if len(x) > 3 and x[1] == "00000000" and int(x[3], 16) & 2:       # destination 0/0, RTF_GATEWAY
+                    return str(ipaddress.IPv4Address(bytes.fromhex(x[2])[::-1]))
+    except (OSError, ValueError):
+        pass
+    return None
+
+
 def client_ip(peer, forwarded, proxies, trust_peer=False):
     """The client's address. X-Forwarded-For counts only from a trusted peer (in `proxies`, or `trust_peer`), and
     then from the right: each trusted hop appended what it saw, so the first address not in `proxies` is the
     client; anything left of it the client may have written itself."""
-    p = _addr(peer)
-    if not forwarded or not (trust_peer or (p is not None and any(p in n for n in proxies if n.version == p.version))):
+    if not forwarded or not (trust_peer or in_networks(peer, proxies)):
         return peer
     last = peer
     for hop in reversed(forwarded.split(",")):

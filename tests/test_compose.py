@@ -54,7 +54,9 @@ def test_every_published_port_defaults_to_loopback(name):
 def test_config_read_only_and_no_inline_secrets(name):
     s = SERVICES[name]
     assert any(v.endswith(":/config/needlestack.toml:ro") for v in s["volumes"])
-    assert s["environment"] == {"NEEDLESTACK_CONFIG": "/config/needlestack.toml"}
+    assert s["environment"] == {"NEEDLESTACK_CONFIG": "/config/needlestack.toml",
+                                **({"NEEDLESTACK_TRUST_GATEWAY": "${NEEDLESTACK_PUBLIC_TRUST_GATEWAY:-1}"}
+                                   if name == "public" else {})}
     assert [f["path"] for f in s["env_file"]] == (["${NEEDLESTACK_PUBLIC_SECRETS:-./public.env}"] if name == "public"
                                                    else ["${NEEDLESTACK_SECRETS:-./secrets.env}"])
     assert all(f["required"] is False for f in s["env_file"])
