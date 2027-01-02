@@ -13,6 +13,8 @@ capture    = "http://turntable.local:8084"   # capture's session tap: sessions r
 [capture]
 device = "turntable"           # the sound card shared through dsnoop (setup writes it to /etc/asound.conf,
                               # decision 108): capture, the recorder and a session read it at once
+                              # encode and tap (the session tap, /capture.pcm) default to true; with both false,
+                              # setup runs no capture service
 
 [identifier]
 recognizers = ["shazam"]     # opt-in; personal use

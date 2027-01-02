@@ -218,9 +218,10 @@ class Config:
     def has(self, key):
         return S.get(self.plain(), key, missing=_MISSING) is not _MISSING
 
-    def set(self, key, value):
-        """Write key = value unless it's already that (or it's absent and that is the default)."""
-        if self.get(key) == value and (self.has(key) or value == self.default(key)):
+    def set(self, key, value, keep=False):
+        """Write key = value unless it's already that (or it's absent and that is the default, and not `keep`: a
+        default answered against a suggestion is written, or the next run would suggest it away)."""
+        if self.get(key) == value and (self.has(key) or (value == self.default(key) and not keep)):
             return False
         parts = key.split(".")
         node = self.doc
@@ -233,6 +234,24 @@ class Config:
         for part in parts[:-1]:
             tgt = tgt.setdefault(part, {})
         tgt[parts[-1]] = value
+        return True
+
+    def unset(self, key):
+        """Remove key from the file (it reads as its default again). -> whether it was there."""
+        if not self.has(key):
+            return False
+        parts = key.split(".")
+        node = self.doc
+        for part in parts[:-1]:
+            node = node[part]
+        del node[parts[-1]]
+        tgt, dflt = self.full, self.defaults
+        for part in parts[:-1]:
+            tgt, dflt = tgt[part], (dflt or {}).get(part)
+        if isinstance(dflt, dict) and parts[-1] in dflt:
+            tgt[parts[-1]] = dflt[parts[-1]]
+        else:
+            tgt.pop(parts[-1], None)
         return True
 
     def text(self):
@@ -322,10 +341,12 @@ def ask_one(ask, cfg, secrets, io, ctx):
     sch = S.key_schema(key)
     cur = cfg.get(key)
     default = cur
-    if ask.get("suggest") and cur == cfg.default(key):
+    suggested = False
+    if ask.get("suggest") and cur == cfg.default(key) and not cfg.has(key):      # unanswered: a default written is an answer
         try:
             s = S.resolve(ask["suggest"])(ctx)
             default = cur if s is None or s == "" else s      # a suggested False (no encoder) counts
+            suggested = default != cur
         except Exception:
             default = cur
     prompt = _prompt(ask)
@@ -361,7 +382,7 @@ def ask_one(ask, cfg, secrets, io, ctx):
             value, note = note.value, note.note
         if note:
             io.note(note)
-    cfg.set(key, value)
+    cfg.set(key, value, keep=suggested and value == cur)          # the default, said against the suggestion
 
 
 def key_errors(key, value):
@@ -626,6 +647,12 @@ def _local(url, default_url, cfg=None):
     return urllib.parse.urlunsplit((u.scheme, f"{h}:{u.port}" if u.port else h, u.path, u.query, ""))
 
 
+def runs(comp, cfg):
+    """Whether the component runs as a service: it has a `run`, and its `run_when` (if any) holds for cfg (capture
+    only with [capture] encode or tap)."""
+    return bool(comp.get("run")) and (not comp.get("run_when") or S.when(comp["run_when"], cfg.get))
+
+
 def choose(mans, state, role, named, io, cfg):
     """-> (components on this machine, the ones to walk now)."""
     byname = {c["name"]: c for c in mans}
@@ -662,13 +689,22 @@ def choose(mans, state, role, named, io, cfg):
 def wire(mans, here, walk, role, cfg, io):
     """[urls]: 127.0.0.1 for what runs here; asked for what this machine's components need from elsewhere. The needs
     that depend on an answer (`needs_when`) are asked after their component's questions (wire_when). -> what was asked."""
-    for c in mans:
-        if c["name"] in here and c.get("url") and c.get("run"):
-            cfg.set(f"urls.{c['url']}", _here_url(c, cfg))
+    wire_here(mans, here, cfg)
     needs = sorted({n for c in walk for n in c.get("needs", [])})
     for n in needs:
         ask_url(n, mans, here, role, cfg, io)
     return set(needs)
+
+
+def wire_here(mans, here, cfg):
+    """[urls] for the components on this machine that run (127.0.0.1); one here that runs no service (run_when) has
+    none: nothing could answer at it."""
+    for c in mans:
+        if c["name"] in here and c.get("url") and c.get("run"):
+            if runs(c, cfg):
+                cfg.set(f"urls.{c['url']}", _here_url(c, cfg))
+            else:
+                cfg.unset(f"urls.{c['url']}")
 
 
 def needs_of(comp, cfg):
@@ -792,7 +828,7 @@ def console_components(mans, here, role, cfg):
     the components elsewhere that [urls] has an address for (asked by setup, or set by hand). Not the console itself,
     and not a stream elsewhere at another path than the component's (an Icecast mount isn't a component)."""
     out = {c["name"]: f"http://{local_host(cfg)}:{c['run'].get('url_port', c['run']['port'])}"
-           for c in mans if c["name"] in here and c.get("run") and c["name"] != "console"}
+           for c in mans if c["name"] in here and runs(c, cfg) and c["name"] != "console"}
     if role == "single":
         return dict(sorted(out.items()))
     for c in mans:
@@ -937,7 +973,7 @@ def waiting(comps, ctx):
     """{name: what's left} for the components that can't start yet (their manifest's `ready`)."""
     out = {}
     for c in comps:
-        if c.get("run") and c.get("ready"):
+        if runs(c, ctx.cfg) and c.get("ready"):
             why = S.resolve(c["ready"])(ctx)
             if why:
                 out[c["name"]] = why
@@ -953,11 +989,19 @@ def install_units(mans, here, walk, dropped, cfg, paths, io, dry, wait=None, bef
     paths.units.mkdir(parents=True, exist_ok=True)
     names = []
     held = []
+    idle = []
     for c in walk:
         if not c.get("run"):
             continue
         name = f"needlestack-{c['name']}.service"
         f = paths.units / name
+        if not runs(c, cfg):                           # its run_when is false: no service (one installed before goes)
+            io.note(f"{c['name']}: no service ({c['run_when']} is false)")
+            if f.exists():
+                idle.append(name)
+                if not dry:
+                    f.unlink()
+            continue
         f.write_text(unit_text(c, cfg, paths, here, user))
         if dry:
             io.note(f"[dry-run] would install {f}")
@@ -970,7 +1014,10 @@ def install_units(mans, here, walk, dropped, cfg, paths, io, dry, wait=None, bef
             names.append(name)
     for n in dropped:
         _root_cmd(["systemctl", "disable", "--now", f"needlestack-{n}.service"], dry, io)
-    if names or held:
+    for n in idle:
+        _root_cmd(["systemctl", "disable", "--now", n], dry, io)
+        _root_cmd(["rm", "-f", f"/etc/systemd/system/{n}"], dry, io)
+    if names or held or idle:
         _root_cmd(["systemctl", "daemon-reload"], dry, io)
     for n in held:
         _root_cmd(["systemctl", "disable", "--now", n], dry, io)
@@ -1085,7 +1132,9 @@ def status(mans, state, cfg, secrets, paths, io, probe=None):
         if c["name"] not in here:
             continue
         line = c["name"]
-        if c.get("run"):
+        if c.get("run") and not runs(c, cfg):
+            line += f": no service ({c['run_when']} is false)"
+        elif c.get("run"):
             port = c["run"].get("url_port", c["run"]["port"])
             up = probe(f"http://{local_host(cfg)}:{port}/component/status")
             ok = ok and up
@@ -1213,6 +1262,7 @@ def main(argv=None, inp=None, out=None, env=None):
                     io.warn(str(e))
         wire_when(c, asked, mans, here, role, cfg, io)
 
+    wire_here(mans, here, cfg)                         # the answers may have changed what runs (capture's run_when)
     link(mans, here, cfg, io)
     if "console" in here and cfg.set("console.components", console_components(mans, here, role, cfg)):
         io.note(f"the console shows: {', '.join(cfg.get('console.components')) or 'nothing else'}")

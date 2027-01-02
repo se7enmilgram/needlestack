@@ -8,7 +8,7 @@ it's installed, no component talks to anything outside the Pi.
 
 | Component | What it does here |
 |---|---|
-| capture | holds the input's settings (`[capture] device`, the sample rate) and the level test. With no MP3 encoder (`[capture] encode = false`: there's no stream to feed) and no listening sessions, it runs but reads nothing: its only reader would be a session's tap (`/capture.pcm`) |
+| capture | config only, no service: it holds the input's settings (`[capture] device`, the sample rate) and the level test. With no MP3 encoder (`[capture] encode = false`: there's no stream to feed) and no session tap (`[capture] tap = false`: there are no listening sessions), nothing would read it, so setup doesn't install or start it |
 | identifier | opens the sound card itself (`[identifier] audio = "device"`: ffmpeg on `[capture] device`, not through capture) and looks each song up in your prints. No recognizer |
 | prints | the fingerprint store: every play you've named, which the identifier looks songs up in |
 | catalog | your records. No online sources (`lookups = []`, `artwork = []`): details are what you type, covers are your photos |
@@ -18,7 +18,8 @@ it's installed, no component talks to anything outside the Pi.
 
 The panel (the touch screen) is optional: set `"component:panel" = true` if you have one. What doesn't run: stream,
 public, publisher, hls, relay (no stream), recorder, archive, sessions (no archiving), outputs, ha, mqtt (nothing sent
-anywhere). The console's Components page shows only the seven that run (`[console] components`, which setup writes).
+anywhere). That leaves six services (identifier, prints, catalog, web-api, intake, console); the console's
+Components page shows the five besides itself (`[console] components`, which setup writes).
 
 ## The answers file
 
@@ -29,7 +30,8 @@ this install, so nothing needs editing by hand afterwards:
 ./setup.sh --answers examples/minimal-offline.answers.toml
 ```
 
-It also answers what has an obvious answer here: no apt (install the packages first, below), prints backups in
+It also answers what has an obvious answer here: no apt (install the packages first, below), no capture encoder or
+session tap (so no capture service), prints backups in
 `<data>/prints/backup`, a 44100 Hz input, Olaf built in `<data>/olaf` (`{data}` in an answers file is the data
 directory), and a console that answers this machine and private networks (`loopback`, `private`). Party requests
 aren't asked at all without public.
@@ -40,7 +42,7 @@ none: the admin token works too). [`examples/minimal-offline.needlestack.toml`](
 shows what it writes. Tests check that the two files still agree and that setup asks nothing else.
 
 Without the file, answer no to the stream and to public on a single machine: capture then defaults to no encoder
-and the identifier to the input itself. The rest (no record sources, intake on, the others off) you answer yourself.
+and no session tap (so it runs no service), and the identifier to the input itself. The rest (no record sources, intake on, the others off) you answer yourself.
 
 ## Installing without the internet
 

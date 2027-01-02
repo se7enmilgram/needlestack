@@ -3,12 +3,12 @@
 # its default (docs/config.md). Secrets (the admin token, the console passphrase) are in secrets.env, not here.
 # A test checks that setup still writes exactly this (tests/test_setup.py).
 
-# Every component is on this machine. No stream, public, hls, recorder, archive or sessions entry: none runs.
+# Every component is on this machine. No stream, public, hls, recorder, archive or sessions entry: none runs. No
+# capture entry either: with no encoder and no session tap it runs no service (its [capture] settings stay).
 [urls]
 web_api = "http://127.0.0.1:8080"
 catalog = "http://127.0.0.1:8081"
 prints = "http://127.0.0.1:8087"
-capture = "http://127.0.0.1:8084"
 identifier = "http://127.0.0.1:8082"
 intake = "http://127.0.0.1:8085"
 
@@ -31,6 +31,7 @@ data = "/home/pi/.local/share/needlestack/prints"
 [capture]
 device = "turntable"  # the card, shared through dsnoop in /etc/asound.conf (decision 108)
 encode = false        # no MP3 encoder: nothing reads /encoded.mp3 without a stream
+tap = false           # no session tap: nothing reads /capture.pcm without sessions, so no capture service
 
 [identifier]
 data = "/home/pi/.local/share/needlestack/identifier"
@@ -47,7 +48,6 @@ plan_file = "/home/pi/.local/share/needlestack/console/plan.json"
 
 # What the console's Components page shows: what runs here (setup writes it each run).
 [console.components]
-capture = "http://127.0.0.1:8084"
 catalog = "http://127.0.0.1:8081"
 identifier = "http://127.0.0.1:8082"
 intake = "http://127.0.0.1:8085"

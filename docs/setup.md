@@ -31,7 +31,7 @@ The first question is the machine's role:
 
 | Role | Runs | Optional, on by default | Optional |
 |---|---|---|---|
-| `single` | everything on one machine: site, web-api, catalog, prints, capture, identifier | stream, public, console; publisher (with public) | recorder, archive, sessions, hls, relay, outputs, ha, mqtt, intake, panel |
+| `single` | everything on one machine: site, web-api, catalog, prints, capture (a service only with its encoder or session tap), identifier | stream, public, console; publisher (with public) | recorder, archive, sessions, hls, relay, outputs, ha, mqtt, intake, panel |
 | `turntable` | the machine with the audio input: prints, capture, identifier (no [site]: only server-side components read it) | stream | recorder, panel |
 | `server` | site, web-api, catalog | stream, public, console; publisher (with public) | archive, sessions, hls, relay, outputs, ha, mqtt, intake |
 
@@ -77,6 +77,14 @@ checks `git rev-parse HEAD` against it; offline, from `--olaf-src DIR` or a clon
 Capture's MP3 encoder (`[capture] encode`) is asked too: yes by default when the stream runs here or the install
 has other machines, no on a single machine without it. The identifier's `audio` defaults to `device` there as well,
 and then it isn't asked where a stream is. A stream added later with no encoder to read waits, and says so.
+Its session tap (`[capture] tap`, `/capture.pcm`, what listening sessions record from) is asked the same way: yes
+when sessions runs here or the install has other machines (sessions on the server reads the turntable's tap over
+the LAN), no on a single machine without sessions. With neither the encoder nor the tap, nothing would read capture,
+so setup runs no capture service (manifest `run_when`): no unit (one an earlier run installed is stopped and
+removed), no `[urls] capture`, no Components tile, and `--status` says `capture: no service`. Its settings stay: the
+identifier and the recorder open the card themselves. Sessions added later with the tap off waits, and says so.
+An answer against a suggestion is written even when it's the default (`tap = true` on a single machine), so the
+next run doesn't suggest it away; a suggestion only applies to a key the file doesn't set.
 
 ## First run: is it working?
 
@@ -195,6 +203,9 @@ Other component fields:
 - `places`: keys whose default is a Compose mount outside `/data` (`/hls`): under setup, `<data>/<name>`.
 - `links`: another component's key set from one of this one's when both run here (`public.hls_dir = hls.dir`).
 - `shared_secrets`: tokens every machine shares, like the admin token (public's `NEEDLESTACK_PUBLIC_TOKEN`).
+- `run_when`: a `when` expression; its `run` applies only when true (capture: `capture.encode or capture.tap`).
+  False: no unit (an earlier run's is stopped and removed), no [urls] entry, not in `[console] components`, and
+  `--status` says "no service". The component's questions are still asked.
 - `ready`: `fn(ctx)` -> None, or what's left (`"not started: ..."`): the unit is written but not started until it's
   ready, and setup says so at the end (the identifier without Olaf, the stream without an encoder to read).
 - `notes`: printed before the questions.

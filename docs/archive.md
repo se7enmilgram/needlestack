@@ -202,7 +202,8 @@ The audio comes from the capture host's session tap, not from the stream, so a s
 
 Run the tap with `python -m needlestack.archive.capture --device turntable` (port 8084) and the service with
 `python -m needlestack.archive.sessions --config needlestack.toml` (port 8083). Set `[urls] capture` and
-`[urls] sessions`, and give both `NEEDLESTACK_ADMIN_TOKEN`.
+`[urls] sessions`, and give both `NEEDLESTACK_ADMIN_TOKEN`. The tap is on by default; `[capture] tap = false` turns
+it off (`/capture.pcm` answers 404), and with the encoder off too setup runs no capture service at all.
 
 ## <a id="the-recorder-component-decision-105"></a>The recorder component (decision 105)
 

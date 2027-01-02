@@ -12,7 +12,8 @@
 
 role = "single"
 
-# What runs: web-api, catalog, prints, capture, identifier (always, on a single machine), intake and the console.
+# What runs: web-api, catalog, prints, identifier (always, on a single machine), intake and the console. Capture is
+# always part of a single machine too, but here only as settings: it runs no service (below).
 "component:stream" = false      # no MP3 stream, so no public page, HLS or relay to read it
 "component:public" = false
 "component:publisher" = false
@@ -34,9 +35,11 @@ apt = false
 # prints: daily backups in <data>/prints/backup (a path on another disk is better, if you have one)
 "prints.backup_dir" = ""
 
-# capture: the input's settings; no encoder (nothing reads /encoded.mp3 without the stream)
+# capture: the input's settings only; no encoder (nothing reads /encoded.mp3 without the stream) and no session tap
+# (no sessions), so no capture service runs: the identifier opens the card itself
 "capture.sample_rate" = 44100
 "capture.encode" = false
+"capture.tap" = false
 
 # identifier: the input itself, your own prints only (no recognizer), Olaf built here
 "identifier.audio" = "device"

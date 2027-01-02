@@ -97,6 +97,20 @@ def encode_suggest(ctx):
     return "stream" in ctx.here or ctx.role != "single"
 
 
+def tap_suggest(ctx):
+    """The session tap when sessions runs here, or may run on another machine of the install (it reads the tap over
+    the LAN); a single machine without sessions has no reader for it."""
+    return "sessions" in ctx.here or ctx.role != "single"
+
+
+def sessions_ready(ctx):
+    """Sessions record from capture's tap: with capture on this machine, the tap must be on."""
+    if "capture" not in ctx.here or ctx.get("capture.tap"):
+        return None
+    return ("not started: capture's session tap is off ([capture] tap = false). Run `needlestack setup capture` and "
+            "answer yes to listening sessions")
+
+
 def side_state(ctx):
     """Where the identifier writes its side state for the recorder: <data>/side.json."""
     return str(ctx.paths.data / "side.json")

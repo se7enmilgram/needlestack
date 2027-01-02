@@ -3,7 +3,7 @@
 GET /encoded.mp3 (LAN) is the input encoded to MP3 (archive/encoder.py) for the stream component and a few other
 readers; `[capture] encode = false` turns it off.
 
-GET /capture.pcm (admin) streams s16le PCM (X-Rate / X-Channels say the format) from the ALSA device the stream encoder
+GET /capture.pcm (admin; `[capture] tap = false` turns it off) streams s16le PCM (X-Rate / X-Channels say the format) from the ALSA device the stream encoder
 and the archive recorder also read (through `dsnoop`), until the client hangs up. Nothing is stored here, and it is
 not Icecast: a listening session never shows up as a listener. One client at a time (409 otherwise).
 
@@ -31,8 +31,9 @@ def arecord(device, rate, channels):
 
 
 class Tap:
-    def __init__(self, device, rate=44100, channels=2, token=None, source=arecord, log=None):
+    def __init__(self, device, rate=44100, channels=2, token=None, source=arecord, log=None, tap=True):
         self.device, self.rate, self.channels, self.token, self.source = device, rate, channels, token, source
+        self.tap = tap                                       # [capture] tap: /capture.pcm answers
         self.encoder = None                                  # archive.encoder.Encoder when [capture] encode
         self.log = log or (lambda *a: print(*a, flush=True))
         self.busy = threading.Lock()
@@ -47,6 +48,9 @@ def component(tap):
         who = tap.client
         det = [("device", tap.device), ("format", f"s16le {tap.rate} Hz x{tap.channels}")]
         why = f"a session is reading the input ({who})" if who else "idle: no session reading"
+        if not tap.tap:
+            why = "the session tap is off ([capture] tap = false)"
+        det.append(("session tap", "on" if tap.tap else "off ([capture] tap = false)"))
         enc = getattr(tap, "encoder", None)
         if enc is None:
             return "green", why, det + [("encoder", "off ([capture] encode = false)")]
@@ -100,6 +104,8 @@ def make_handler(tap: Tap, comp=None):
                 return tap.encoder.serve_reader(self)
             if self.path != "/capture.pcm":
                 return self._json(404, {"error": "no such operation"})
+            if not tap.tap:
+                return self._json(404, {"error": "the session tap is off ([capture] tap = false)"})
             auth = self.headers.get("Authorization") or ""
             if not httpio.bearer_ok(auth, tap.token):
                 return self._json(401, {"error": "admin token required"})
@@ -157,7 +163,7 @@ def main(argv=None):
     c = vc.load_config(a.config)["capture"]
     device, rate = a.device or c["device"], a.rate or c["sample_rate"]
     token = os.environ.get("NEEDLESTACK_ADMIN_TOKEN") or None
-    tap = Tap(device, rate, token=token)
+    tap = Tap(device, rate, token=token, tap=c["tap"])
     tap.encoder = None
     if c["encode"]:
         from .encoder import Encoder
@@ -165,6 +171,7 @@ def main(argv=None):
         threading.Thread(target=tap.encoder.loop, daemon=True, name="encoder").start()
     srv = serve(tap, a.listen)
     print(f"capture on {a.listen}, device {device}, encoder {'on' if tap.encoder else 'off'}, "
+          f"session tap {'on' if tap.tap else 'off'}, "
           f"admin {'on' if token else 'OFF (no NEEDLESTACK_ADMIN_TOKEN)'}", flush=True)
     srv.serve_forever()
 

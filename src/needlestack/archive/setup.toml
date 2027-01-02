@@ -7,8 +7,10 @@ section = "capture"
 roles = ["single", "turntable"]
 url = "capture"
 commands = { arecord = "alsa-utils", ffmpeg = "ffmpeg" }
-notes = ["It can encode the input to MP3 (GET /encoded.mp3) for the stream component (decision 107)."]
+notes = ["It can encode the input to MP3 (GET /encoded.mp3) for the stream component (decision 107).",
+         "With neither the encoder nor the session tap it runs no service: its settings stay, for the identifier and the recorder."]
 run = { module = "needlestack.archive.capture", port = 8084, after = ["sound.target"], realtime = 4, writes = [], audio = true }
+run_when = "capture.encode or capture.tap"   # nothing else reads it: no unit, no [urls] capture
 
 [[component.ask]]
 key = "capture.sample_rate"
@@ -31,6 +33,14 @@ kind = "bool"
 prompt = "Encode the input to MP3 for the stream component (GET /encoded.mp3)?"
 suggest = "needlestack.archive.setup_checks:encode_suggest"   # no on one machine with no stream
 help = ["Only the stream component reads it. With no stream anywhere in this install, say no: nothing encodes or listens for it."]
+
+[[component.ask]]
+key = "capture.tap"
+kind = "bool"
+prompt = "Will listening sessions record from this machine's input (the sessions component, here or on another machine)?"
+suggest = "needlestack.archive.setup_checks:tap_suggest"       # no on one machine without sessions
+help = ["The tap is GET /capture.pcm; only the sessions component reads it. With no encoder and no tap, capture runs",
+        "no service at all (the identifier and the recorder open the sound card themselves)."]
 
 [[component.test]]
 id = "level"
@@ -106,6 +116,7 @@ optional = true
 url = "sessions"
 needs = ["capture", "web_api", "catalog"]
 commands = { ffmpeg = "ffmpeg" }
+ready = "needlestack.archive.setup_checks:sessions_ready"   # capture here must have its tap on
 run = { module = "needlestack.archive.sessions", port = 8083, writes = ["sessions.dir"] }
 
 [[component.ask]]

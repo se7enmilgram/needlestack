@@ -15,6 +15,7 @@
       "commands": {
         "ffmpeg": "ffmpeg"
       },
+      "run_when": "relay.target != ''",
       "run": {
         "module": "needlestack.relay.server",
         "port": 8098,

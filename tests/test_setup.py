@@ -925,15 +925,17 @@ def test_the_minimal_offline_answers_make_exactly_the_minimal_install(box, tmp_p
     state = json.loads((box.conf / "setup.state").read_text())
     assert set(state["components"]) == MINIMAL_HERE | {"site"}
     units = {p.name.removeprefix("needlestack-").removesuffix(".service") for p in (box.conf / "units").iterdir()}
-    assert units == MINIMAL_HERE
+    assert units == MINIMAL_HERE - {"capture"}                                # capture: settings only, no service
+    import tomllib
+    assert "needlestack-capture.service" not in box.out and "capture" not in tomllib.loads(box.toml.read_text())["urls"]
     for gone in ("stream", "public", "publisher", "hls", "relay", "recorder", "archive", "sessions", "outputs", "ha", "mqtt", "panel"):
         assert f"needlestack-{gone}.service" not in box.out
-    assert cfg["capture"]["encode"] is False
+    assert cfg["capture"]["encode"] is False and cfg["capture"]["tap"] is False
     assert cfg["identifier"]["audio"] == "device" and cfg["identifier"]["recognizers"] == []
     assert cfg["identifier"]["olaf_dir"].endswith("/.local/share/needlestack/olaf")
     assert cfg["intake"]["reader"]["kind"] == "manual"
     assert cfg["catalog"]["lookups"] == [] and cfg["catalog"]["artwork"] == []
-    assert set(cfg["console"]["components"]) == MINIMAL_HERE - {"console"}
+    assert set(cfg["console"]["components"]) == MINIMAL_HERE - {"console", "capture"}
     assert cfg["console"]["components"]["web-api"] == "http://127.0.0.1:8080"
     assert "stream" not in cfg["urls"] or cfg["urls"]["stream"] == vc.load_config({})["urls"]["stream"]
     assert "Where is" not in box.out                                          # nothing is needed from elsewhere
@@ -1034,6 +1036,81 @@ def test_with_a_stream_capture_encodes_and_the_identifier_listens_to_it(box):
     cfg = box.cfg()
     assert cfg["capture"]["encode"] is True and cfg["identifier"]["audio"] == "stream"
     assert "stream" not in cfg["console"]["components"] or cfg["console"]["components"]["stream"] == "http://127.0.0.1:8092"
+
+
+def test_run_when_names_real_keys():
+    for c in MANIFESTS:
+        if c.get("run_when"):
+            assert c.get("run"), c["name"]
+            for k in S.when_keys(c["run_when"]):
+                S.key_schema(k)
+    cap = next(c for c in MANIFESTS if c["name"] == "capture")
+    on = lambda **kv: W.runs(cap, type("C", (), {"get": lambda self, k: kv.get(k.split(".")[1])})())   # noqa: E731
+    assert on(encode=True, tap=False) and on(encode=False, tap=True) and not on(encode=False, tap=False)
+
+
+NO_SESSIONS = {"role": "single", "component:stream": False, "component:public": False, "capture.device": "1",
+               "test:capture.level": False}
+
+
+def _toml(box):
+    import tomllib
+    return tomllib.loads(box.toml.read_text())
+
+
+def test_with_no_encoder_and_no_tap_capture_is_settings_only(box, monkeypatch):
+    assert box(answers=NO_SESSIONS, dry=False) == 0, box.out
+    cfg = box.cfg()
+    assert cfg["capture"]["encode"] is False and cfg["capture"]["tap"] is False           # suggested: no sessions here
+    assert cfg["capture"]["device"] == "turntable" and cfg["identifier"]["audio"] == "device"   # its settings stay
+    assert not (box.conf / "units/needlestack-capture.service").exists()
+    assert "capture: no service (capture.encode or capture.tap is false)" in box.out
+    assert "capture" not in _toml(box)["urls"] and "capture" not in cfg["console"]["components"]
+    assert "Where is the capture" not in box.out and "needlestack-capture.service" not in box.out
+    monkeypatch.setattr(common, "health", lambda url, timeout=5: ":8084" not in url)    # nothing answers there
+    out = io.StringIO()
+    assert W.main(["--status"], out=out, env=box.env) == 0, out.getvalue()
+    assert "capture: no service" in out.getvalue() and "not answering" not in out.getvalue()
+
+
+def test_turning_the_tap_on_and_off_again_installs_then_removes_capture(box):
+    assert box(answers=NO_SESSIONS, dry=False) == 0, box.out
+    assert box("capture", answers={"capture.tap": True, "test:capture.level": False}, dry=False) == 0, box.out
+    unit = box.conf / "units/needlestack-capture.service"
+    assert unit.exists() and _toml(box)["urls"]["capture"] == "http://127.0.0.1:8084"
+    assert _toml(box)["capture"]["tap"] is True                                  # said against the suggestion: kept
+    assert box("--yes", dry=False) == 0, box.out
+    assert box.cfg()["capture"]["tap"] is True                                  # not suggested away again
+    assert box.cfg()["console"]["components"]["capture"] == "http://127.0.0.1:8084"
+    assert box("capture", answers={"capture.tap": False, "test:capture.level": False}, dry=False) == 0, box.out
+    assert "sudo systemctl disable --now needlestack-capture.service" in box.out       # stopped, as a dropped one is
+    assert "sudo rm -f /etc/systemd/system/needlestack-capture.service" in box.out and not unit.exists()
+    assert "capture" not in _toml(box)["urls"]
+    assert box("--yes", dry=False) == 0, box.out
+    assert "needlestack-capture.service" not in box.out                          # gone: nothing to stop again
+    assert "capture" not in box.cfg()["console"]["components"]
+
+
+def test_the_turntable_machine_keeps_its_tap_for_sessions_elsewhere(box):
+    """The live shape: capture encodes for the stream and a sessions component on the server reads the tap."""
+    base = {"role": "turntable", "component:panel": False, "component:recorder": False, "url:web_api": "http://server.lan:8080",
+            "url:catalog": "http://server.lan:8081", "capture.device": "1", "test:capture.level": False}
+    assert box(answers=base) == 0, box.out
+    cfg = box.cfg()
+    assert cfg["capture"]["encode"] is True and cfg["capture"]["tap"] is True
+    assert "tap" not in _toml(box)["capture"]                                      # the default: nothing written
+    assert (box.conf / "units/needlestack-capture.service").exists()
+    assert _toml(box)["urls"]["capture"] == "http://127.0.0.1:8084"
+    assert box("capture", answers={"capture.encode": False, "test:capture.level": False}) == 0, box.out
+    assert box.cfg()["capture"]["tap"] is True and "capture: no service" not in box.out   # the tap alone keeps it
+
+
+def test_sessions_wait_while_capture_here_has_no_tap(box):
+    assert box(answers={**NO_SESSIONS, "component:sessions": True, "url:web_api": "", "capture.tap": False}) == 0, box.out
+    assert "sessions not started: capture's session tap is off" in box.out
+    assert box("capture", answers={"capture.tap": True, "test:capture.level": False}) == 0, box.out
+    assert box("--yes") == 0, box.out
+    assert "sessions not started" not in box.out
 
 
 

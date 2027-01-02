@@ -155,6 +155,10 @@
         "run": {
           "$ref": "#/$defs/run"
         },
+        "run_when": {
+          "type": "string",
+          "description": "A `when` expression: its `run` applies only when it is true (capture runs only with [capture] encode or tap). False: no unit (one an earlier run installed is stopped and removed), no [urls] entry, nothing else asks where it is, and `--status` says it has no service. Its questions are asked either way."
+        },
         "ready": {
           "$ref": "#/$defs/ref",
           "description": "fn(ctx) -> None when it can start, else what's left (a sentence starting 'not started: '). Its unit is written but not started until it is ready, and setup says so when it's done."

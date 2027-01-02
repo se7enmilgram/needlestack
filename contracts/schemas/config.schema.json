@@ -91,7 +91,7 @@
           "type": "string",
           "format": "uri",
           "default": "http://capture:8084",
-          "description": "The capture host's session tap (python -m needlestack.archive.capture)."
+          "description": "The capture host (python -m needlestack.archive.capture): its session tap and MP3 encoder. Setup writes it only where the capture service runs ([capture] encode or tap)."
         },
         "intake": {
           "type": "string",
@@ -156,6 +156,11 @@
           "type": "boolean",
           "default": true,
           "description": "Decision 107: encode the input to MP3 at GET /encoded.mp3 (the stream component's upstream)."
+        },
+        "tap": {
+          "type": "boolean",
+          "default": true,
+          "description": "The session tap, GET /capture.pcm: the input as PCM for a listening session (the sessions component, on this machine or another). false = 404. With encode and tap both off, setup runs no capture service (the identifier and the recorder open the card themselves)."
         },
         "quality": {
           "type": "integer",

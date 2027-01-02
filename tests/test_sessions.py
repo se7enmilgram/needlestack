@@ -452,6 +452,42 @@ def test_capture_tap_streams_pcm_to_one_authorised_client_at_a_time():
         srv.shutdown()
 
 
+def test_with_the_tap_off_capture_pcm_is_404_and_the_card_is_never_opened():
+    opened = []
+    tap = C.Tap("turntable", token="tok", source=lambda *a: opened.append(a), log=lambda *a: None, tap=False)
+    srv = C.serve(tap, "127.0.0.1:0")
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    port = srv.server_address[1]
+    try:
+        st, _, body = _req(port, "GET", "/capture.pcm")
+        assert st == 404 and "[capture] tap = false" in json.loads(body)["error"] and opened == []
+        active = C.component(tap).status()["active"]
+        assert "tap = false" in active["reason"]
+    finally:
+        srv.shutdown()
+
+
+def test_capture_reads_tap_from_its_config(tmp_path, monkeypatch):
+    made = {}
+
+    class Srv:
+        def serve_forever(self):
+            pass
+
+    def serve(tap, listen):
+        made["tap"] = tap
+        return Srv()
+    monkeypatch.setattr(C, "serve", serve)
+    cfg = tmp_path / "n.toml"
+    cfg.write_text("[capture]\nencode = false\ntap = false\n")
+    C.main(["--config", str(cfg)])
+    assert made["tap"].tap is False
+    cfg.write_text("[capture]\nencode = false\n")
+    made.clear()
+    C.main(["--config", str(cfg)])
+    assert made["tap"].tap is True                                              # the default
+
+
 # ---------- real ffmpeg ----------
 
 @pytest.mark.skipif(not shutil.which("ffmpeg") or not shutil.which("ffprobe"), reason="needs ffmpeg")

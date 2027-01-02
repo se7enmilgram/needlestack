@@ -70,3 +70,11 @@ def test_sources_are_an_ordered_preference():
     assert c["catalog"]["lookups"][0] == "discogs" and c["catalog"]["artwork"][0] == "apple"
     assert vc.is_valid("config", {"catalog": {"lookups": [], "artwork": []}})      # offline: nothing is looked up
     assert not vc.is_valid("config", {"catalog": {"artwork": ["musicbrainz", "musicbrainz"]}})
+
+
+def test_capture_tap_is_on_by_default_and_a_boolean():
+    """[capture] tap: the session tap (/capture.pcm). Setup runs capture only with encode or tap."""
+    assert vc.load_config()["capture"]["tap"] is True
+    assert vc.load_config({"capture": {"tap": False}})["capture"]["tap"] is False
+    assert vc.errors("config", {"capture": {"tap": "no"}})
+    assert "`tap`" in (ROOT / "docs" / "config.md").read_text().split("| `[capture]` |")[1].split("\n")[0]
