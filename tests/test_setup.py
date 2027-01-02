@@ -1197,9 +1197,10 @@ def test_units_are_sandboxed_without_breaking_audio(box):
     units = {p.name.removeprefix("needlestack-").removesuffix(".service"): p.read_text()
              for p in (box.conf / "units").iterdir()}
     for name, u in units.items():
-        assert "NoNewPrivileges=yes" in u and "PrivateTmp=yes" in u, name
+        assert "NoNewPrivileges=yes" in u and "PrivateTmp=yes" in u and "ProtectProc=invisible" in u, name
         assert "PrivateDevices" not in u and "DeviceAllow" not in u, name
-        assert "ProtectHome" not in u, name                   # the data directory is in home here
+        if name != "public":
+            assert "ProtectHome" not in u, name               # the data directory is in home here
     cat = units["catalog"]
     assert "ProtectSystem=strict" in cat and f"ReadWritePaths=-{data}\n" in cat      # db, covers, backups: all under it
     for name in ("capture", "identifier"):
@@ -1207,6 +1208,29 @@ def test_units_are_sandboxed_without_breaking_audio(box):
     assert "SupplementaryGroups" not in cat
     if "publisher" in units:
         assert "ProtectSystem=full" in units["publisher"] and "ReadWritePaths" not in units["publisher"]
+
+
+def test_public_gets_only_its_own_secrets_and_data(box):
+    """Every unit had EnvironmentFile=secrets.env and the whole data directory writable, public (the internet's
+    component) too: now it reads public.env (only its secrets), can't read secrets.env, writes only its own data."""
+    import os
+    assert box(answers=SINGLE) == 0, box.out
+    data = box.conf.parent.parent / ".local/share/needlestack"
+    sec = (box.conf / "secrets.env").read_text()
+    (box.conf / "secrets.env").write_text(sec + "NEEDLESTACK_DISCOGS_TOKEN=discogs-secret\n"
+                                          "NEEDLESTACK_ICECAST_ADMIN_PASSWORD=ice-pw\n")
+    assert box("--yes", answers=SINGLE) == 0, box.out
+    pub = (box.conf / "units/needlestack-public.service").read_text()
+    env = box.conf / "public.env"
+    assert f"EnvironmentFile={env}\n" in pub and "secrets.env\n" not in pub.split("InaccessiblePaths=")[0]
+    assert f"InaccessiblePaths=-{box.conf}/secrets.env" in pub
+    assert f"ReadWritePaths=-{data}/public\n" in pub and f"ReadWritePaths=-{data}\n" not in pub
+    assert "ProtectSystem=strict" in pub and "ProtectHome=read-only" in pub
+    names = {ln.split("=")[0] for ln in env.read_text().splitlines()}
+    assert names == {"NEEDLESTACK_PUBLIC_TOKEN", "NEEDLESTACK_ADMIN_TOKEN", "NEEDLESTACK_ICECAST_ADMIN_PASSWORD"}
+    assert "discogs-secret" not in env.read_text() and oct(os.stat(env).st_mode & 0o777) == "0o600"
+    cat = (box.conf / "units/needlestack-catalog.service").read_text()
+    assert f"EnvironmentFile={box.conf}/secrets.env\n" in cat and f"ReadWritePaths=-{data}\n" in cat
 
 
 def _cfg(tmp_path, text):

@@ -8,6 +8,7 @@ import re
 import socket
 import threading
 import time
+import urllib.error
 import urllib.request
 
 import pytest
@@ -477,3 +478,296 @@ def test_a_raw_upload_and_an_empty_post_pass_the_cross_site_check():
     assert httpio.cross_site(H(**{"Content-Type": "application/json; charset=utf-8", "Content-Length": "2"})) is None
     assert httpio.cross_site(H(**{"Content-Type": "text/plain", "Content-Length": "2"}))[0] == 415
     assert httpio.cross_site(H(Origin="https://ok.example"), origins=("https://ok.example",)) is None
+
+
+# ---------- web-api away: listening goes on ----------
+
+def test_web_api_away_never_breaks_a_stream_or_a_heartbeat(rig):
+    """publish() let web-api's URLError out: a heartbeat's connection dropped with no answer, and a listener got the
+    200 headers and then no bytes at all."""
+    _, pub, base, port, _ = rig()
+    pub.web = "http://127.0.0.1:9"                           # nothing listens there: URLError on every call
+    pub.listeners.changed_every_s = 0
+    pub.listeners.opener = lambda req, timeout: Endless()
+    st, _, _ = call(base, "POST", "/api/presence", {"sid": "abcdefgh-away-1", "ev": "start", "t": "hls"},
+                    {"X-Forwarded-For": "198.51.100.40"})
+    assert st == 204
+    s = socket.create_connection(("127.0.0.1", port))
+    s.settimeout(3)
+    s.sendall(b"GET /live.mp3 HTTP/1.1\r\nHost: a\r\nX-Forwarded-For: 198.51.100.41\r\n\r\n")
+    got = b""
+    while len(got) < 100000:
+        d = s.recv(65536)
+        assert d, f"the stream ended after {len(got)} bytes"
+        got += d
+    s.close()
+    assert got.startswith(b"HTTP/1.1 200")
+
+
+def test_the_listeners_loop_outlives_web_api_and_sends_the_count_again():
+    """run() called recount() outside its try: one failed publish ended the thread for good; and a count that
+    didn't get there was never sent again."""
+    class Away(Exception):
+        pass
+
+    class Stop(BaseException):
+        pass
+
+    h = Host()
+    down = [True]
+    sent = h.publish
+
+    def publish(ev):
+        if down[0]:
+            raise Away("web-api away")
+        return sent(ev)
+    h.publish = publish
+    lis = L.Listeners(h, geo={}, asn={}, icecast_password="", changed_every_s=0, log=lambda m: None)
+    lis.poll_readers = lambda: None
+    assert lis.beat("198.51.100.50", {"sid": "abcdefgh-loop-1", "ev": "start", "t": "hls"}) == 204
+    ticks = []
+    lis.tick = lambda: ticks.append(1)
+
+    def sleep(s):
+        if len(ticks) >= 2:
+            raise Stop
+        down[0] = len(ticks) < 1                             # web-api is back after the first round
+    orig = L.time.sleep
+    L.time.sleep = sleep
+    try:
+        with pytest.raises(Stop):
+            lis.run()
+    finally:
+        L.time.sleep = orig
+    assert len(ticks) == 2 and [e["data"]["count"] for e in h.events] == [1]
+
+
+def test_publish_reports_instead_of_raising():
+    def call(base, method, path, body=None, headers=None, **k):
+        raise urllib.error.URLError("refused")
+    logs = []
+    pub = Public(vc.load_config({"public": {"data": "/nonexistent-needlestack"}}), public_token=PUBLIC, call=call,
+                 log=logs.append)
+    ev = {"v": 1, "type": "listeners.changed", "source": "public", "data": {"count": 1, "where": []}}
+    assert pub.publish(ev) is False and pub.publish(ev) is False and len(logs) == 1     # once per outage
+
+
+def test_one_network_cant_take_every_live_follower(rig, monkeypatch):
+    """MAX_LIVE was global only: one network could hold all 500 /api/events followers."""
+    import needlestack.public.server as PS
+    monkeypatch.setattr(PS, "LIVE_PER_NET", 2)
+    _, pub, base, *_ = rig()
+    opened = []
+    for i in range(2):
+        opened.append(urllib.request.urlopen(urllib.request.Request(
+            base + "/api/events", headers={"X-Forwarded-For": f"2001:db8:0:6::{i + 1:x}"}), timeout=5))
+    try:
+        assert all(r.status == 200 for r in opened)
+        assert call(base, "GET", "/api/events", headers={"X-Forwarded-For": "2001:db8:0:6::99"})[0] == 503
+        with urllib.request.urlopen(urllib.request.Request(
+                base + "/api/events", headers={"X-Forwarded-For": "198.51.100.60"}), timeout=5) as r:
+            assert r.status == 200                           # another network still follows
+    finally:
+        for r in opened:
+            r.close()
+
+
+def test_many_networks_never_reset_everyones_visit_limit():
+    """Past 5000 networks the whole table was cleared: one /48's many /64s reset every network's limit."""
+    import needlestack.public.visits as V
+    lines = []
+    v = Visits(vc.load_config({"public": {"visits": True}}), log=lines.append, clock=lambda: 1000.0)
+    for i in range(25):
+        v.visit("198.51.100.70", "ua", {"v": "x", "p": "/", "r": ""})
+    assert len(lines) == 20
+    for i in range(getattr(V, "MAX_NETS", 5000) + 100):     # one /48: thousands of /64s; the limited one tries on
+        v.visit(f"2001:db8:7:{i:x}::1", "ua", {"v": "x", "p": "/", "r": ""})
+        v.visit("198.51.100.70", "ua", {"v": "x", "p": "/", "r": ""})
+    assert sum('"198.51.100.70"' in ln for ln in lines) == 20 and len(v.recent) <= getattr(V, "MAX_NETS", 5000)
+
+
+def test_an_empty_upstream_probe_is_not_a_bad_content_range(rig):
+    """An upstream that answered nothing gave 206 with Content-Range: bytes 0--1/*."""
+    _, pub, base, *_ = rig()
+    pub.listeners.opener = lambda req, timeout: io.BytesIO(b"")
+    st, h, _ = call(base, "GET", "/live.mp3", headers={"Range": "bytes=0-1"})
+    assert st == 503 and "0--1" not in h.get("Content-Range", "")
+
+
+# ---------- slow clients: a deadline per request, not per read; a connection cap ----------
+
+def dribble(port, head, body=b"", every=0.2, budget=6.0):
+    """Send head, then body one byte every `every` s; -> (seconds until the server closed or answered, reply)."""
+    s = socket.create_connection(("127.0.0.1", port))
+    s.settimeout(0.05)
+    t0, out = time.time(), b""
+    data = head + body
+    i = 0
+    try:
+        while time.time() - t0 < budget:
+            if i < len(data):
+                s.sendall(data[i:i + 1])
+                i += 1
+            try:
+                d = s.recv(4096)
+                if not d:
+                    break
+                out += d
+                if b"\r\n\r\n" in out:
+                    break
+            except socket.timeout:
+                pass
+            time.sleep(every)
+    except (BrokenPipeError, ConnectionResetError):
+        pass
+    s.close()
+    return time.time() - t0, out
+
+
+def test_dribbled_headers_are_dropped_at_the_deadline(rig, monkeypatch):
+    """The timeout was per read: a byte every 10 s kept a request open forever (seen open past 50 s)."""
+    monkeypatch.setattr(httpio.Handler, "timeout", 1.0)
+    *_, port, _ = rig()
+    took, out = dribble(port, b"GET /api/now HTTP/1.1\r\nHost: a\r\nX-Slow: " + b"x" * 200)
+    assert took < 3.0 and not out.startswith(b"HTTP/1.1 200")
+
+
+def test_a_dribbled_body_is_dropped_at_the_deadline(rig, monkeypatch):
+    monkeypatch.setattr(httpio.Handler, "timeout", 1.0)
+    *_, port, _ = rig()
+    body = json.dumps({"sid": "abcdefgh-slow-1", "ev": "start", "t": "hls"}).encode()
+    took, out = dribble(port, b"POST /api/presence HTTP/1.1\r\nHost: a\r\nContent-Type: application/json\r\n"
+                              b"Content-Length: %d\r\n\r\n" % len(body), body[:-1])
+    assert took < 3.0 and statuses(out) in ([408], [])
+
+
+def test_a_body_at_a_fair_pace_still_arrives(rig, monkeypatch):
+    """The body's deadline grows with its length: an upload on a slow link isn't cut off at REQUEST_S."""
+    monkeypatch.setattr(httpio, "BODY_RATE", 100)            # 100 B/s: the 45-byte body gets 1 s + 0.45 s
+    monkeypatch.setattr(httpio.Handler, "timeout", 1.0)
+    *_, port, _ = rig()
+    body = json.dumps({"sid": "abcdefgh-fair-1", "ev": "start", "t": "hls"}).encode()
+    head = (b"POST /api/presence HTTP/1.1\r\nHost: a\r\nContent-Type: application/json\r\n"
+            b"Content-Length: %d\r\nConnection: close\r\n\r\n" % len(body))
+    s = socket.create_connection(("127.0.0.1", port))
+    s.sendall(head)
+    for i in range(0, len(body), 9):                          # ~1.2 s in all: past the timeout, inside the deadline
+        time.sleep(0.2)
+        s.sendall(body[i:i + 9])
+    s.settimeout(3)
+    assert s.recv(100).startswith(b"HTTP/1.1 204")
+    s.close()
+
+
+def test_public_caps_its_connections(rig, monkeypatch):
+    import needlestack.public.server as PS
+    monkeypatch.setattr(PS, "MAX_CONNECTIONS", 3, raising=False)
+    *_, port, _ = rig()
+    held = [socket.create_connection(("127.0.0.1", port)) for _ in range(3)]
+    time.sleep(0.2)
+    out = raw(port, b"GET /api/now HTTP/1.1\r\nHost: a\r\n\r\n", 1.0)
+    assert statuses(out) == [503]
+    for s in held:
+        s.close()
+    time.sleep(0.3)
+    assert statuses(raw(port, b"GET /api/now HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n", 1.0)) == [200]
+
+
+# ---------- DNS rebinding: LAN components answer only names no outsider can point at them ----------
+
+def test_host_rule():
+    ok = ("127.0.0.1:8080", "[::1]:8080", "[fd00::5]", "localhost:8081", "catalog:8081", "web-api", "a",
+          "host.docker.internal:8000", "turntable.local", "server.lan:8080", "pi.home.arpa", "x.localhost",
+          "turntable.local.", None, "")
+    bad = ("evil.example:8080", "rebind.evil.example", "198.51.100.5.nip.io", "evil.example.", "a b", "x:y",
+           "[::1]junk", "::1", "ts.net")
+    for h in ok:
+        assert httpio.host_ok(h, ()), h
+    for h in bad:
+        assert not httpio.host_ok(h, ()), h
+    assert httpio.host_ok("pi.tail1234.ts.net", ("*.ts.net",)) and httpio.host_ok("nas.example.org:80", ("nas.example.org",))
+    assert not httpio.host_ok("example.org", ("*.example.org",)) and not httpio.host_ok("xnas.example.org", ("nas.example.org",))
+
+
+def test_the_config_names_its_own_hosts():
+    vc.load_config({"urls": {"web_api": "http://server.example.org:8080"},
+                    "console": {"components": {"prints": "http://pi.example.net:8087"}},
+                    "http": {"allowed_hosts": ["*.Tail.ts.net."]}})
+    try:
+        for h in ("server.example.org:8080", "pi.example.net", "a.tail.ts.net"):
+            assert httpio.host_ok(h), h
+        assert not httpio.host_ok("evil.example.org")
+    finally:
+        vc.load_config({})
+    assert not httpio.host_ok("server.example.org")
+    assert not vc.is_valid("config", {"http": {"allowed_hosts": ["http://x.example"]}})
+
+
+def test_lan_reads_refuse_a_rebound_name(rig):
+    """The Origin guard stopped writes only: a page whose own name was pointed at a LAN address could read
+    web-api's /events and /now (and the catalog's and archive's lists) under that name."""
+    vc.load_config({})
+    _, _, base, _, wport = rig()
+    lan = f"http://127.0.0.1:{wport}"
+    for path in ("/now", "/events", "/component/status"):
+        st, _, body = call(lan, "GET", path, None, {"Host": f"rebind.evil.example:{wport}"})
+        assert st == 403 and b"allowed_hosts" in body, path
+    assert call(lan, "GET", "/now", None, {"Host": f"web-api:{wport}"})[0] == 200      # a Compose service name
+    assert call(lan, "GET", "/now")[0] == 200                                           # an address
+    assert call(base, "GET", "/api/now", None, {"Host": "records.example.org"})[0] == 200   # public: by name
+
+
+# ---------- under Compose: the Docker gateway's X-Forwarded-For ----------
+
+def test_the_default_gateway_is_read_from_the_routing_table(tmp_path):
+    route = tmp_path / "route"
+    route.write_text("Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n"
+                     "eth0\t000012AC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0\n"
+                     "eth0\t00000000\t010200C0\t0003\t0\t0\t0\t00000000\t0\t0\t0\n")
+    assert httpio.default_gateway(str(route)) == "192.0.2.1"
+    assert httpio.default_gateway(str(tmp_path / "none")) is None
+
+
+@pytest.fixture
+def lone_public(tmp_path):
+    """public with no proxy trusted (web-api unreachable: it isn't needed here). -> make(gateway=None) -> (pub, base)."""
+    servers = []
+
+    def make(gateway=None):
+        cfg = vc.load_config({"urls": {"web_api": "http://127.0.0.1:9"},
+                              "public": {"site_dir": "", "data": str(tmp_path / "pub"), "presence": True,
+                                         "trusted_proxies": []}})
+        pub = Public(cfg, public_token=PUBLIC, log=lambda *a: None)
+        pub.trust_gateway, pub.gateway = gateway is not None, gateway
+        ps = serve_public(pub, "127.0.0.1:0")
+        servers.append(ps)
+        threading.Thread(target=ps.serve_forever, daemon=True).start()
+        return pub, f"http://127.0.0.1:{ps.server_address[1]}"
+    yield make
+    for s in servers:
+        s.shutdown()
+        s.server_close()
+
+
+def test_under_compose_listeners_keep_their_own_networks(lone_public):
+    """Every connection came from the Docker gateway and its X-Forwarded-For was ignored: the whole internet was one
+    network (20 presence ids, 8 streams, web-api's limits in all) and at home (no listener.joined)."""
+    pub, base = lone_public(gateway="127.0.0.1")              # the test's peer plays the gateway
+    for i in range(30):
+        call(base, "POST", "/api/presence", {"sid": f"compose-sid-{i:04d}", "ev": "start", "t": "hls"},
+             {"X-Forwarded-For": f"198.51.{100 + i % 2}.{i + 1}"})
+    assert len(pub.listeners.beats) == 30
+    assert {s["ip"] for s in pub.listeners.sessions.values()} == {f"198.51.{100 + i % 2}.{i + 1}" for i in range(30)}
+    from needlestack.public.server import component
+    assert {"label": "trusted gateway", "value": "127.0.0.1"} in component(pub).status()["details"]
+
+
+def test_status_warns_when_a_private_peers_forwarded_for_is_ignored(lone_public):
+    pub, base = lone_public()
+    pub.now = vc.empty_now()
+    from needlestack.public.server import component
+    assert "X-Forwarded-For" not in component(pub).status()["active"]["reason"]
+    call(base, "POST", "/api/presence", {"sid": "compose-sid-x001", "ev": "start", "t": "hls"},
+         {"X-Forwarded-For": "198.51.100.9"})
+    st = component(pub).status()["active"]
+    assert st["state"] == "yellow" and "X-Forwarded-For from 127.0.0.1 ignored" in st["reason"]

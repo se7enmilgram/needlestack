@@ -1,6 +1,6 @@
 """Polite HTTP for metadata sources: a User-Agent with a contact (MusicBrainz and Discogs require one), a minimum gap
-between requests per host, retries on 429/5xx and timeouts (honouring Retry-After), and a response cache in the
-catalog store.
+between requests per host, retries on 429/5xx and timeouts (honouring a Retry-After of up to MAX_RETRY_AFTER_S; a
+longer one is a SourceError: that source is skipped for now), and a response cache in the catalog store.
 
 Only http(s) is fetched, a redirect only to http(s), and a response is read to at most MAX_BYTES (a cover art URL
 comes from a source's answer: it must not point the catalog at a file, an FTP server or an endless body).
@@ -29,6 +29,7 @@ RETRY = (429, 500, 502, 503, 504)
 CACHE_S = 30 * 86400
 CONNECT_S = 5                     # connecting (DNS + TCP + TLS); reading a response may take the longer `timeout`
 DOWN_S = 60                       # a host found unreachable isn't asked again for this long
+MAX_RETRY_AFTER_S = 60            # a longer Retry-After isn't waited out: the source is unavailable for now
 MAX_BYTES = 20 << 20               # the most read of any response (the largest cover art is a few MB)
 SCHEMES = ("http", "https")
 UNREACHABLE = {errno.ENETUNREACH, errno.EHOSTUNREACH, errno.ENETDOWN, errno.EHOSTDOWN, errno.EADDRNOTAVAIL,
@@ -171,8 +172,11 @@ class Http:
             if status is not None and status not in RETRY:
                 raise SourceError(f"{host}: HTTP {status}")
             if attempt + 1 < self.attempts:
-                ra = {k.lower(): v for k, v in rh.items()}.get("retry-after", "")
-                self.sleep(float(ra) if ra.replace(".", "", 1).isdigit() else 2.0 * (attempt + 1))
+                ra = {k.lower(): v for k, v in rh.items()}.get("retry-after", "").strip()
+                wait = float(ra) if ra.replace(".", "", 1).isdigit() else 2.0 * (attempt + 1)
+                if wait > MAX_RETRY_AFTER_S:
+                    raise SourceError(f"{host}: HTTP {status}, asks to wait {ra} s (more than {MAX_RETRY_AFTER_S})")
+                self.sleep(wait)
         raise SourceError(f"{host}: unavailable ({'HTTP ' + str(status) if status else type(err).__name__})")
 
     def json(self, url, headers=None, cache_key=None):

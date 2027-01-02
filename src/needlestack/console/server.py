@@ -121,6 +121,7 @@ def make_handler(con):
         protocol_version = "HTTP/1.0"
         server_version = "needlestack-console"
         cross_site_check = False           # its own: a session, CSRF and _same_origin on every POST
+        host_check = False                 # reached by name behind a proxy; a session cookie is never sent cross-site
 
         def log_message(self, fmt, *a):
             pass

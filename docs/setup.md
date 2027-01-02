@@ -115,6 +115,7 @@ Ports: [ports.md](ports.md).
 | File | What |
 |---|---|
 | `~/.config/needlestack/needlestack.toml` | **edited in place**: only the keys asked about change, and a value equal to its default isn't written. Your comments and edits stay. An invalid file stops setup before any question. Where the console runs, `[console] components` is written each run: what runs here, and the other machine's components at the addresses you gave (not a stream elsewhere: it may be an Icecast mount) |
+| `~/.config/needlestack/public.env` | where public runs: its secrets only (mode 600), copied from `secrets.env` on every run; public's unit reads this one ([credentials.md](credentials.md)) |
 | `~/.config/needlestack/secrets.env` | credentials (mode 600). The config names them as `env:NAME`. An admin token (and, where public runs, a public token) is made on the first run. |
 | `~/.config/needlestack/setup.state` | the role and the components on this machine |
 | `/etc/systemd/system/needlestack-<name>.service` | one unit per component, made from its manifest's `run` (`realtime`: fifo priority, for capture's encoder), sandboxed (below) |
@@ -122,14 +123,17 @@ Ports: [ports.md](ports.md).
 
 ### The units
 
-Each unit runs as you, with `NoNewPrivileges=yes` and `PrivateTmp=yes`. Where the manifest's `run.writes` names
-everything the component writes, the unit gets `ProtectSystem=strict` and `ReadWritePaths=` the data directory plus
-those paths as configured (a database's directory, `backup_dir`, the archive root and library, the recorder's spool
-and incoming share, a console's `plan_file` directory...; a path that doesn't exist yet is skipped, `-`), and
-`ProtectHome=read-only` when none of them is in a home directory. The publisher has no `run.writes` (a git target
-pushes with your own `~/.ssh` and `~/.gitconfig`), so it gets `ProtectSystem=full`. Capture, the recorder and the
-identifier open the sound card: `SupplementaryGroups=audio`, and no `PrivateDevices`. After moving data to another
-disk, run `needlestack setup --yes` so the units follow.
+Each unit runs as you, with `NoNewPrivileges=yes`, `PrivateTmp=yes` and `ProtectProc=invisible`. Where the
+manifest's `run.writes` names everything the component writes, the unit gets `ProtectSystem=strict` and
+`ReadWritePaths=` the data directory plus those paths as configured (a database's directory, `backup_dir`, the
+archive root and library, the recorder's spool and incoming share, a console's `plan_file` directory...; a path that
+doesn't exist yet is skipped, `-`), and `ProtectHome=read-only` when none of them is in a home directory. public, the
+internet-facing one, is kept apart the way compose.yml keeps it (its manifest's `run.own_env`): it reads its own
+`public.env` (written by setup, only its secrets: [credentials.md](credentials.md)) and can't read `secrets.env`,
+may write only its own `[public] data` (not the whole data directory), and gets `ProtectHome=read-only` wherever the
+data lives. The publisher has no `run.writes` (a git target pushes with your own `~/.ssh` and `~/.gitconfig`), so it
+gets `ProtectSystem=full`. Capture, the recorder and the identifier open the sound card: `SupplementaryGroups=audio`,
+and no `PrivateDevices`. After moving data to another disk, run `needlestack setup --yes` so the units follow.
 
 **Which address.** Units listen on every address (`--listen 0.0.0.0:PORT`), which a machine on a LAN needs. To
 listen on one address only, set it in `needlestack.toml` and run setup again:
@@ -200,6 +204,8 @@ Other component fields:
 - `run.url_port`: when its status port isn't its main port.
 - `run.writes`: the config keys naming what it writes besides the data directory (`table.list[].field` for each
   table of a list); absent = `ProtectSystem=full`. `run.audio`: it opens the sound card.
+- `run.own_env`: the secrets it reads from its own `<name>.env` (public's isolation, above): then it writes only
+  its `run.writes`, not the data directory.
 - `[[component.test]]`: an action offered after the questions, such as the level test.
 
 Checks live in the component's own package (`<package>/setup_checks.py`), next to the code that knows the API.

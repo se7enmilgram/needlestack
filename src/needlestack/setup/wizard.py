@@ -828,8 +828,8 @@ HOME_DIRS = ("/home", "/root", "/run/user")
 
 def write_paths(comp, cfg, paths):
     """What the unit may write under ProtectSystem=strict: the data directory and the paths its manifest's
-    run.writes keys name (a file's directory: SQLite writes its -wal beside it). None = its writes aren't all in
-    config (no run.writes): the unit gets ProtectSystem=full."""
+    run.writes keys name (a file's directory: SQLite writes its -wal beside it); with run.own_env (public) only the
+    latter. None = its writes aren't all in config (no run.writes): the unit gets ProtectSystem=full."""
     run = comp["run"]
     if "writes" not in run:
         return None
@@ -840,7 +840,7 @@ def write_paths(comp, cfg, paths):
             vals += [t.get(field) for t in (cfg.get(lst) or []) if isinstance(t, dict)]
         else:
             vals.append(cfg.get(key))
-    out = [paths.data]
+    out = [] if "own_env" in run else [paths.data]
     for v in vals:
         if not isinstance(v, str) or not v.strip() or "://" in v:
             continue                                   # unset (its default is under the data dir) or not a path
@@ -857,19 +857,37 @@ def _under_home(p, paths):
     return any(p == Path(h) or Path(h) in p.parents for h in (*HOME_DIRS, str(paths.home)))
 
 
+def env_file(comp, paths):
+    """The secrets file a unit reads: its own (<name>.env) with run.own_env, else secrets.env."""
+    return paths.conf / f"{comp['name']}.env" if "own_env" in comp["run"] else paths.secrets
+
+
+def write_own_env(mans, here, secrets, paths):
+    """<name>.env (mode 600) for each component here with run.own_env: only those secrets, from secrets.env."""
+    for c in mans:
+        own = (c.get("run") or {}).get("own_env")
+        if own is not None and c["name"] in here:
+            _atomic(env_file(c, paths), "".join(f"{n}={secrets.get(n)}\n" for n in own if secrets.get(n)), 0o600)
+
+
 def hardening(comp, cfg, paths):
-    """systemd sandboxing that doesn't break the component: no new privileges, a private /tmp, the system read-only
-    but for what it writes (strict when run.writes says what that is, else full), home read-only when nothing it
-    writes is there, and the audio group for the sound card (never PrivateDevices)."""
+    """systemd sandboxing that doesn't break the component: no new privileges, a private /tmp, other users'
+    processes hidden (ProtectProc=invisible: an ffmpeg's arguments), the system read-only but for what it writes
+    (strict when run.writes says what that is, else full), home read-only when nothing it writes is there, and the
+    audio group for the sound card (never PrivateDevices). With run.own_env (public): home read-only anyway (its
+    writes stay writable inside it), and secrets.env out of reach."""
     rw = write_paths(comp, cfg, paths)
-    out = ["NoNewPrivileges=yes", "PrivateTmp=yes"]
+    own = "own_env" in comp["run"]
+    out = ["NoNewPrivileges=yes", "PrivateTmp=yes", "ProtectProc=invisible"]
+    q = lambda p: f'"-{p}"' if any(c.isspace() for c in str(p)) else f"-{p}"    # noqa: E731 ("-": may be missing)
     if rw is None:
         out.append("ProtectSystem=full")
     else:
-        q = lambda p: f'"-{p}"' if any(c.isspace() for c in str(p)) else f"-{p}"    # noqa: E731 ("-": may be missing)
-        out += ["ProtectSystem=strict", "ReadWritePaths=" + " ".join(q(p) for p in rw)]
-        if not any(_under_home(p, paths) for p in rw):
+        out += ["ProtectSystem=strict"] + (["ReadWritePaths=" + " ".join(q(p) for p in rw)] if rw else [])
+        if own or not any(_under_home(p, paths) for p in rw):
             out.append("ProtectHome=read-only")
+    if own:
+        out.append(f"InaccessiblePaths={q(paths.secrets)}")
     if comp["run"].get("audio"):
         out.append("SupplementaryGroups=audio")
     return out
@@ -892,7 +910,7 @@ def unit_text(comp, cfg, paths, here, user):
         "",
         "[Service]",
         f"User={user}",
-        f"EnvironmentFile={paths.secrets}",
+        f"EnvironmentFile={env_file(comp, paths)}",
         f"Environment=NEEDLESTACK_CONFIG={paths.toml}",
         f"ExecStart={paths.python} -m {run['module']}{''.join(' ' + a for a in args)}",
         f"SyslogIdentifier=needlestack-{comp['name']}",
@@ -1210,6 +1228,7 @@ def main(argv=None, inp=None, out=None, env=None):
     io.say("Saving")
     io.note(f"config: {paths.toml}{' (updated)' if cfg.save() else ' (unchanged)'}")
     secrets.save()
+    write_own_env(mans, here, secrets, paths)
     state = {**state, "role": role, "components": sorted(here),
              "updated": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")}
     _atomic(paths.state, json.dumps(state, indent=1, sort_keys=True) + "\n")

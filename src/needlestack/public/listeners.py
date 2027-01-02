@@ -165,8 +165,17 @@ class Listeners:
                     self._later.daemon = True
                     self._later.start()
                 return n
-            self.last, self._published = (n, where), now
-        self.api.publish({"v": 1, "type": "listeners.changed", "source": "public", "data": {"count": n, "where": where}})
+            before, self.last, self._published = self.last, (n, where), now
+        try:
+            ok = self.api.publish({"v": 1, "type": "listeners.changed", "source": "public",
+                                   "data": {"count": n, "where": where}})
+        except Exception as e:                           # never let web-api break a stream or a heartbeat
+            self.log(f"public: listeners.changed: {e!r}")
+            ok = False
+        if ok is False:                                  # not sent: run's next poll sends it again
+            with self.lock:
+                if self.last == (n, where):
+                    self.last = before
         return n
 
     def _flush(self):
@@ -238,12 +247,11 @@ class Listeners:
 
     def run(self):
         while True:
-            self.poll_readers()
-            self.recount()
-            try:
-                self.tick()
-            except Exception as e:                       # never stop counting over a log line
-                self.log(f"public: listener sessions: {e!r}")
+            for step in (self.poll_readers, self.recount, self.tick):
+                try:
+                    step()
+                except Exception as e:                   # never stop counting over one failure
+                    self.log(f"public: listeners ({step.__name__}): {e!r}")
             time.sleep(POLL_S)
 
     # ---------- presence ----------
@@ -355,7 +363,10 @@ class Listeners:
         for ev, info in logs:
             self._private(ev, info)
         if joined:
-            self.api.publish({"v": 1, "type": "listener.joined", "source": "public", "data": joined})
+            try:
+                self.api.publish({"v": 1, "type": "listener.joined", "source": "public", "data": joined})
+            except Exception as e:
+                self.log(f"public: listener.joined: {e!r}")
         return joined
 
     def _save(self):
@@ -422,6 +433,8 @@ class Listeners:
                 with self.lock:
                     self.probe = (self.clock(), data)
             data = data[:want]
+            if not data:                                 # nothing came: there are no bytes 0-N to answer with
+                return h.send_error(503, "Stream unavailable")
             h.send_response(206)
             h.send_header("Content-Type", "audio/mpeg")
             h.send_header("Content-Range", f"bytes 0-{len(data) - 1}/*")

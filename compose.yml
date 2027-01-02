@@ -75,6 +75,13 @@ services:
     env_file:                   # its own: NEEDLESTACK_PUBLIC_TOKEN, NEEDLESTACK_PURGE_TOKEN, and the admin token only
       - path: ${NEEDLESTACK_PUBLIC_SECRETS:-./public.env}     # for its status port's actions (docs/credentials.md)
         required: false
+    environment:
+      NEEDLESTACK_CONFIG: /config/needlestack.toml
+      # Docker's proxy hands every connection over from the bridge gateway: public believes that address's
+      # X-Forwarded-For (the proxy on this host in front of it), so listeners keep their own address and limits.
+      # Safe while the port stays on 127.0.0.1 behind a proxy. Publishing it directly to the internet with Docker's
+      # userland proxy on? Set NEEDLESTACK_PUBLIC_TRUST_GATEWAY=0 (docs/public.md "Under Compose").
+      NEEDLESTACK_TRUST_GATEWAY: "${NEEDLESTACK_PUBLIC_TRUST_GATEWAY:-1}"
     volumes:                    # only its own data; the site and the HLS segments read-only
       - ${NEEDLESTACK_TOML:-./needlestack.toml}:/config/needlestack.toml:ro
       - ${NEEDLESTACK_DATA:-./data}/public:/data/public      # [public] data: places data, listeners, purge manifest

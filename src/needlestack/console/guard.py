@@ -7,6 +7,7 @@ import ipaddress
 import json
 import os
 import secrets
+import threading
 import time
 from pathlib import Path
 
@@ -69,9 +70,11 @@ class Guard:
 class Sessions:
     """Login sessions. `path`: kept there too (JSON, mode 600), so a restart doesn't log anyone out; only a hash of
     each session id is written, never the id the cookie carries. Sliding: a session used after half its life is
-    renewed (`renew` is set on it once, for the caller to re-send the cookie), so it lasts `hours` past the last use."""
+    renewed (`renew` is set on it once, for the caller to re-send the cookie), so it lasts `hours` past the last use.
+    Thread-safe: each request is a thread, and one lock covers the table and its file."""
     def __init__(self, hours=12, clock=time.time, path=None):
         self.ttl, self.clock, self.path, self._s = hours * 3600, clock, Path(path) if path else None, {}
+        self._lock = threading.RLock()
         if self.path and self.path.exists():
             try:
                 now = self.clock()
@@ -84,6 +87,7 @@ class Sessions:
         return hashlib.sha256((sid or "").encode()).hexdigest()
 
     def _save(self):
+        """Caller holds the lock."""
         if not self.path:
             return
         now = self.clock()
@@ -97,28 +101,31 @@ class Sessions:
 
     def create(self):
         sid, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(24)
-        self._s[self._key(sid)] = {"csrf": csrf, "until": self.clock() + self.ttl}
-        self._save()
+        with self._lock:
+            self._s[self._key(sid)] = {"csrf": csrf, "until": self.clock() + self.ttl}
+            self._save()
         return sid
 
     def get(self, sid):
         if not sid:
             return None
         k = self._key(sid)
-        s = self._s.get(k)
-        now = self.clock()
-        if s and s["until"] > now:
-            if s["until"] - now < self.ttl / 2:
-                s["until"], s["renew"] = now + self.ttl, True
+        with self._lock:
+            s = self._s.get(k)
+            now = self.clock()
+            if s and s["until"] > now:
+                if s["until"] - now < self.ttl / 2:
+                    s["until"], s["renew"] = now + self.ttl, True
+                    self._save()
+                return s
+            if self._s.pop(k, None) is not None:
                 self._save()
-            return s
-        if self._s.pop(k, None) is not None:
-            self._save()
-        return None
+            return None
 
     def drop(self, sid):
-        if self._s.pop(self._key(sid), None) is not None:
-            self._save()
+        with self._lock:
+            if self._s.pop(self._key(sid), None) is not None:
+                self._save()
 
     @staticmethod
     def csrf_ok(session, token):
@@ -127,22 +134,27 @@ class Sessions:
 
 class Backoff:
     """After `limit` wrong passphrases from one network, refuse logins from it for `lock_s`. The key is the caller's
-    (httpio.net_key: an IPv6 /64, so one host's many addresses count as one)."""
+    (httpio.net_key: an IPv6 /64, so one host's many addresses count as one). Thread-safe (a failure is counted
+    under a lock, so parallel wrong tries all count)."""
     def __init__(self, limit=5, lock_s=60, clock=time.monotonic):
         self.limit, self.lock_s, self.clock, self._f = limit, lock_s, clock, {}
+        self._lock = threading.Lock()
 
     def blocked(self, ip):
-        n, at = self._f.get(ip, (0, 0.0))
-        return n >= self.limit and self.clock() - at < self.lock_s
+        with self._lock:
+            n, at = self._f.get(ip, (0, 0.0))
+            return n >= self.limit and self.clock() - at < self.lock_s
 
     def fail(self, ip):
-        n, at = self._f.get(ip, (0, 0.0))
-        if self.clock() - at >= self.lock_s:
-            n = 0
-        self._f[ip] = (n + 1, self.clock())
+        with self._lock:
+            n, at = self._f.get(ip, (0, 0.0))
+            if self.clock() - at >= self.lock_s:
+                n = 0
+            self._f[ip] = (n + 1, self.clock())
 
     def ok(self, ip):
-        self._f.pop(ip, None)
+        with self._lock:
+            self._f.pop(ip, None)
 
 
 def passphrase_ok(given, expected):

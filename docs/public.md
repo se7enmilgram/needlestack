@@ -75,19 +75,49 @@ default. The bundle itself is only read, and dot-files in it (`.git`) are never 
 - **The client's address.** `X-Forwarded-For` counts only from a peer in `trusted_proxies`, and is read from the
   right: the first address that isn't a trusted proxy is the client (anything left of it the client may have written).
   That address is what web-api's request and vote limits, the presence and stream caps and the visit log see; the
-  caps and limits count an IPv6 address by its /64.
+  caps and limits count an IPv6 address by its /64. When a private or loopback peer sends `X-Forwarded-For` that
+  isn't believed (it isn't in `trusted_proxies`), status turns yellow for an hour and names it: every listener behind
+  that proxy is counting as one network, at home.
 - **Bodies** (every component, `needlestack.httpio`): at most 16 KiB here; a `Content-Length` that isn't a plain
   non-negative number is a 400, too large a 413, a chunked body a 411. Whenever it answers without having read a
   body, it closes the connection (`Connection: close`), so those bytes are never read as a next request.
-- **Slow clients** (every component): a request must arrive within 15 s. Streams (`/api/events`, `/live.mp3`) may
-  then wait up to 2 min on a listener that has stopped reading.
-- **Live followers** (`/api/events`): at most 500 at once (503 beyond). web-api takes at most 100.
+- **Slow clients** (every component): a request's line and headers must all arrive within 15 s, however slowly they
+  are sent (a deadline for the whole, not a timeout per read), and its body within 15 s plus its length at 64 KiB/s
+  (408 and closed otherwise). Streams (`/api/events`, `/live.mp3`) may then wait up to 2 min on a listener that has
+  stopped reading.
+- **Connections**: at most 1000 at once here (each is a thread: followers, streams and requests); past that, a
+  connection gets a bare 503 and is closed.
+- **Live followers** (`/api/events`): at most 500 at once and 20 from one network (503 beyond). web-api takes at most 100.
 - **Streams** (`/live.mp3`): at most `max_streams` upstream connections at once, probes included, and 8 from one
-  network (503 beyond); a probe (`Range: bytes=0-N`, N < 64 KiB) is answered from the last probe's bytes for 30 s.
+  network (503 beyond); a probe (`Range: bytes=0-N`, N < 64 KiB) is answered from the last probe's bytes for 30 s
+  (503 when the stream sent none).
 - **Presence**: at most 1000 heartbeat ids counted at once and 20 from one network; more are answered 204 and not
   counted. `listeners.changed` goes to web-api at most every 5 s; the count it ends on always follows.
+- **web-api away**: streams, presence and visits go on; a count that didn't reach web-api is sent again (every 10 s)
+  until it does, and the failure is logged once per outage.
 - **Requests and votes**: web-api's rules ([api.md](api.md), party.py): one vote per listener, at most 10 per
   network per request, rate limits per network.
+
+## Under Compose
+
+Docker's proxy hands every connection to a published port over from the bridge network's gateway (`172.x.0.1`),
+whoever the client is, and with `"userland-proxy": false` a connection from the host itself (Tailscale Funnel or
+another proxy on the host, reaching `127.0.0.1:8094`) still arrives from the gateway. Left alone, the whole internet
+would be one network behind one address: 8 streams, 20 presence ids and web-api's request and vote limits for
+everyone, all of them "home", so `listener.joined` never fires.
+
+So compose.yml starts public with `NEEDLESTACK_TRUST_GATEWAY=1` (`--trust-gateway`): at start it reads the
+container's default gateway from its routing table and believes that address's `X-Forwarded-For`, as if it were in
+`trusted_proxies` (status shows it as *trusted gateway*). Only public does this, and it is safe as long as only a
+proxy on this host reaches the gateway: public's port is published on `127.0.0.1` by default, and the proxy in front
+(Funnel, Caddy, nginx) appends the client it saw. This was chosen over telling you to turn the userland proxy off,
+because that alone doesn't fix it (the host's own proxy still arrives from the gateway) and changes every container
+on the host.
+
+If you publish public's port on a LAN or internet address **directly**, with no proxy in front and Docker's userland
+proxy on, anyone could then write their own `X-Forwarded-For`: set `NEEDLESTACK_PUBLIC_TRUST_GATEWAY=0` in `.env`
+(and put a proxy in front if you want listeners told apart). The other components never trust the gateway; see
+[console.md](console.md#behind-docker) for the console.
 
 ## Trust between public and web-api
 
@@ -122,7 +152,8 @@ Everything about who is listening and who visits the page happens here, the one 
   line at its last-seen time (`recovered`).
 - **Visits** (`visits`): the page sends one beacon per load (`postVisit` `{v, p, r}`: a random visitor id it keeps,
   the path, the referrer). Each is one private JSON line (`"event": "visit"`, with the address, user agent, `tailnet`
-  and `home`) in the service log, at most 20 a minute per address (an IPv6 /64). Never an event, never served.
+  and `home`) in the service log, at most 20 a minute per address (an IPv6 /64; 5000 networks are remembered, the
+  longest quiet forgotten first). Never an event, never served.
 - **Play statistics** (`/api/plays.json`): the catalog's `getPlays`, kept here the way recently played is (re-read
   with `If-None-Match` a few seconds after a play is named, labelled or rejected, and every `recent_s`), served with
   its ETag and `Cache-Control: public, max-age=60`, so plays change on the page without a site publish.

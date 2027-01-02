@@ -37,6 +37,20 @@
         }
       }
     },
+    "http": {
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "description": "Rules every LAN component's HTTP server shares (needlestack.httpio; docs/api.md#the-lan-trust-model).",
+      "properties": {
+        "allowed_hosts": {
+          "type": "array",
+          "items": {"type": "string", "pattern": "^(\\*\\.)?[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*\\.?$"},
+          "default": [],
+          "description": "More names (the Host a browser or client asks for) the LAN components answer to: e.g. a Tailscale MagicDNS name or your own domain pointing at a LAN host; `*.example.org` = any name under it. Always answered: addresses, localhost, single-label names (Compose service names), names under .local, .lan, .internal, .home.arpa, .localhost, and the hosts [urls] and [console] components name. Any other name is refused (403): DNS rebinding would let a page elsewhere read the LAN APIs under its own name. public and the console don't check it."
+        }
+      }
+    },
     "urls": {
       "type": "object",
       "additionalProperties": false,

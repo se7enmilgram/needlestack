@@ -96,6 +96,34 @@ def test_sessions_survive_a_restart_slide_and_keep_only_hashes(tmp_path):
     assert Sessions(hours=1, path=f).get(sid) is None                                # a bad file: nobody logged in
 
 
+def test_sessions_and_backoff_are_safe_across_request_threads(tmp_path):
+    """Each console request is a thread: Sessions wrote one shared temp file unlocked (a second writer's replace
+    found it gone) and Backoff read a count, then wrote it back (parallel wrong tries were lost)."""
+    import threading
+    import time as _t
+
+    def slow():                                   # a thread switch between reading and writing
+        _t.sleep(0.0005)
+        return 1000.0
+    s = Sessions(hours=1, clock=slow, path=tmp_path / "sessions.json")
+    b = Backoff(limit=10 ** 6, lock_s=10 ** 6, clock=slow)
+    errors = []
+
+    def work():
+        try:
+            for _ in range(40):
+                s.drop(s.create())
+                b.fail("net")
+        except Exception as e:                    # noqa: BLE001 - any failure is the finding
+            errors.append(e)
+    threads = [threading.Thread(target=work) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert errors == [] and b._f["net"][0] == 8 * 40
+
+
 def test_sessions_expire_and_backoff_locks():
     now = [1000.0]
     s = Sessions(hours=1, clock=lambda: now[0])

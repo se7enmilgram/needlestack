@@ -39,7 +39,6 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from http.server import ThreadingHTTPServer
 from urllib.parse import urlsplit
 
 import needlestack.contracts as vc
@@ -51,7 +50,9 @@ from .visits import Visits
 
 MAX_BODY = 16 * 1024
 PING_S = 15
+MAX_CONNECTIONS = 1000  # connections at once, a thread each (followers, streams and requests); past it a bare 503
 MAX_LIVE = 500         # /api/events followers: a thread each
+LIVE_PER_NET = 20      # of them from one network (an IPv6 /64): a party on one Wi-Fi, not a script taking them all
 PUBLIC = tuple(vc.schema("api")["$defs"]["public_now"]["propertyNames"]["enum"])   # /now's fields the internet sees
 PLAY_STATS = {"track.identified", "play.labelled", "play.rejected", "play.restored", "record.detached"}
 RECENT_DELAY_S = 5.0   # after an identification, ask the catalog this much later (it follows the feed every few s)
@@ -73,6 +74,18 @@ RANGE = re.compile(r"^bytes=(\d*)-(\d*)$")
 GETS = {"/api/now": "getPublicNow", "/api/events": "getPublicEvents", "/live.mp3": "getStream",
         "/recent.rss": "getRecent", "/api/plays.json": "getPublicPlays"}
 POSTS = {"/api/requests": "postPublicRequest", "/api/presence": "postPresence", "/api/visit": "postVisit"}
+
+
+XFF_WARN_S = 3600      # status warns this long after a private peer's X-Forwarded-For was ignored
+
+
+def _private(ip):
+    try:
+        a = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    a = a.ipv4_mapped or a if a.version == 6 else a
+    return a.is_private or a.is_loopback
 
 
 def byte_range(header, size):
@@ -126,6 +139,10 @@ class Public:
         self._lock = threading.Lock()
         self._clients = set()
         self._dirty = threading.Event()
+        self._publish_down = False
+        self.gateway = None                 # --trust-gateway: the Docker bridge's address, trusted like a proxy
+        self.trust_gateway = False
+        self.xff_ignored = None             # (peer, when): a private peer's X-Forwarded-For that wasn't believed
         self.listeners = Listeners(self, log=log, **({"opener": opener} if opener else {}))
         self.geo_dl = None
         if cfg["public"]["geoip_download"]:                  # decision 91: places data kept current here
@@ -153,13 +170,24 @@ class Public:
             return {"listeners": n.get("listeners", 0), "where": n.get("where", [])}
 
     def publish(self, event):
-        """listeners.changed / listener.joined -> web-api (the public token; it accepts nothing else from us)."""
+        """listeners.changed / listener.joined -> web-api (the public token; it accepts nothing else from us). -> False
+        when it didn't get there (the count is sent again later), None when there is nowhere to send it. Never
+        raises: web-api being away must not break a stream or a heartbeat."""
         if not self.token:
             self.log("public: no NEEDLESTACK_PUBLIC_TOKEN: listener counts stay here")
-            return
-        st, out = self.call(self.web, "POST", "/events", event, {"Authorization": f"Bearer {self.token}"})
+            return None
+        try:
+            st, out = self.call(self.web, "POST", "/events", event, {"Authorization": f"Bearer {self.token}"})
+        except Exception as e:                       # web-api away (URLError, timeout)
+            if not self._publish_down:               # once per outage, not once per retry
+                self.log(f"public: {event['type']} not sent: {type(e).__name__}: {e}")
+            self._publish_down = True
+            return False
+        self._publish_down = False
         if st >= 300:
             self.log(f"public: {event['type']} refused: {st} {out}")
+            return False if st >= 500 else None      # a refusal isn't retried: sending it again won't help
+        return True
 
     # ---------- following web-api ----------
     def refresh(self):
@@ -269,12 +297,12 @@ class Public:
         with self._lock:
             return json.loads(json.dumps(self.now)) if self.now is not None else None
 
-    def subscribe(self):
-        """A live follower's queue, or None when MAX_LIVE already follow."""
+    def subscribe(self, ip=None):
+        """A live follower's queue, or None when MAX_LIVE already follow, or LIVE_PER_NET from ip's network."""
         q = queue.Queue(maxsize=100)
-        q.dead = False
+        q.dead, q.net = False, httpio.net_key(ip)
         with self._lock:
-            if len(self._clients) >= MAX_LIVE:
+            if len(self._clients) >= MAX_LIVE or sum(c.net == q.net for c in self._clients) >= LIVE_PER_NET:
                 return None
             self._clients.add(q)
         return q
@@ -311,8 +339,17 @@ def component(pub):
                ("live clients", len(pub._clients)),
                ("site", pub.site.root if pub.site else "elsewhere (pages)"),
                ("hls", pub.cfg["public"]["hls_dir"] or "not served here")]
+        if pub.trust_gateway:
+            det.append(("trusted gateway", pub.gateway or "none found"))
         if pub.feed_error:
             return "red", f"web-api's feed can't be read ({pub.feed_error})", det
+        if pub.trust_gateway and not pub.gateway:
+            return "yellow", ("--trust-gateway, but this container has no default gateway: every listener "
+                              "behind the Docker proxy counts as one network"), det
+        ign = pub.xff_ignored
+        if ign and pub.clock() - ign[1] < XFF_WARN_S:
+            return "yellow", (f"X-Forwarded-For from {ign[0]} ignored (not in [public] trusted_proxies): every "
+                              f"listener it forwards counts as one network, at home (docs/public.md)"), det
         if pub.now is None:
             return "yellow", "starting: no state from web-api yet", det
         geo = pub.geo_dl.check() if pub.geo_dl else None
@@ -337,12 +374,15 @@ def component(pub):
 def make_handler(pub: Public):
     cors = set(pub.cfg["exposure"]["cors_origins"])
     proxies = [ipaddress.ip_network(n, strict=False) for n in pub.cfg["public"]["trusted_proxies"]]
+    if pub.gateway:
+        proxies.append(ipaddress.ip_network(pub.gateway))
     ops = {(o["method"], o["path"]): o for o in vc.operations() if o["component"] == "public"}
     exposed = set(pub.cfg["exposure"]["public_operations"])      # the rest of public's operations answer 404
 
     class H(httpio.Handler):
         server_version = "needlestack-public/0"
         cross_site_check = False           # the internet's component: CORS ([exposure] cors_origins) decides
+        host_check = False                 # it answers the internet by name (Funnel, a CDN)
 
         def log_message(self, fmt, *args):
             pass
@@ -373,7 +413,10 @@ def make_handler(pub: Public):
             self._send(code, {"error": msg})
 
         def _ip(self):
-            return httpio.client_ip(self.client_address[0], self.headers.get("X-Forwarded-For"), proxies)
+            peer, fwd = self.client_address[0], self.headers.get("X-Forwarded-For")
+            if fwd and not httpio.in_networks(peer, proxies) and _private(peer):
+                pub.xff_ignored = (peer, pub.clock())    # a proxy we don't trust: status says so
+            return httpio.client_ip(peer, fwd, proxies)
 
         def _listener(self):
             from needlestack.webapi.party import LISTENER
@@ -528,7 +571,7 @@ def make_handler(pub: Public):
                 self._cors()
                 self.end_headers()
                 return
-            q = pub.subscribe()
+            q = pub.subscribe(self._ip())
             if q is None:
                 return self._err(503, "too many following live: try again in a minute")
             httpio.streaming(self)
@@ -564,9 +607,7 @@ def make_handler(pub: Public):
 
 def serve(pub, listen="0.0.0.0:8094"):
     host, _, port = listen.rpartition(":")
-    srv = ThreadingHTTPServer((host or "0.0.0.0", int(port)), make_handler(pub))
-    srv.daemon_threads = True
-    return srv
+    return httpio.Server((host or "0.0.0.0", int(port)), make_handler(pub), max_connections=MAX_CONNECTIONS)
 
 
 def main():
@@ -574,11 +615,17 @@ def main():
     ap.add_argument("--config", default=os.environ.get("NEEDLESTACK_CONFIG"))
     ap.add_argument("--listen", default=os.environ.get("NEEDLESTACK_LISTEN", "0.0.0.0:8094"))
     ap.add_argument("--status-listen", default=os.environ.get("NEEDLESTACK_STATUS_LISTEN", "0.0.0.0:8095"))
+    ap.add_argument("--trust-gateway", action="store_true", default=os.environ.get("NEEDLESTACK_TRUST_GATEWAY") == "1",
+                    help="believe X-Forwarded-For from this container's default gateway (Compose: docker-proxy, "
+                         "in front of a proxy on the host; docs/public.md). Env NEEDLESTACK_TRUST_GATEWAY=1")
     a = ap.parse_args()
     cfg = vc.load_config(a.config)
     from .site import purger_from
     pub = Public(cfg, public_token=os.environ.get("NEEDLESTACK_PUBLIC_TOKEN") or None,
                  purger=purger_from(cfg["public"]["purge"], os.environ), log=lambda m: print(m, flush=True))
+    if a.trust_gateway:
+        pub.trust_gateway, pub.gateway = True, httpio.default_gateway()
+        print(f"public: trusting X-Forwarded-For from the gateway {pub.gateway or '(none found)'}", flush=True)
     threading.Thread(target=pub.follow, daemon=True).start()
     threading.Thread(target=pub.listeners.run, daemon=True).start()
     if pub.geo_dl:

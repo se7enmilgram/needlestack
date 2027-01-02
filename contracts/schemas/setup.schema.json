@@ -239,6 +239,14 @@
           "type": "boolean",
           "default": false,
           "description": "It opens the sound card: the unit adds SupplementaryGroups=audio (and never PrivateDevices)."
+        },
+        "own_env": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^NEEDLESTACK_[A-Z0-9_]+$"
+          },
+          "description": "The internet-facing component's isolation (public; what compose.yml gives it): setup writes <config dir>/<name>.env (mode 600) with only these secrets and the unit reads that instead of secrets.env, which it can't read at all; it may write only its `writes` (not the whole data directory), and gets ProtectHome=read-only."
         }
       }
     },
