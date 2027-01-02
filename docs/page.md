@@ -11,6 +11,9 @@ follows the system's light or dark mode, and works on phones. It has:
 
 - **The collection**, from `catalog.json`: covers, title, artist, year and kind, track lists, play counts; search
   (artist, title, song, genre) and sort (artist, title, recently added, recently played).
+- **Guests' records** (`album.visitor`: a record a guest brought, real and played here but not yours) are hidden
+  by default and left out of the count. When there are any, an "Include guests' records" box lists them too, each
+  with a "guest" badge; the choice is kept in the URL (`?guests=1`), so a link can open with them shown.
 - **What's playing**, from public's `/api/now`, then kept current by `/api/events` (the `now` event). The record
   playing is marked in the collection. Up next (`on_deck`), the listener count and places, and open requests during a
   party are shown when there are any.

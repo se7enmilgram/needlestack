@@ -11,7 +11,9 @@ const LIVE = (meta && meta.content.trim()) || "";               // "" = this sit
 const live = (path) => (LIVE ? LIVE.replace(/\/?$/, "/") : "") + path;
 const $ = (id) => document.getElementById(id);
 
-const state = { albums: [], q: "", sort: "artist", playingId: null };
+const params = new URLSearchParams(location.search);
+// guests = also list guests' records (album.visitor: real, played here, not in the collection); off unless ?guests=1
+const state = { albums: [], q: "", sort: "artist", playingId: null, guests: params.get("guests") === "1" };
 
 // ---------- small helpers ----------
 
@@ -80,6 +82,7 @@ function card(album) {
     cover,
     el("div", { class: "body" },
       playing ? el("span", { class: "badge" }, "Playing now") : null,
+      album.visitor ? el("span", { class: "badge guest", title: "A guest's record, not in the collection" }, "guest") : null,
       el("h3", {}, album.title || "Untitled"),
       el("p", {}, album.artist || ""),
       facts ? el("p", { class: "muted" }, facts) : null,
@@ -88,17 +91,30 @@ function card(album) {
 }
 
 function render() {
-  const shown = state.albums.filter((album) => matches(album, state.q)).sort(SORTS[state.sort]);
+  const pool = state.albums.filter((album) => state.guests || !album.visitor);
+  const shown = pool.filter((album) => matches(album, state.q)).sort(SORTS[state.sort]);
   $("grid").replaceChildren(...shown.map(card));
-  $("status").textContent = shown.length === state.albums.length ? "" :
-    shown.length ? `${shown.length} of ${state.albums.length} records` : "No records match.";
+  $("status").textContent = shown.length === pool.length ? "" :
+    shown.length ? `${shown.length} of ${pool.length} records` : "No records match.";
+}
+
+// Guests' records are hidden unless asked for; the choice is kept in the URL (?guests=1) so a link keeps it.
+function setGuests(on) {
+  state.guests = on;
+  const url = new URL(location.href);
+  if (on) url.searchParams.set("guests", "1"); else url.searchParams.delete("guests");
+  history.replaceState(null, "", url);
+  render();
 }
 
 async function loadCatalog() {
   try {
     const cat = await getJSON("catalog.json");
     state.albums = cat.albums || [];
-    $("count").textContent = `${cat.count ?? state.albums.length} records`;
+    const guests = state.albums.filter((album) => album.visitor).length;
+    $("count").textContent = `${state.albums.length - guests} records` + (guests ? ` (and ${guests} guests')` : "");
+    $("guests-label").hidden = !guests;
+    $("guests").checked = state.guests;
     render();
   } catch (e) {
     $("status").textContent = "The collection couldn't be loaded.";
@@ -218,6 +234,7 @@ window.addEventListener("pagehide", () => { if (listening) presence("stop"); });
 
 $("q").addEventListener("input", (e) => { state.q = e.target.value.trim(); render(); });
 $("sort").addEventListener("change", (e) => { state.sort = e.target.value; render(); });
+$("guests").addEventListener("change", (e) => setGuests(e.target.checked));
 $("rss").href = live("recent.rss");
 
 loadCatalog().then(async () => {

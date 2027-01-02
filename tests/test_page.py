@@ -109,3 +109,78 @@ def test_page_none_leaves_the_targets_page_alone(tmp_path):
     _pub(tmp_path, "none").step()
     assert (site / "index.html").read_text() == "mine" and (site / "catalog.json").is_file()
     assert not (site / "app.js").exists()
+
+
+# ---------- guests' records (album.visitor): hidden unless asked for, ?guests=1 ----------
+
+def test_the_page_hides_guests_records_unless_asked_and_keeps_the_choice_in_the_url():
+    assert 'id="guests"' in HTML and "Include guests' records" in HTML and 'id="guests-label" hidden' in HTML
+    assert "album.visitor" in JS and 'params.get("guests") === "1"' in JS and 'searchParams.set("guests", "1")' in JS
+    assert ".badge.guest" in CSS
+
+
+DOM = r"""
+const {readFileSync} = require("fs");
+const [src, catalog, search] = process.argv.slice(2);
+const els = {};
+function node(tag) {
+  return {tag, kids: [], attrs: {}, hidden: false, checked: false, textContent: "", className: "", handlers: {},
+    setAttribute(k, v) { this.attrs[k] = v; }, append(...k) { this.kids.push(...k); },
+    replaceChildren(...k) { this.kids = k; }, replaceWith() {}, addEventListener(t, f) { this.handlers[t] = f; }};
+}
+global.document = {getElementById: (id) => (els[id] = els[id] || node("#" + id)), querySelector: () => null,
+  createElement: node};
+global.window = {addEventListener() {}};
+let url = "https://records.example/" + search;
+global.location = {get href() { return url; }, get search() { return new URL(url).search; }};
+global.history = {replaceState(_, __, u) { url = String(u); }};
+global.fetch = async (u) => u === "catalog.json"
+  ? {ok: true, headers: {get: () => "application/json"}, json: async () => JSON.parse(catalog)}
+  : {ok: false, status: 404, headers: {get: () => ""}};
+const text = (n) => typeof n === "string" ? n : n.kids.map(text).join(" ");
+const shown = () => els.grid.kids.map((c) => c.kids[1].kids.map(text).join("|"));
+eval(readFileSync(src, "utf8"));
+setTimeout(() => {
+  const out = {first: shown(), count: els.count.textContent, toggle: !els["guests-label"].hidden, checked: els.guests.checked};
+  els.guests.handlers.change({target: {checked: !els.guests.checked}});
+  out.after = shown(); out.url = url;
+  console.log(JSON.stringify(out));
+}, 50);
+"""
+
+
+def _run_page(tmp_path, albums, search=""):
+    import shutil
+    import subprocess
+    import pytest
+    if not shutil.which("node"):
+        pytest.skip("node isn't installed")
+    (tmp_path / "dom.js").write_text(DOM)
+    cat = {**_cat(), "count": len(albums), "albums": albums}
+    r = subprocess.run(["node", str(tmp_path / "dom.js"), str(SHIPPED_PAGE / "app.js"), json.dumps(cat), search],
+                       capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)
+
+
+def _albums():
+    mine = _cat()["albums"][0]
+    return [mine, {**mine, "id": "rg:g", "title": "Theirs", "visitor": True}]
+
+
+def test_a_guests_record_is_hidden_by_default_and_the_toggle_shows_it_with_a_badge(tmp_path):
+    out = _run_page(tmp_path, _albums())
+    assert len(out["first"]) == 1 and "Theirs" not in out["first"][0] and out["count"] == "1 records (and 1 guests')"
+    assert out["toggle"] and not out["checked"]
+    assert len(out["after"]) == 2 and any(s.startswith("guest|Theirs") for s in out["after"])
+    assert out["url"].endswith("/?guests=1")
+
+
+def test_guests_1_in_the_url_includes_them_and_unticking_drops_it(tmp_path):
+    out = _run_page(tmp_path, _albums(), "?guests=1")
+    assert out["checked"] and len(out["first"]) == 2 and len(out["after"]) == 1 and out["url"] == "https://records.example/"
+
+
+def test_no_guests_records_no_toggle(tmp_path):
+    out = _run_page(tmp_path, _albums()[:1])
+    assert not out["toggle"] and out["count"] == "1 records"

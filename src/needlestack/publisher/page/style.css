@@ -39,6 +39,9 @@ button[aria-pressed="true"] { background: transparent; color: var(--accent); }
 .tools input, .tools select { font: inherit; padding: .5rem; min-height: 2.75rem; border: 1px solid var(--line);
   border-radius: 6px; background: var(--card); color: var(--fg); }
 .tools input { width: min(22rem, 80vw); }
+.tools label.check { flex-direction: row; align-items: center; align-self: flex-end; min-height: 2.75rem; font-size: .9rem; }
+.tools label.check[hidden] { display: none; }
+.tools .check input { width: auto; min-height: 0; }
 
 .grid { list-style: none; margin: 0; padding: 0; display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr)); }
 img { max-width: 100%; }
@@ -50,6 +53,7 @@ img { max-width: 100%; }
 .body h3 { margin: 0; font-size: 1rem; }
 .body p { margin: 0; font-size: .9rem; }
 .badge { font-size: .75rem; color: var(--live); font-weight: 600; }
+.badge.guest { color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
 details { margin-top: .3rem; font-size: .9rem; }
 summary { cursor: pointer; color: var(--accent); min-height: 1.75rem; }
 details ol { margin: .3rem 0 0; padding-left: 0; list-style: none; }
