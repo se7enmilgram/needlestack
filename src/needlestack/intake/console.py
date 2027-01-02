@@ -70,8 +70,9 @@ def record_card(r, csrf, others, shelves_id="shelves", lk=None, offline=False):
         it = s["item"]
         tools = (_btn(_act("intake", "items", it, "rotate"), "↻", csrf, by="90") + _btn(_act("intake", "items", it, "read"), "read again", csrf)
                  + (_btn(_act("intake", "items", it, "split"), "split", csrf) if len(r["sides"]) > 1 else ""))
+        tools = tools.replace("<form ", '<form class="dyn" ')      # (no backslash inside an f-string: Python 3.11)
         crops.append(f'<div class="icrop">{_crop(s.get("crop"))}<span class="muted">{e(s.get("side") or "")}'
-                     f'{" · sleeve" if s["type"] == "cover" else ""}</span><div class="row">{tools.replace("<form ", "<form class=\"dyn\" ")}</div></div>')
+                     f'{" · sleeve" if s["type"] == "cover" else ""}</span><div class="row">{tools}</div></div>')
     kind = "".join(f'<option{" selected" if r["kind"] == k else ""}>{e(k)}</option>' for k in KINDS)
     form = (f'<form method="post" class="dyn" action="{e(act)}" id="if{rid}"><input type="hidden" name="csrf" value="{e(csrf)}">'
             '<div class="ifields">'
