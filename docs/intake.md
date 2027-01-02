@@ -88,7 +88,8 @@ A sleeve's photo gives the artist and the title; the tracks are on the back, so 
 the same sides as a record typed by hand, [catalog-sources.md](catalog-sources.md#offline-no-lookups)), or
 `needlestack intake edit ID --tracks A "Call Me the Breeze 2:39" "Call the Doctor" --tracks B "Magnolia 3:24"`.
 They're kept with the intake record (`tracks` on its card), replaced each time you send them, and cleared with
-`null`. Filing it as printed (`fileIntake` `ref: "printed"`, `needlestack intake file ID --printed`) makes a local
+`null`. They go when the record goes (its photos deleted or read again); merged into another record, they go with
+it, unless that one has tracks typed already (its own are kept). Intake record ids are never reused. Filing it as printed (`fileIntake` `ref: "printed"`, `needlestack intake file ID --printed`) makes a local
 LP called what the sleeve says, with those tracks; so does File it when nothing is found. With `[catalog] lookups =
 []` nothing is looked up at all: intake doesn't ask, and every record is filed as printed.
 
