@@ -71,6 +71,31 @@ def test_a_dir_target_gets_the_bundle_and_a_second_run_is_a_304(tmp_path):
     assert pub.active()[0] == "green"
 
 
+def test_where_records_sit_is_not_published_unless_asked(tmp_path):
+    """shelf / shelf_pos (where each record sits in a home) went to the internet in catalog.json. By default
+    they are published as null (the catalog contract requires the keys); a shelf move alone publishes nothing;
+    `private_fields = []` publishes them, for a page of your own that shows shelves."""
+    doc = cat()
+    doc["albums"][0].update(shelf="Hall cabinet, top", shelf_pos=3)
+    site = tmp_path / "site"
+    pub, c = make(tmp_path, [DirTarget(site)], doc=doc)
+    assert pub.step()[0] == "publish"
+    out = json.loads((site / "catalog.json").read_text())["albums"][0]
+    assert out["shelf"] is None and out["shelf_pos"] is None and "Hall cabinet" not in (site / "catalog.json").read_text()
+    assert not [e for e in vc.errors("catalog", json.loads((site / "catalog.json").read_text())) if "shelf" in e]
+    c.doc = {**doc, "etag": "moved", "albums": [{**doc["albums"][0], "shelf": "Bedroom", "shelf_pos": 9}]}
+    assert pub.step()[0] == "unchanged"                                # a shelf move says nothing new
+    assert vc.load_config({})["publisher"]["private_fields"] == ["shelf", "shelf_pos"]
+    cfg = vc.load_config({"urls": {"catalog": "http://catalog:8081"},
+                          "publisher": {"enabled": True, "data": str(tmp_path / "s2"), "page": "none",
+                                        "private_fields": []}})
+    site2 = tmp_path / "site2"
+    Publisher(cfg, [DirTarget(site2)], get=Catalog(doc), log=lambda m: None).step()
+    out = json.loads((site2 / "catalog.json").read_text())["albums"][0]
+    assert out["shelf"] == "Hall cabinet, top" and out["shelf_pos"] == 3
+    assert not vc.is_valid("config", {"publisher": {"private_fields": ["id"]}})   # only the location fields
+
+
 def test_a_cover_replaced_under_the_same_name_is_rewritten(tmp_path):
     site = tmp_path / "site"
     pub, c = make(tmp_path, [DirTarget(site)])

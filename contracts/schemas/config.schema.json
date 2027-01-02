@@ -47,7 +47,7 @@
           "type": "array",
           "items": {"type": "string", "pattern": "^(\\*\\.)?[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*\\.?$"},
           "default": [],
-          "description": "More names (the Host a browser or client asks for) the LAN components answer to: e.g. a Tailscale MagicDNS name or your own domain pointing at a LAN host; `*.example.org` = any name under it. Always answered: addresses, localhost, single-label names (Compose service names), names under .local, .lan, .internal, .home.arpa, .localhost, and the hosts [urls] and [console] components name. Any other name is refused (403): DNS rebinding would let a page elsewhere read the LAN APIs under its own name. public and the console don't check it."
+          "description": "More names (the Host a browser or client asks for) the LAN components answer to: e.g. a Tailscale MagicDNS name or your own domain pointing at a LAN host; `*.example.org` = any name under it. Always answered: addresses, localhost, single-label names (Compose service names), names under .local, .lan, .internal, .home.arpa, .localhost, and the hosts [urls] and [console] components name. Any other name is refused (403): DNS rebinding would let a page elsewhere read the LAN APIs under its own name. The console checks it too (list a name you reach it by through a proxy); public doesn't."
         }
       }
     },
@@ -1228,6 +1228,13 @@
           "type": "string",
           "default": "",
           "description": "A component's status URL whose purge action runs after a publish changed something (public's, decision 79; sent NEEDLESTACK_PUBLIC_TOKEN, which public's actions take). Empty = none."
+        },
+        "private_fields": {
+          "type": "array",
+          "items": {"enum": ["shelf", "shelf_pos"]},
+          "uniqueItems": true,
+          "default": ["shelf", "shelf_pos"],
+          "description": "Album fields published as null (they stay in catalog.json, which requires them): where each record sits in your home. [] publishes them, for a page of your own that shows shelves."
         },
         "targets": {
           "type": "array",
