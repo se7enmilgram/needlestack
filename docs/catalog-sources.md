@@ -91,9 +91,10 @@ A record typed by hand (`api#/$defs/manual_record`):
 ```
 
 `kind` defaults to LP, `rpm` to 45 for a 7" and 33 otherwise. A side is a list of tracks or `text`, one track per
-line: an optional position in front (`A1.`, `3)`), an optional length at the end (`3:45`, `(3:45)`, `- 1:02:10`).
-Without `side`, sides are A, B, C, ... in order. A track's position is as given (`n`), else the side letter and its
-number (`A1`), or just the letter for a 7" or 10" side with one track. The same sides, each with its `side`, replace
+line: an optional position in front (`A1.`, `B2)`, `A.`, `3)`), an optional length at the end (`3:45`, `(3:45)`,
+`- 1:02:10`). Without `side`, sides are A, B, C, ... in order. A track's position is as given (`n`, or typed in
+front with the side's letter: `A3)` stays A3; one naming another side is refused, 422; a bare `3)` is only
+stripped), else the side letter and its number (`A1`), or just the letter for a 7" or 10" side with one track. The same sides, each with its `side`, replace
 a record's sides in `updateRecord` `tracks` (other sides stay, as do lengths measured from plays on them). A file for
 `needlestack add --from` is that JSON, or TOML with the sides as a table:
 

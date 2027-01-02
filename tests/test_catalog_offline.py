@@ -179,7 +179,7 @@ def test_the_default_is_still_musicbrainz_and_artwork_can_be_off_alone():
 # ---------- typing a record ----------
 
 def test_track_text_is_one_title_per_line_with_optional_position_and_length():
-    assert manual.parse_line("A1. Mississippi Queen 2:32") == {"title": "Mississippi Queen", "length_s": 152}
+    assert manual.parse_line("A1. Mississippi Queen 2:32") == {"title": "Mississippi Queen", "length_s": 152, "n": "A1"}
     assert manual.parse_line("3) Side-Long Jam - 1:02:10") == {"title": "Side-Long Jam", "length_s": 3730}
     assert manual.parse_line("1999") == {"title": "1999"} and manual.parse_line("2:00") == {"title": "2:00"}
     assert manual.parse_line("   ") is None
@@ -189,6 +189,19 @@ def test_track_text_is_one_title_per_line_with_optional_position_and_length():
                 [{"tracks": [{"title": "x", "n": "a-b-c"}]}]):
         with pytest.raises(ValueError):
             manual.tracks(bad)
+
+
+def test_a_typed_lead_position_is_kept_or_refused_never_dropped():
+    """"A. Title" keeps no "A." in the title; "A3) Title" stays A3; a position naming another side is refused with
+    a word instead of becoming A1 (or B2 filed under side A)."""
+    assert manual.parse_line("A. Mississippi Queen") == {"title": "Mississippi Queen", "n": "A"}
+    assert manual.parse_line("B2) For Yasgur's Farm") == {"title": "For Yasgur's Farm", "n": "B2"}
+    assert manual.parse_line("A Day in the Life") == {"title": "A Day in the Life"}      # a word, not a position
+    t = manual.tracks([{"side": "A", "text": "A1. Mississippi Queen\nA3) Never in My Life"}])
+    assert [(x["n"], x["title"]) for x in t] == [("A1", "Mississippi Queen"), ("A3", "Never in My Life")]
+    assert [x["n"] for x in manual.tracks([{"text": "A. One"}, {"text": "B. Two"}], '7"')] == ["A", "B"]
+    with pytest.raises(ValueError, match="B2 is a position on side B"):
+        manual.tracks([{"side": "A", "text": "B2) For Yasgur's Farm"}])
 
 
 @pytest.fixture
