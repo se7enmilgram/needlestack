@@ -68,16 +68,15 @@ class WebApi:
             since = page[-1]["seq"]
 
     def publish(self, event_in):
-        with self._lock:                          # one writer: seq order == fold order
+        with self._lock:                          # one writer: seq order == fold order == every live queue's order
             ev = self.log.publish(event_in)
             self.now = vc.fold_now([ev], start=self.now)
             self._save()
-            clients = list(self._clients)
-        for q in clients:
-            try:
-                q.put_nowait(ev)
-            except queue.Full:                   # slow client: drop it, it resumes with Last-Event-ID
-                q.dead = True
+            for q in self._clients:              # under the lock (put_nowait never waits): a queue never gets a later
+                try:                             # seq before an earlier one, which the follower would then skip
+                    q.put_nowait(ev)
+                except queue.Full:               # slow client: drop it, it resumes with Last-Event-ID
+                    q.dead = True
         for fn in self.hooks:                    # reactions (a recognised record fills its request) publish in turn
             try:
                 fn(ev)

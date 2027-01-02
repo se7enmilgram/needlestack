@@ -133,3 +133,28 @@ def test_the_event_log_makes_its_folder(tmp_path):
     from needlestack.webapi.eventlog import EventLog
     EventLog(tmp_path / "data/new/events.sqlite3")
     assert (tmp_path / "data/new/events.sqlite3").is_file()
+
+
+def test_live_followers_get_events_in_seq_order_however_publishers_interleave(tmp_path):
+    """Two publishers at once: the one that got the later seq must never reach a follower's queue first (the
+    follower would skip the earlier one, as it only sends seq > last)."""
+    cfg = vc.load_config({"web_api": {"db": str(tmp_path / "events.sqlite3")}})
+    api = WebApi(cfg, token=TOKEN)
+    events = scenario.evening()
+    got, other = [], []
+
+    class Q:
+        dead = False
+
+        def put_nowait(self, ev):
+            if not other:                        # while the first is being delivered, a second publisher runs
+                t = threading.Thread(target=lambda: api.publish(events[1]))
+                other.append(t)
+                t.start()
+                t.join(0.5)                      # it can't get in while the first holds the lock: it waits
+            got.append(ev["seq"])
+    api._clients.add(Q())
+    api.publish(events[0])
+    other[0].join(5)
+    assert got == sorted(got) and len(got) == 2
+

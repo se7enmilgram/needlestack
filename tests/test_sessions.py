@@ -353,6 +353,16 @@ def test_no_event_feed_means_no_session(tmp_path):
     assert code == 503 and "event feed" in out["error"] and not any((tmp_path / "sessions").iterdir())
 
 
+def test_ids_are_matched_whole(tmp_path):
+    """"^...$" let a trailing newline through: a folder named so was listed as a session."""
+    r = Rig(tmp_path, chunks=(2,))
+    bad = r.svc.dir / "20270101-120000\n"
+    bad.mkdir(parents=True)
+    (bad / "session.json").write_text(json.dumps({"id": "20270101-120000\n"}))
+    assert r.svc._all() == [] and r.svc.getSession("20270101-120000\n")[0] == 404
+    r.release.set()
+
+
 # ---------- HTTP ----------
 
 @pytest.fixture
