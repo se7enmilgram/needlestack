@@ -85,3 +85,16 @@ def test_the_changelog_starts_with_this_version():
     first = re.search(r"^## (\S+)", log, re.M).group(1)
     assert first == needlestack.__version__, f"CHANGELOG.md's newest entry is {first}"
     assert "(CHANGELOG.md)" in (ROOT / "README.md").read_text()
+
+
+def test_every_script_with_a_shebang_is_executable_in_git():
+    """README says ./setup.sh: a fresh clone must be able to run it (RC1: it was 100644 and failed)."""
+    import subprocess
+    root = Path(__file__).resolve().parents[1]
+    out = subprocess.run(["git", "ls-files", "-s"], cwd=root, capture_output=True, text=True, check=True).stdout
+    bad = []
+    for line in out.splitlines():
+        meta, path = line.split("\t", 1)
+        if meta.split()[0] == "100644" and (root / path).is_file() and (root / path).read_bytes()[:2] == b"#!":
+            bad.append(path)
+    assert not bad, f"not executable in git: {bad}"
