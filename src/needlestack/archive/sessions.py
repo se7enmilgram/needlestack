@@ -31,6 +31,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import needlestack.contracts as vc
+from needlestack import durable
 
 RATE, CHANNELS = 44100, 2   # RATE: the default; a session records at [capture] sample_rate (the tap's)
 BPS = RATE * CHANNELS * 2
@@ -46,8 +47,8 @@ LEAD_S = 30.0                # a first marker this close to the start becomes th
 SAVE_S = 10.0                # how often a recording session's manifest is written
 ENCODER_TRIES = 5            # the encoder dying this many times running (a full or unmounted share) stops the session
 ENCODER_OK_S = 60.0          # ... "running": a part that took this much audio resets the count
-ID = re.compile(r"^\d{8}-\d{6}$")
-TOKEN = re.compile(r"^[A-Za-z0-9_-]{20,64}$")
+ID = re.compile(r"\d{8}-\d{6}")            # fullmatch: "$" would let a trailing newline through
+TOKEN = re.compile(r"[A-Za-z0-9_-]{20,64}")
 UNKNOWN = {"", "unknown", "unknown track", "unknown artist"}
 
 
@@ -368,7 +369,7 @@ class SessionService:
     def _all(self):
         out = []
         for p in sorted(self.dir.iterdir(), reverse=True) if self.dir.exists() else []:
-            if p.is_dir() and ID.match(p.name):
+            if p.is_dir() and ID.fullmatch(p.name):
                 m = self._load(p.name)
                 if m:
                     out.append(m)
@@ -541,7 +542,7 @@ class SessionService:
             (p / "chapters.ffmeta").write_text(ffmetadata(m["title"], chs))
             self.muxer(parts, p / "chapters.ffmeta", p / "session.mp3.tmp")
             os.replace(p / "session.mp3.tmp", p / "session.mp3")
-            (p / "session.cue").write_text(cue_sheet(m["title"], "session.mp3", chs))
+            durable.write_text(p / "session.cue", cue_sheet(m["title"], "session.mp3", chs))
             for x in parts + [p / "chapters.ffmeta", p / "loudness.f32"]:
                 x.unlink(missing_ok=True)
             m.update(status="done", chapters=chs, bytes=(p / "session.mp3").stat().st_size, error=None)
@@ -575,7 +576,7 @@ class SessionService:
         return 200, {"recording": cur, "sessions": [self.public(m) for m in self._all()]}
 
     def getSession(self, id):
-        if not ID.match(id or ""):
+        if not ID.fullmatch(id or ""):
             return err(404, "no such session")
         with self._lock:
             if self.cur and self.cur["id"] == id:
@@ -646,7 +647,7 @@ class SessionService:
 
     def _shared(self, token):
         """The finished session this token shares, or None."""
-        if not TOKEN.match(token or ""):
+        if not TOKEN.fullmatch(token or ""):
             return None
         with self._lock:
             if getattr(self, "_shares", None) is None or self.clock() - self._shares_at > 60:

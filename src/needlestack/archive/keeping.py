@@ -30,6 +30,7 @@ class Keeping:
         self.catalog = cfg["urls"]["catalog"].rstrip("/") + "/catalog.json"
         self.every_min, self.at_least_min = a["keep_every_min"], a["keep_at_least_min"]
         self.library, self.on_change, self.grace_days = (a["library"] or "").strip(), (a["on_change"] or "").strip(), a["grace_days"]
+        self.max_removals_pct = a["library_max_removals_pct"]
         self.keep, self.export, self.gate, self.settle = keep or K.keep, export or E.export, gate or K.gate, settle or K.settle
         self.clock, self.log = clock, log
         self.wake, self._why, self._mu = threading.Event(), None, threading.Lock()
@@ -56,7 +57,15 @@ class Keeping:
         return why
 
     def once(self, why=None):
-        """One tick: ask the gate (always, so it records what this run saw), run when it or `why` says so."""
+        """One tick: ask the gate (always, so it records what this run saw), run when it or `why` says so. An archive
+        root that isn't there (keeper.missing: a share not mounted) is a failed keep, with nothing written to it."""
+        gone = K.missing(self.root)
+        if gone:
+            if (self.last["keep"] or {}).get("error") != f"ArchiveMissing: {gone}"[:300]:
+                self.log(f"archive keep: {gone}")
+            self.last["keep"] = {"at": self.clock(), "why": why or "checked", "took_s": 0.0, "ok": False,
+                                 "error": f"ArchiveMissing: {gone}"[:300]}
+            return False
         go, gate_why = self.gate(self.root, self.index or None, self.root / GATE, every=self.at_least_min * 60,
                                  now=self.clock())
         if not (go or why):
@@ -68,7 +77,8 @@ class Keeping:
                                                       log=self.log))
             if self.library:
                 self._step("export", why, lambda: self.export(self.root, self.catalog, self.library,
-                                                              self.on_change or None, log=self.log))
+                                                              self.on_change or None, log=self.log,
+                                                              max_removals_pct=self.max_removals_pct))
         finally:
             self.running = None
         try:                                   # what the run itself moved isn't news: the next tick starts from here
@@ -123,15 +133,20 @@ class Keeping:
                 rows.append((label, "not since the component started"))
                 continue
             when = _when(r["at"], tz)
-            failed = (r.get("report") or {}).get("failed") if isinstance(r.get("report"), dict) else None
-            if r["ok"] and failed:
-                rows.append((label, f"{when} ({r['why']}), {r['took_s']:.0f} s: {_summary(what, r['report'])}", "yellow"))
-                bad.append(f"the last library export couldn't write {failed} file(s) (e.g. {r['report']['failures'][0]})")
-            elif r["ok"]:
-                rows.append((label, f"{when} ({r['why']}), {r['took_s']:.0f} s: {_summary(what, r['report'])}"))
-            else:
+            rep = r.get("report") if isinstance(r.get("report"), dict) else {}
+            if not r["ok"]:
                 rows.append((label, f"{when} ({r['why']}): failed: {r['error']}", "yellow"))
-                bad.append(f"the last {'keeper run' if what == 'keep' else 'library export'} failed ({r['error'][:80]})")
+                cut = 300 if r["error"].startswith("ArchiveMissing") else 80      # its why is the point
+                bad.append(f"the last {'keeper run' if what == 'keep' else 'library export'} failed ({r['error'][:cut]})")
+                continue
+            line, colour = f"{when} ({r['why']}), {r['took_s']:.0f} s: {_summary(what, r['report'])}", None
+            if rep.get("failed"):
+                colour = "yellow"
+                bad.append(f"the last library export couldn't write {rep['failed']} file(s) (e.g. {rep['failures'][0]})")
+            if rep.get("held"):
+                line, colour = line + f"; removals held: {rep['held_why']}", "yellow"
+                bad.append(f"the last library export held back {rep['held']} removal(s): {rep['held_why'][:160]}")
+            rows.append((label, line, colour) if colour else (label, line))
         return rows, ("yellow" if bad else None), ("; ".join(bad) or None)
 
 

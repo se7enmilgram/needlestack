@@ -37,6 +37,7 @@ class Outbox:
         self.c.execute("CREATE TABLE IF NOT EXISTS outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL)")
         self.send, self.max_n, self.log = send, max_n, log
         self.lock = threading.Lock()
+        self._flushing = threading.Lock()         # one flush at a time: see flush()
         self.error = None
 
     def emit(self, typ, data, ts):
@@ -56,10 +57,21 @@ class Outbox:
     def depth(self):
         return self.c.execute("SELECT count(*) FROM outbox").fetchone()[0]
 
-    def flush(self, limit=500):
-        """Deliver in order; stop at the first failure (kept for next time). -> events sent."""
+    def flush(self, limit=500, wait=30.0):
+        """Deliver in order; stop at the first failure (kept for next time). -> events sent.
+        One flush at a time: the shutdown's last flush waits (up to `wait` s) for the background one to finish, then
+        sends only what is left. Two at once would both read the rows not yet deleted and send them twice (web-api
+        gives each POST a new seq, so it can't tell)."""
         if self.send is None:
             return 0
+        if not self._flushing.acquire(timeout=wait):
+            return 0
+        try:
+            return self._flush(limit)
+        finally:
+            self._flushing.release()
+
+    def _flush(self, limit):
         n = 0
         with self.lock:
             rows = self.c.execute("SELECT id, body FROM outbox ORDER BY id LIMIT ?", (limit,)).fetchall()

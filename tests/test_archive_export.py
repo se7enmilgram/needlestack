@@ -312,3 +312,67 @@ def test_one_failed_encode_skips_that_file_and_the_rest_still_go(tmp_path):
     state = json.loads((tmp_path / "lib/.needlestack-export.json").read_text())
     rep = ex.run([(tmp_path / t["audio"]["file"], t) for t in better], renamed, catalog_src=str(tmp_path / "c.json"))
     assert B in state["files"] and calls[-1] == "take-223.flac" and rep["failed"] == 1   # tried again next run
+
+
+# ---------- removals are guarded: a broken run can't empty the library ----------
+
+def _big_catalog(n):
+    return {"albums": [{"id": f"rg:{i}", "kind": '7"', "artist": f"Band {i}", "title": f"Single {i}", "year": None,
+                        "cover": None, "tracks": [{"n": "A", "title": f"Song {i}"}]} for i in range(n)]}
+
+
+def _exported(tmp_path, n):
+    cat = _big_catalog(n)
+    takes = [take(i, f"rg:{i}", "A") for i in range(n)]
+    rep, _, _ = run(tmp_path, takes, catalog=cat)
+    assert rep["written"] == n
+    return cat, takes
+
+
+def _flacs(tmp_path):
+    return [f for f in files(tmp_path) if f.endswith(".flac")]
+
+
+def test_a_run_with_no_takes_removes_nothing(tmp_path):
+    cat, _ = _exported(tmp_path, 5)
+    logs = []
+    rep = Exporter(tmp_path / "lib", writer=Writer(), fetch=lambda s: b"", log=logs.append).run([], cat)
+    assert rep["removed"] == 0 and rep["held"] == 5 and "no takes" in rep["held_why"]
+    assert len(_flacs(tmp_path)) == 5 and any("removals held" in m for m in logs)
+    state = json.loads((tmp_path / "lib/.needlestack-export.json").read_text())
+    assert len(state["files"]) == 5                          # still its files: a real removal later takes them
+
+
+def test_a_run_with_an_empty_catalog_removes_nothing(tmp_path):
+    _, takes = _exported(tmp_path, 5)
+    rep = Exporter(tmp_path / "lib", writer=Writer(), fetch=lambda s: b"", log=lambda *a: None).run(
+        [(tmp_path / t["audio"]["file"], t) for t in takes], {"albums": []})
+    assert rep["removed"] == 0 and rep["held"] == 5 and "catalog" in rep["held_why"] and len(_flacs(tmp_path)) == 5
+
+
+def test_more_removals_than_the_cap_removes_none_and_fewer_go(tmp_path):
+    cat, takes = _exported(tmp_path, 60)
+    keep = takes[:45]                                        # 15 gone of 60: over 20 % (12), over the 10 floor
+    ex = Exporter(tmp_path / "lib", writer=Writer(), fetch=lambda s: b"", log=lambda *a: None)
+    rep = ex.run([(tmp_path / t["audio"]["file"], t) for t in keep], {"albums": cat["albums"][:45]})
+    assert rep["removed"] == 0 and rep["held"] == 15 and "more than this run may remove (12" in rep["held_why"]
+    assert len(_flacs(tmp_path)) == 60
+    rep = Exporter(tmp_path / "lib", writer=Writer(), fetch=lambda s: b"", log=lambda *a: None,
+                   max_removals_pct=50).run([(tmp_path / t["audio"]["file"], t) for t in keep], {"albums": cat["albums"][:45]})
+    assert rep["removed"] == 15 and "held" not in rep and len(_flacs(tmp_path)) == 45
+    rep = ex.run([(tmp_path / t["audio"]["file"], t) for t in keep[:35]], {"albums": cat["albums"][:35]})
+    assert rep["removed"] == 10 and "held" not in rep       # the floor: a small change always goes
+
+
+def test_the_export_refuses_an_archive_with_no_masters(tmp_path):
+    from needlestack.archive import export as E
+    from needlestack.archive.keeper import ArchiveMissing
+    _exported(tmp_path, 3)
+    (tmp_path / "cat.json").write_text(json.dumps(_big_catalog(3)))
+    root = tmp_path / "mnt"
+    root.mkdir()                                             # a bare mountpoint: the share isn't mounted
+    with pytest.raises(ArchiveMissing):
+        E.export(root, str(tmp_path / "cat.json"), tmp_path / "lib", log=lambda *a: None)
+    with pytest.raises(ArchiveMissing):
+        E.export(tmp_path / "gone", str(tmp_path / "cat.json"), tmp_path / "lib", log=lambda *a: None)
+    assert len(_flacs(tmp_path)) == 3 and not (root / "masters").exists()

@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 
 import needlestack.contracts as vc
-from needlestack import feeds
+from needlestack import durable, feeds
 
 from . import commit as rules
 from . import feed as feedmod
@@ -1395,7 +1395,7 @@ class CatalogService:
         from .resolve import cover_file
         f = cover_file(rid + ":photo", img)
         self.covers.mkdir(parents=True, exist_ok=True)
-        (self.covers / f).write_bytes(img)
+        durable.write_bytes(self.covers / f, img)          # whole or not at all: it is served as is
         return f"covers/{f}"
 
     def proposeRecord(self, body, **_):
@@ -1576,7 +1576,7 @@ class CatalogService:
         from .resolve import cover_file
         f = cover_file(id + ":" + opt["id"], img)
         self.covers.mkdir(parents=True, exist_ok=True)
-        (self.covers / f).write_bytes(img)
+        durable.write_bytes(self.covers / f, img)          # whole or not at all: it is served as is
         r = self.store.update(id, cover=f"covers/{f}")
         self._changed()
         return 200, album_doc(r, self.plays()["records"].get(id))

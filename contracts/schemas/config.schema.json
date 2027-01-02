@@ -1419,6 +1419,13 @@
           "default": "",
           "description": "Decision 104: the music library folder the export writes after each keeper run (one tagged FLAC per song, docs/archive.md). Empty = no export."
         },
+        "library_max_removals_pct": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "default": 20,
+          "description": "A library export that would remove more than this percentage of the files it exported (at least 10 files may always go) removes none of them and the archive component turns yellow: a broken run (an unmounted archive, an empty catalog) can't empty the music library. Raise it for one run when that many really should go."
+        },
         "on_change": {
           "type": "string",
           "default": "",

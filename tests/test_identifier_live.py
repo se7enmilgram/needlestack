@@ -508,6 +508,31 @@ def test_the_outbox_keeps_events_until_web_api_takes_them(tmp_path):
     assert [e["data"]["index"] for e in sent] == [0, 1, 2, 3, 4]
 
 
+def test_the_shutdown_flush_never_resends_what_the_background_flush_is_sending(tmp_path):
+    """SIGTERM: the main thread's last flush runs while the background one is mid-send. Each event goes once."""
+    import threading
+    sent, inside, go = [], threading.Event(), threading.Event()
+
+    def send(ev):
+        if ev["data"]["index"] == 0 and not inside.is_set():
+            inside.set()
+            go.wait(5)                                       # web-api is slow to answer the first one
+        sent.append(ev["data"]["index"])
+    ob = Outbox(tmp_path / "o.sqlite3", send=send, max_n=100)
+    for i in range(3):
+        ob.emit("track.started", {"play_id": 1, "index": i, "offset_s": float(i)}, 1.8e9 + i)
+    bg = threading.Thread(target=ob.flush)
+    bg.start()
+    assert inside.wait(5)
+    last = threading.Thread(target=ob.flush)                 # the shutdown's flush
+    last.start()
+    last.join(0.3)
+    go.set()
+    bg.join(5)
+    last.join(5)
+    assert sent == [0, 1, 2] and ob.depth() == 0
+
+
 def test_the_outbox_drops_the_oldest_beyond_its_cap_and_refuses_bad_events(tmp_path):
     logs = []
     ob = Outbox(tmp_path / "o.sqlite3", max_n=100, log=logs.append)

@@ -404,3 +404,29 @@ def test_the_lookup_log_is_purged_after_id_log_days(tmp_path):
     st.log_ids([{"source": "live", "result": "match"}])
     st.purge()
     assert [r[0] for r in st.c.execute("SELECT result FROM id_log")] == ["match"]
+
+
+def test_prints_outbox_reads_take_the_lock(tmp_path):
+    import threading
+
+    from needlestack.prints.store import PrintStore
+    s = PrintStore(tmp_path / "p.sqlite3")
+    held = threading.Event()
+
+    def hold():
+        with s.lock:
+            held.set()
+            done.wait(5)
+    done = threading.Event()
+    t = threading.Thread(target=hold)
+    t.start()
+    held.wait(5)
+    r = []
+    peek = threading.Thread(target=lambda: r.append(s.outbox_peek()))
+    peek.start()
+    peek.join(0.3)
+    assert peek.is_alive() and not r                # it waits for the lock
+    done.set()
+    peek.join(5)
+    t.join(5)
+    assert r == [[]]

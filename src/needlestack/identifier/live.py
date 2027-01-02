@@ -29,6 +29,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from needlestack import durable
+
 from . import groove as groove_mod
 from .matcher import SideMatcher
 from .outbox import iso
@@ -439,7 +441,7 @@ class Live:
                 n = int(f.read_text()) + 1
             except (OSError, ValueError):
                 n = 1
-            f.write_text(str(n))
+            durable.write_text(f, str(n))        # a high-water mark: never empty, so never an id reused
         else:
             self._sid = getattr(self, "_sid", 0) + 1
             n = self._sid
@@ -1128,9 +1130,7 @@ class Live:
             return False
         d.mkdir(parents=True, exist_ok=True)
         f = d / f"{job['play_id']}.json"
-        tmp = f.with_name(f.name + ".tmp")
-        tmp.write_text(json.dumps({**job, "batches": left}))
-        os.replace(tmp, f)
+        durable.write_text(f, json.dumps({**job, "batches": left}))   # prints not stored anywhere else yet
         return True
 
     def send_spool(self):
@@ -1147,9 +1147,7 @@ class Live:
                 self._err(f"spool {f.name}: unreadable ({e}); left for a person")
                 continue
             def save(job, f=f):
-                tmp = f.with_name(f.name + ".tmp")
-                tmp.write_text(json.dumps(job))
-                os.replace(tmp, f)
+                durable.write_text(f, json.dumps(job))
             try:
                 for seq, batch in job.get("batches") or []:
                     self.prints.add_prints(job["play_id"], seq, batch)
@@ -1244,7 +1242,7 @@ class Live:
         except Unavailable as e:
             self._err(f"suspending play {p.id}: {e}")
         st["unsent"] = building.left()
-        f.write_text(json.dumps(st))
+        durable.write_text(f, json.dumps(st))   # a power cut leaves the old state or this, never half of it
         self.log(f"identifier: play {p.id} suspended at {st['t']:.0f}s "
                  f"(resumable for {self.cfg['resume_max_gap']:.0f}s"
                  + (f"; {len(st['unsent'])} batch(es) of prints to send first" if st["unsent"] else "") + ")")

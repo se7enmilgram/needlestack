@@ -39,6 +39,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import needlestack.contracts as vc
+from needlestack import durable
 
 from . import trash as T
 from .keeper import KEEPABLE, Busy, lock, music_s, read_pin, safe
@@ -511,7 +512,7 @@ def encode_session(src, d, title, chs):
                         "-b:a", "320k", "-id3v2_version", "3", "-write_xing", "1", str(d / "session.mp3")], check=True)
     finally:
         meta.unlink(missing_ok=True)
-    (d / "session.cue").write_text(cue_sheet(title, "session.mp3", chs))
+    durable.write_text(d / "session.cue", cue_sheet(title, "session.mp3", chs))
 
 
 # ---------- HTTP ----------

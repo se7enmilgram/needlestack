@@ -2,11 +2,12 @@
 from __future__ import annotations
 
 import json
-import os
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+
+from needlestack import durable
 
 from . import rules
 from .targets import make
@@ -79,9 +80,7 @@ class Publisher:
         self.data.mkdir(parents=True, exist_ok=True)
         for name, body in (("published.json", doc), ("state.json", {"published_at": self.published_at,
                                                                      "etag": self.published_etag})):
-            tmp = self.data / f".{name}.tmp"
-            tmp.write_text(json.dumps(body, ensure_ascii=False))
-            os.replace(tmp, self.data / name)
+            durable.write_text(self.data / name, json.dumps(body, ensure_ascii=False))
 
     def published(self):
         """What was last published: our copy, else the first target's catalog.json (a target published before)."""

@@ -28,11 +28,11 @@
 from __future__ import annotations
 
 import json
-import os
 import time
 from pathlib import Path
 
 import needlestack.contracts as vc
+from needlestack import durable
 
 GAP_WARN_S = 86400.0     # a consumer that needs every event shows yellow this long after a gap
 
@@ -77,9 +77,7 @@ class FilePosition:
             self.doc["missed"] = int(self.doc.get("missed", 0)) + gap["n"]
             self.doc["last_gap"] = gap
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self.doc))
-        os.replace(tmp, self.path)
+        durable.write_text(self.path, json.dumps(self.doc))     # a cursor lost to a power cut would replay the feed
 
 
 class MemoryPosition(FilePosition):

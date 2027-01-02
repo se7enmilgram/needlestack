@@ -105,6 +105,7 @@ RATE = 44100
 
 def put(root, m, audio=b"fLaC"):
     (root / "incoming").mkdir(parents=True, exist_ok=True)
+    (root / "masters").mkdir(exist_ok=True)              # an archive (keeper.missing)
     (root / "incoming" / m["audio"]["file"]).write_bytes(audio)
     (root / "incoming" / f"take-{m['take']}.json").write_text(json.dumps(m))
 

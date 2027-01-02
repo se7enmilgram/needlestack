@@ -242,3 +242,29 @@ def share(value, ctx, dump=None):
     if isinstance(getattr(ctx, "pending", None), dict):
         ctx.pending[SHARED] = value                    # the level test reads the card until it's installed
     return S.Answer(SHARED, f"[capture] device = {SHARED!r}: {value} shared through dsnoop ({asound} is written with the units)")
+
+
+def archive_root(value, ctx=None):
+    """The archive root must be an existing folder (the share mounted). A folder with no masters/ is made into a new
+    archive here, on purpose, once: the keeper and the export never make masters/ themselves (keeper.missing)."""
+    from needlestack.archive import keeper as K
+    root = Path(value).expanduser()
+    if not root.is_dir():
+        raise SetupCheckFailed(f"there's no directory {value} (make it, or mount the archive's share, first)")
+    if not K.missing(root):
+        return None
+    if getattr(ctx, "dry", False):
+        return f"[dry-run] {value} holds no masters/: a real run makes it a new archive (masters/ and incoming/)"
+    K.init(root)
+    return f"made a new archive in {value} (masters/ and incoming/)"
+
+
+def incoming_dir(value, ctx=None):
+    """The recorder's incoming folder must be there, and really the archive's (archive/mover.py `unready`)."""
+    from needlestack.archive import mover as M
+    if not value:
+        return None
+    why = M.unready(Path(value).expanduser())
+    if why:
+        raise SetupCheckFailed(why)
+    return None

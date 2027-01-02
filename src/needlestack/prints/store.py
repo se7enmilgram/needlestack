@@ -181,7 +181,8 @@ class PrintStore:
 
     # ---------- helpers ----------
     def one(self, sql, args=()):
-        return self.c.execute(sql, args).fetchone()
+        with self.lock:                          # the connection is shared by threads: reads take the lock too
+            return self.c.execute(sql, args).fetchone()
 
     def _meta(self, k, v=None):
         if v is None:
@@ -196,8 +197,9 @@ class PrintStore:
                        (json.dumps({"v": 1, "type": typ, "source": "prints", "data": data}),))
 
     def outbox_peek(self, limit=100):
-        return [(r[0], json.loads(r[1])) for r in self.c.execute("SELECT id, body FROM outbox ORDER BY id LIMIT ?",
-                                                                (limit,))]
+        with self.lock:
+            rows = self.c.execute("SELECT id, body FROM outbox ORDER BY id LIMIT ?", (limit,)).fetchall()
+        return [(r[0], json.loads(r[1])) for r in rows]
 
     def outbox_done(self, oid):
         with self._tx():
@@ -207,7 +209,8 @@ class PrintStore:
         return self.one("SELECT count(*) FROM plays WHERE status = 'labelled'")[0]
 
     def stats(self):
-        return {r[0]: r[1] for r in self.c.execute("SELECT status, count(*) FROM plays GROUP BY status")}
+        with self.lock:
+            return {r[0]: r[1] for r in self.c.execute("SELECT status, count(*) FROM plays GROUP BY status")}
 
     # ---------- the play lifecycle ----------
     def open_play(self, key, started_ts, engine):
