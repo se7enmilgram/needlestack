@@ -1,7 +1,6 @@
 """Lookups on the console (decision 73): Review cards look a record up by its songs or by a photo of it, and show what
 was found, one click each; Intake cards file by picking. Components faked from the contract fixtures."""
 import copy
-import json
 
 import pytest
 

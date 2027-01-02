@@ -1,13 +1,11 @@
 """The console's Intake page: photos sent as they are, records to check, one intake operation per form."""
 import io
 import json
-import re
 import urllib.parse
 
 import pytest
 
 from needlestack import cli
-from needlestack.intake import console as I
 from needlestack.console import parts as P, server as S
 import test_console as T
 from test_console import console, fixture  # noqa: F401  (the HTTP rig)

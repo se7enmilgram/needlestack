@@ -5,7 +5,6 @@ import urllib.parse
 import pytest
 
 from needlestack import cli
-from needlestack.console import pages
 from needlestack.console import parts as P, server as S
 import test_console as T
 from test_console import console, fixture  # noqa: F401  (the HTTP rig)

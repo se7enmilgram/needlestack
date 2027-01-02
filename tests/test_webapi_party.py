@@ -1,5 +1,4 @@
 """web-api requests, party and on deck (decision 76). Presence and the relay: tests/test_public.py."""
-import io
 import json
 import threading
 import urllib.error

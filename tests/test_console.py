@@ -6,7 +6,6 @@ import json
 import re
 import threading
 import urllib.parse
-from pathlib import Path
 
 import pytest
 
@@ -381,7 +380,6 @@ def test_outside_the_allowlist_it_is_not_there(console):
 
 
 def test_times_are_shown_in_the_site_timezone():
-    from needlestack.console import pages
     now = {"party": True, "requests_mode": "auto", "party_ends": 1765400000, "requests": []}   # 20:53:20 UTC
     assert "ends 20:53" in W.requests_live(now, "c")
     assert "ends 13:53" in W.requests_live(now, "c", "America/Denver")
@@ -507,7 +505,6 @@ def test_requests_say_where_each_record_is_shelved_and_the_catalog_is_read_once(
 
 def test_on_deck_is_shown_above_the_queue_and_can_be_taken_back():
     from datetime import datetime, timezone
-    from needlestack.console import pages
     now = vc.examples("now")["on-deck"]
     html = W.requests_live(now, "c", "UTC", where={"r2": "Post-punk"})
     since = datetime.fromtimestamp(now["on_deck"]["at"], timezone.utc).strftime("%H:%M")
@@ -730,7 +727,6 @@ def test_buttons_on_the_requests_page_update_in_place():
 # ---------- prep mode ----------
 
 def test_prep_mode_toggle_on_the_party_card(console):
-    from needlestack.console import pages
     off = W.requests_live({"party": True, "requests_mode": "auto", "requests": []}, "c")
     assert "Prep: off" in off and 'name="prep" value="on"' in off and "Prep mode:" not in off
     on = W.requests_live({"party": True, "requests_mode": "auto", "requests": [], "prep": True}, "c")
@@ -748,7 +744,6 @@ def test_prep_mode_toggle_on_the_party_card(console):
 # ---------- session share links ----------
 
 def test_share_links_on_the_sessions_page():
-    from needlestack.console import pages
     s = fixture("api", "listSessions", "response.json")
     done = [x for x in s["sessions"] if x["status"] == "done"][0]
     html = SC.sessions({**s, "recording": None, "sessions": [{**done, "share": None}]}, "c", share_base="https://example.org/")

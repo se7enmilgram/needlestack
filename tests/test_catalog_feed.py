@@ -1,6 +1,4 @@
 """catalog follows the feed: play counts, questions, answers, label calls. Fake feed and the real web-api both."""
-import json
-import re
 import threading
 
 import pytest
@@ -12,7 +10,7 @@ from needlestack.catalog.feed import FeedFollower, http_fetch, local_tracks, pro
 from needlestack.catalog.http import Http
 from needlestack.catalog.plays import plays_from_events
 from needlestack.catalog.resolve import Resolver
-from needlestack.catalog.server import http_sender, serve
+from needlestack.catalog.server import http_sender
 from needlestack.catalog.service import CatalogService, Retry
 from needlestack.catalog.store import CatalogStore
 from needlestack.testkit import scenario

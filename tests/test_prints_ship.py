@@ -1,7 +1,7 @@
 """Shipping the fingerprint store (decision 66): split, sides, the log, attribution, backups."""
 import sqlite3
 
-from test_prints import LENS, REC, RID, STEP_S, clip, events, marks, side_a, stored_play, cfg  # noqa: F401
+from test_prints import LENS, REC, RID, STEP_S, events, marks, side_a, stored_play, cfg  # noqa: F401
 
 import needlestack.contracts as vc
 from needlestack.prints import server
