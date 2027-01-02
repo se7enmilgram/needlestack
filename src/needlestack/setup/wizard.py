@@ -750,10 +750,6 @@ def shared_token(name, role, secrets, io):
             + ("; copy its line to this install's other machines" if role != "single" else ""))
 
 
-def admin_token(role, secrets, io):
-    shared_token(ADMIN_TOKEN, role, secrets, io)
-
-
 def token_fingerprint(token):
     """Enough to compare two machines' tokens by eye, nothing that helps guess one."""
     import hashlib
