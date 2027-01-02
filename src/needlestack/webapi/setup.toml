@@ -6,5 +6,6 @@ summary = "The event log, now playing and requests: every other component talks 
 section = "web_api"
 roles = ["single", "server"]
 url = "web_api"
+needs = ["catalog", "identifier"]              # records for requests; on deck tells the identifier (announce)
 # Party requests ([web_api] requests) are asked with public: they come from listeners on its page.
 run = { module = "needlestack.webapi.server", port = 8080, writes = ["web_api.db", "web_api.backup_dir"] }
