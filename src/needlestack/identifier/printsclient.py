@@ -191,10 +191,11 @@ class Building:
             with self._ulock:
                 self.unsent[self.seq] = batch
             self.seq += 1
-            if self.sync:
-                self._send(item)
-            else:
+            if not self.sync:
                 self.q.put(item)
+        if self.sync:                   # everything the store hasn't taken, oldest first: it refuses a batch out of
+            for item in self.left():    # order, so one it missed goes again before the next (Unavailable: kept)
+                self._send(item)
 
     def _send(self, item):
         seq, batch = item
@@ -231,10 +232,11 @@ class Building:
             with self._ulock:
                 self.unsent[seq] = batch
             self.seq = max(self.seq, seq + 1)
-            if self.sync:
-                self._send((seq, batch))
-            else:
+            if not self.sync:
                 self.q.put((seq, batch))
+        if self.sync:                   # all kept first: the store going away halfway loses none of them
+            for item in self.left():
+                self._send(item)
 
     def _sender(self):
         while True:

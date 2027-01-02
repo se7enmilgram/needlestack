@@ -64,3 +64,32 @@ def test_flush_waits_at_most_its_timeout():
     assert b.flush(wait=True, timeout=0.1) is False
     gate.set()
     assert b.flush(wait=True, timeout=5) is True
+
+
+def test_sync_mode_sends_a_missed_batch_again_before_the_next():
+    """Sync (no sender thread): a batch the store missed is sent again, in order, before the ones after it; the store
+    refuses a batch out of order, so sending the next one first lost it and everything after."""
+    import pytest
+
+    class Ordered(Store):
+        def add_prints(self, play_id, seq, batch):
+            if self.down:
+                raise Unavailable("prints unreachable")
+            if seq != len(self.got):
+                raise Rejected(f"batch {len(self.got)} is missing")
+            return super().add_prints(play_id, seq, batch)
+    s = Ordered(down=True)
+    b = Building(s, 7, 0.016, sync=True, log=lambda *a: None)
+    with pytest.raises(Unavailable):
+        b.add(_prints(BATCH), 1.0)
+    s.down = False
+    b.add(_prints(BATCH), 2.0)
+    assert s.got == {0: BATCH, 1: BATCH} and b.left() == []
+
+
+def test_sync_requeue_keeps_every_batch_when_the_store_is_down():
+    import pytest
+    b = Building(Store(down=True), 7, 0.016, sync=True, log=lambda *a: None)
+    with pytest.raises(Unavailable):
+        b.requeue([(0, _prints(3)), (1, _prints(2))])
+    assert [seq for seq, _ in b.left()] == [0, 1]

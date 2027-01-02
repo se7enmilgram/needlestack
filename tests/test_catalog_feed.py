@@ -323,7 +323,7 @@ def test_a_replayed_log_changes_nothing(tmp_path, ans):
     f = FeedFollower(svc, src.since, log=lambda m: None)
     assert f.step() == len(src.log) and svc.store.kv_get("feed_log") == "another-log"
     svc.flush()
-    assert svc.plays() == plays and len(svc.store.feed_all()) == n_feed
+    assert svc.plays()["records"] == plays["records"] and len(svc.store.feed_all()) == n_feed   # (generated: now)
     assert [e["type"] for e in out.log[n_out:]] == [] and len(svc.listQuestions()[1]["questions"]) == (0 if ans else 1)
 
 
