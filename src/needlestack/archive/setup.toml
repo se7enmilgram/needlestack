@@ -13,11 +13,6 @@ run = { module = "needlestack.archive.capture", port = 8084, after = ["sound.tar
 run_when = "capture.encode or capture.tap"   # nothing else reads it: no unit, no [urls] capture
 
 [[component.ask]]
-key = "capture.sample_rate"
-kind = "choice"
-prompt = "Sample rate"
-
-[[component.ask]]
 key = "capture.device"
 kind = "menu"
 prompt = "Which input?"
@@ -25,7 +20,8 @@ options = "needlestack.archive.setup_checks:inputs"
 free = true
 check = "needlestack.archive.setup_checks:share"
 help = ["A card from the list is shared (dsnoop in /etc/asound.conf, decision 108) so capture, the recorder and a",
-        "session can read it at once. A name you gave an input in /etc/asound.conf yourself can be typed instead."]
+        "session can read it at once, and [capture] sample_rate follows what the card takes (48000 or 44100).",
+        "A name you gave an input in /etc/asound.conf yourself can be typed instead: then set sample_rate by hand."]
 
 [[component.ask]]
 key = "capture.encode"

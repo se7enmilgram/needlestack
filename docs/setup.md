@@ -127,7 +127,7 @@ Ports: [ports.md](ports.md).
 | `~/.config/needlestack/secrets.env` | credentials (mode 600). The config names them as `env:NAME`. An admin token (and, where public runs, a public token) is made on the first run. |
 | `~/.config/needlestack/setup.state` | the role and the components on this machine |
 | `/etc/systemd/system/needlestack-<name>.service` | one unit per component, made from its manifest's `run` (`realtime`: fifo priority, for capture's encoder), sandboxed (below) |
-| `/etc/asound.conf` | only when you pick a sound card for capture and say yes (decision 108): the card shared through `dsnoop` as `turntable`, so capture, the recorder and a session can read it at once. One that's there already is shown first, defaults to no, and is kept beside it (`.before-needlestack-<date>`) |
+| `/etc/asound.conf` | only when you pick a sound card for capture and say yes (decision 108): the card shared through `dsnoop` as `turntable` at the format, rate and channels the card itself takes (asked with `arecord --dump-hw-params`; `[capture] sample_rate` follows it), so capture, the recorder and a session can read it at once. Until it is installed (at the end of the run) the level test records the card directly. One that's there already is shown first, defaults to no, and is kept beside it (`.before-needlestack-<date>`) |
 
 ### The units
 

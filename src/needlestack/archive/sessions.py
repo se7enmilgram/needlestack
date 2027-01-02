@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 
 import needlestack.contracts as vc
 
-RATE, CHANNELS = 44100, 2
+RATE, CHANNELS = 44100, 2   # RATE: the default; a session records at [capture] sample_rate (the tap's)
 BPS = RATE * CHANNELS * 2
 BITRATE = "320k"
 HOP_S = 0.05                 # loudness resolution (as split.py)
@@ -67,9 +67,10 @@ def err(code, msg):
 
 class Loudness:
     """dBFS per HOP_S of the session's PCM (mono), appended to a float32 file so a restart keeps it."""
-    def __init__(self, path):
+    def __init__(self, path, rate=RATE):
         self.path = Path(path)
-        self.n = int(RATE * HOP_S) * CHANNELS * 2
+        self.hop = int(rate * HOP_S)
+        self.n = self.hop * CHANNELS * 2
         self.rest = b""
 
     def feed(self, pcm):
@@ -80,7 +81,7 @@ class Loudness:
         if not k:
             return
         x = np.frombuffer(b[:k], dtype="<i2").astype(np.float64).reshape(-1, CHANNELS).mean(axis=1) / 32768
-        db = 10 * np.log10(np.mean(x.reshape(-1, int(RATE * HOP_S)) ** 2, axis=1) + 1e-12)
+        db = 10 * np.log10(np.mean(x.reshape(-1, self.hop) ** 2, axis=1) + 1e-12)
         with open(self.path, "ab") as f:
             f.write(db.astype("<f4").tobytes())
 
@@ -251,11 +252,11 @@ class EncoderDied(Exception):
     """The session's encoder stopped taking audio (ffmpeg exited: the share filled up or went away)."""
 
 
-def mp3_encoder(path):
+def mp3_encoder(path, rate=RATE):
     """-> object with write(pcm) / close(): raw MP3 frames (no ID3, no Xing), so parts join by concatenation. write
     raises EncoderDied once ffmpeg has gone. stderr is ffmpeg's own (inherited, -loglevel error): never a pipe that
     could fill."""
-    p = subprocess.Popen(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "s16le", "-ar", str(RATE),
+    p = subprocess.Popen(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "s16le", "-ar", str(rate),
                           "-ac", str(CHANNELS), "-i", "-", "-c:a", "libmp3lame", "-b:a", BITRATE, "-write_xing", "0",
                           "-id3v2_version", "0", "-f", "mp3", str(path)], stdin=subprocess.PIPE)
 
@@ -284,18 +285,20 @@ def mux(parts, meta_file, out):
                     "-c", "copy", "-id3v2_version", "3", "-write_xing", "1", "-f", "mp3", str(out)], check=True)
 
 
-def http_source(url, token):
-    """-> callable(): an iterator of PCM chunks from the capture tap; raises OSError when it drops."""
+def http_source(url, token, rate=RATE):
+    """-> callable(): an iterator of PCM chunks from the capture tap at `rate`; raises OSError when it drops."""
+    want = rate
     def connect():
         req = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"} if token else {})
         r = urllib.request.urlopen(req, timeout=15)
         rate, ch = int(r.headers.get("X-Rate") or RATE), int(r.headers.get("X-Channels") or CHANNELS)
-        if (rate, ch) != (RATE, CHANNELS) or (r.headers.get("X-Format") or "s16le") != "s16le":
+        if (rate, ch) != (want, CHANNELS) or (r.headers.get("X-Format") or "s16le") != "s16le":
             r.close()
-            raise OSError(f"the tap sends {rate} Hz x{ch}; sessions need {RATE} Hz x{CHANNELS} s16le")
+            raise OSError(f"the tap sends {rate} Hz x{ch}; sessions here need {want} Hz x{CHANNELS} s16le "
+                          "([capture] sample_rate in this machine's needlestack.toml must be the turntable machine's)")
         try:
             while True:
-                b = r.read(BPS // 4)
+                b = r.read(want * CHANNELS * 2 // 4)
                 if not b:
                     raise OSError("the tap closed the stream")
                 yield b
@@ -321,7 +324,7 @@ def http_seq(web_api):
 # ---------- the service ----------
 
 class SessionService:
-    def __init__(self, cfg, source=None, events=None, seq=None, encoder=mp3_encoder, muxer=mux, clock=time.time,
+    def __init__(self, cfg, source=None, events=None, seq=None, encoder=None, muxer=mux, clock=time.time,
                  log=None, wait=None):
         c = cfg["sessions"]
         self.dir = Path(c["dir"])
@@ -329,10 +332,13 @@ class SessionService:
         self.max_s = float(c["max_hours"]) * 3600
         self.tz = ZoneInfo(cfg["site"]["timezone"])
         token = os.environ.get("NEEDLESTACK_ADMIN_TOKEN") or None
-        self.source = source or http_source(cfg["urls"]["capture"].rstrip("/") + "/capture.pcm", token)
+        self.rate = int(cfg["capture"]["sample_rate"])             # the tap's: capture reads the input at it
+        self.bps = self.rate * CHANNELS * 2
+        self.source = source or http_source(cfg["urls"]["capture"].rstrip("/") + "/capture.pcm", token, self.rate)
         self.events = events or http_events(cfg["urls"]["web_api"])
         self.seq = seq or http_seq(cfg["urls"]["web_api"])
-        self.encoder, self.muxer, self.clock = encoder, muxer, clock
+        self.encoder = encoder or (lambda path: mp3_encoder(path, self.rate))
+        self.muxer, self.clock = muxer, clock
         self.log = log or (lambda *a: print(*a, flush=True))
         self._lock = threading.RLock()
         self._stop = threading.Event()
@@ -451,7 +457,7 @@ class SessionService:
         """The recording thread: the tap's PCM into the encoder until stopped. A tap dropout reconnects every 2 s;
         the encoder dying (the share full or gone) starts a new part after a backoff, and ENCODER_TRIES deaths running
         stop the session (status red, the reason in stopped_by); what was recorded is kept and finished."""
-        loud = Loudness(self._path(m["id"]) / "loudness.f32")
+        loud = Loudness(self._path(m["id"]) / "loudness.f32", self.rate)
         saved = self.clock()
         enc, fails, part_at = None, 0, m["audio_s"]
         try:
@@ -466,7 +472,7 @@ class SessionService:
                         if self._stop.is_set():
                             break
                         if not m["connected"]:
-                            m["segments"].append({"wall": round(self.clock() - len(b) / BPS, 3), "at_s": round(m["audio_s"], 3)})
+                            m["segments"].append({"wall": round(self.clock() - len(b) / self.bps, 3), "at_s": round(m["audio_s"], 3)})
                             m["connected"] = True
                             self.log(f"sessions: {m['id']} recording from the tap")
                         try:
@@ -476,7 +482,7 @@ class SessionService:
                         except Exception as e:
                             raise EncoderDied(f"{type(e).__name__}: {e}") from None
                         loud.feed(b)
-                        m["audio_s"] += len(b) / BPS
+                        m["audio_s"] += len(b) / self.bps
                         if fails and m["audio_s"] - part_at >= ENCODER_OK_S:
                             fails = 0
                         if self.clock() - saved >= SAVE_S:

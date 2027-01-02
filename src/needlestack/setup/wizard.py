@@ -279,6 +279,7 @@ class Ctx:
         self.here = set()
         self.role = "single"
         self.system_files = []                       # (file in the config dir, where it goes): installed with the units
+        self.pending = {}                            # a name a queued system file defines -> what to use until then
 
     def system_file(self, name, text, dest):
         """Queue `text` for `dest` (outside the config dir): written to <conf>/<name> now, installed at the end."""

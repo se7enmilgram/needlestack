@@ -12,9 +12,10 @@ import pytest
 
 from needlestack import cli, envfile
 from needlestack import setup as S
+from needlestack.archive import setup_checks as audio
 from needlestack.identifier import setup_checks as olaf
 from needlestack.setup import wizard as W
-from test_setup import ROOT, SINGLE, _fake_build, _OlafCtx, box  # noqa: F401 (box: a fixture)
+from test_setup import HW_48K_24, ROOT, SINGLE, _fake_build, _OlafCtx, box, tone  # noqa: F401 (box: a fixture)
 
 # Every character a shell, systemd or Compose treats specially, alone and together.
 NASTY = ["it's mine", 'say "hi"', "$HOME", "a b", "#not a comment", "back\\slash", "`id`", "$(touch pwned)",
@@ -134,6 +135,7 @@ def test_the_wrapper_never_sources_secrets_env(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     assert r.stdout.strip() == "it's $(touch pwned)" and not (tmp_path / "pwned").exists()
 
+
 # ---------- {data}: always expanded, never a relative path ----------
 
 def test_olaf_dir_expands_data_and_refuses_a_relative_path(tmp_path, monkeypatch):
@@ -175,3 +177,80 @@ def test_the_minimal_answers_build_olaf_under_the_data_dir(box, tmp_path, monkey
     assert _minimal(box, tmp_path, monkeypatch) == 0, box.out
     data = box.conf.parent.parent / ".local/share/needlestack"
     assert (data / "olaf/libolaf.so").exists() and box.cfg()["identifier"]["olaf_dir"] == str(data / "olaf")
+
+
+# ---------- the shared input: what the card takes ----------
+
+def test_hw_params_are_read():
+    p = audio.hw_params(HW_48K_24)
+    assert p == {"formats": ["S24_3LE"], "rates": (48000, 48000), "channels": (2, 2)}
+    p = audio.hw_params("FORMAT:  S16_LE S24_3LE\nCHANNELS: [1 2]\nRATE: (44099 48001)\n")
+    assert p == {"formats": ["S16_LE", "S24_3LE"], "rates": (44100, 48000), "channels": (1, 2)}
+
+
+@pytest.mark.parametrize("dump,prefer,want", [
+    (HW_48K_24, None, ("S24_3LE", 48000, 2)),
+    (HW_48K_24, 44100, ("S24_3LE", 48000, 2)),                       # set before, but the card can't
+    ("FORMAT: S16_LE S24_3LE\nCHANNELS: 2\nRATE: [44100 48000]\n", None, ("S16_LE", 48000, 2)),
+    ("FORMAT: S16_LE S24_3LE\nCHANNELS: 2\nRATE: [44100 48000]\n", 44100, ("S16_LE", 44100, 2)),
+    ("FORMAT: S16_LE\nCHANNELS: 2\nRATE: 44100\n", None, ("S16_LE", 44100, 2)),
+    ("FORMAT: S32_LE\nCHANNELS: 4\nRATE: 96000\n", None, ("S32_LE", 96000, 4)),
+    ("FORMAT: S16_LE\nCHANNELS: 1\nRATE: 48000\n", None, ("S16_LE", 48000, 1)),
+])
+def test_card_format(dump, prefer, want):
+    assert audio.card_format("hw:CARD=X,DEV=0", prefer, dump=lambda hw: dump)[:3] == want
+
+
+def test_a_busy_card_keeps_the_rate_set_and_says_so():
+    fmt, rate, ch, note = audio.card_format("hw:CARD=X,DEV=0", 44100, dump=lambda hw: "arecord: Device or resource busy")
+    assert (fmt, rate, ch) == ("S16_LE", 44100, 2) and "couldn't read" in note
+
+
+def test_asound_conf_runs_dsnoop_at_the_cards_own_format():
+    a = audio.asound_conf("plughw:CARD=Device,DEV=0", 48000, fmt="S24_3LE", channels=2)
+    assert "format S24_3LE" in a and "rate 48000" in a and "channels 2" in a and 'pcm "hw:CARD=Device,DEV=0"' in a
+    b = audio.asound_conf("plughw:CARD=Device,DEV=0", 44100)
+    key = lambda t: next(ln.split()[1] for ln in t.splitlines() if "ipc_key" in ln)   # noqa: E731
+    assert key(a) != key(b) and key(b) == key(audio.asound_conf("plughw:CARD=Device,DEV=0", 44100))
+
+
+def test_a_rate_set_by_hand_stays_when_the_card_takes_it(box, monkeypatch):
+    monkeypatch.setattr(audio, "_dump_hw_params", lambda hw: "FORMAT: S16_LE\nCHANNELS: 2\nRATE: [44100 48000]\n")
+    box.toml.parent.mkdir(parents=True)
+    box.toml.write_text("[capture]\nsample_rate = 44100\n")
+    assert box(answers=SINGLE) == 0, box.out
+    assert box.cfg()["capture"]["sample_rate"] == 44100 and "rate 44100" in (box.conf / "asound.conf").read_text()
+
+
+def test_the_minimal_answers_pin_no_rate():
+    import tomllib
+    assert "capture.sample_rate" not in tomllib.loads((ROOT / "examples/minimal-offline.answers.toml").read_text())
+    assert not any(a["key"] == "capture.sample_rate" for c in S.manifests() for a in c.get("ask", []) if a.get("key"))
+
+
+# ---------- the level test, the first time ----------
+
+def test_the_first_level_test_records_from_the_card_itself(box, tmp_path, monkeypatch):
+    """[capture] device became "turntable" but /etc/asound.conf is installed only at the end: arecord couldn't open it,
+    so a first run's level test always failed. Until then it records the card (plughw converts)."""
+    from needlestack.identifier import olaf_build as ob
+    monkeypatch.setattr(ob, "missing", lambda: [])
+    monkeypatch.setattr(ob, "build", _fake_build)
+    seen, real = [], subprocess.run
+
+    def run(cmd, *a, **k):
+        if cmd[0] != "arecord":
+            return real(cmd, *a, **k)
+        seen.append(cmd)
+        tone(Path(cmd[-1]), 0.3)
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+    monkeypatch.setattr(audio.subprocess, "run", run)
+    answers = {**SINGLE, "test:capture.level": True, "identifier.olaf_dir": "{data}/olaf", "identifier.olaf_dir:build": True}
+    assert box("--olaf-src", str(tmp_path / "usb/Olaf"), answers=answers, dry=False) == 0, box.out
+    assert seen and seen[0][seen[0].index("-D") + 1] == "plughw:CARD=Device,DEV=0", seen
+    assert seen[0][seen[0].index("-r") + 1] == "48000" and "good level" in box.out
+    assert box.cfg()["capture"]["device"] == "turntable"
+    seen.clear()                                                    # installed (as the end of the run does): the name
+    (Path(box.env["NEEDLESTACK_ASOUND_CONF"])).write_text((box.conf / "asound.conf").read_text())
+    assert box("capture", answers={"test:capture.level": True}, dry=False) == 0, box.out
+    assert seen[0][seen[0].index("-D") + 1] == "turntable"
