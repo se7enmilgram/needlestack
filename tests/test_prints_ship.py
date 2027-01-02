@@ -27,6 +27,21 @@ def test_a_record_change_splits_the_play(tmp_path):
     assert st.one("SELECT status FROM plays WHERE id = ?", (pid,))[0] == "building"
 
 
+def test_a_retried_split_returns_the_same_part(tmp_path):
+    """The split's answer was lost and the identifier asks again: the same part, not a new empty one; and a retried
+    close of that part gets the same answer."""
+    st = PrintStore(tmp_path / "p.sqlite3")
+    pid = st.open_play("k", 1.0, {"name": "olaf", "version": "1.0"})["play_id"]
+    st.add_prints(pid, 0, side_a())
+    cut = sum(LENS[:3])
+    first = st.split(pid, cut)
+    assert st.split(pid, cut) == first and st.stats().get("building") == 2
+    closed = st.close_play(first["play_id"], cut, marks()[:3], REC)
+    assert st.close_play(first["play_id"], cut, marks()[:3], REC) == closed
+    assert st.split(pid, cut)["play_id"] == first["play_id"]
+    assert st.split(pid, cut + 10)["play_id"] != first["play_id"]             # another cut is another part
+
+
 def test_sides_say_what_the_library_can_recognise(tmp_path):
     st = PrintStore(tmp_path / "p.sqlite3")
     assert st.sides(RID) == {"record_id": RID, "sides": []}

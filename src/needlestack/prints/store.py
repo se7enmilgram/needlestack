@@ -771,13 +771,21 @@ class PrintStore:
     # ---------- record changes, what's stored, the log ----------
     def split(self, play_id, at_s):
         """Everything of a building play before at_s becomes a new play (same clock: times don't shift), to be
-        closed with its own record; the play keeps [at_s, end)."""
+        closed with its own record; the play keeps [at_s, end). The part gets a play key (split:<play>@<at_s>), so a
+        retried split (its answer was lost) returns the same part rather than make an empty one, and a retried close
+        of the part gets the same answer."""
+        key = f"split:{int(play_id)}@{float(at_s):.3f}"
         with self._tx():
+            done = self.one("SELECT k.play_id, t.fp_count FROM play_keys k JOIN plays t ON t.id = k.play_id "
+                            "WHERE k.key = ?", (key,))
+            if done:
+                return {"play_id": done[0], "rest": play_id, "fp_count": done[1]}
             status, _ = self._building(play_id)
             if status != "building":
                 raise Refused(409, f"play {play_id} is {status}, not building")
             started = self.one("SELECT started FROM plays WHERE id = ?", (play_id,))[0]
             new = self._new_play(started)
+            self.c.execute("INSERT INTO play_keys (key, play_id, updated) VALUES (?, ?, ?)", (key, new, self.clock()))
             lo = at_s / STEP_S
             n = self.c.execute("UPDATE fingerprints SET play_id = ? WHERE play_id = ? AND t < ?",
                                (new, play_id, lo)).rowcount

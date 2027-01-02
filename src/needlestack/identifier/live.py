@@ -1057,7 +1057,7 @@ class Live:
                         raise
                     self._err(f"closing play {p.id}: {e}; retrying")
                     time.sleep(CLOSE_RETRY_S)
-        job = {"play_id": p.id, "body": body, "cuts": list(cuts), "rejoin": p.rejoin,
+        job = {"play_id": p.id, "body": body, "cuts": [dict(c) for c in cuts], "rejoin": p.rejoin,
                "rejoin_with": getattr(p, "rejoin_with", [])}
         try:
             left = p.building.stop(timeout=None if self.sync_prints else max(0.0, deadline - time.monotonic()))
@@ -1086,20 +1086,26 @@ class Live:
         self.log(f"identifier: play {p.id} closed: {r.get('status')}"
                  + (f" ({r.get('record_id')} side {r.get('side')}, {q})" if r.get("record_id") else ""))
 
-    def _store_close(self, job, call):
-        """Split off earlier records, close, join: the store's part of closing a play. -> play_closed."""
+    def _store_close(self, job, call, save=lambda job: None):
+        """Split off earlier records, close, join: the store's part of closing a play. -> play_closed. Each step done
+        is written into the job (and save(job) called), so a spooled retry carries on from there: a split's part is
+        kept as soon as the store makes it, and a split done leaves the job once its part is closed. (The store's
+        split is idempotent too, for the answer lost on the way back.)"""
         pid, body = job["play_id"], job["body"]
-        while job["cuts"]:                      # each split done leaves the job, so a spooled retry never repeats one
+        while job["cuts"]:
             cut = job["cuts"][0]
-            part = call(self.prints.split_play, pid, cut["t"])
+            if cut.get("part") is None:
+                cut["part"] = call(self.prints.split_play, pid, cut["t"])["play_id"]
+                save(job)
             pb = {"duration_s": round(cut["t"], 1), "marks": cut["marks"]}
             if cut["record_id"]:
                 pb.update(record_id=cut["record_id"], how=cut["how"] or "local")
                 if cut["side"]:
                     pb["side"] = cut["side"]
-            r = call(self.prints.close_play, part["play_id"], pb)
+            r = call(self.prints.close_play, cut["part"], pb)
             job["cuts"] = job["cuts"][1:]
-            self.log(f"identifier: play {pid} split at {cut['t']:.1f}s -> play {part['play_id']} {r['status']}")
+            save(job)
+            self.log(f"identifier: play {pid} split at {cut['t']:.1f}s -> play {cut['part']} {r['status']}")
         r = call(self.prints.close_play, pid, body)
         if job.get("rejoin") and r.get("status") != "rejected":
             try:
@@ -1140,10 +1146,17 @@ class Live:
             except (OSError, ValueError) as e:
                 self._err(f"spool {f.name}: unreadable ({e}); left for a person")
                 continue
+            def save(job, f=f):
+                tmp = f.with_name(f.name + ".tmp")
+                tmp.write_text(json.dumps(job))
+                os.replace(tmp, f)
             try:
                 for seq, batch in job.get("batches") or []:
                     self.prints.add_prints(job["play_id"], seq, batch)
-                r = self._store_close(job, lambda fn, *a: fn(*a))
+                if job.get("batches"):
+                    job["batches"] = []
+                    save(job)
+                r = self._store_close(job, lambda fn, *a: fn(*a), save)
             except Unavailable:
                 return n
             except Rejected as e:

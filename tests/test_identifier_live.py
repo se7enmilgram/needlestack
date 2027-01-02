@@ -326,6 +326,36 @@ def test_a_close_the_store_never_answers_is_spooled_and_sent_later(tmp_path, mon
     assert any("stored late from the spool" in x for x in r.logs)
 
 
+def test_a_spooled_close_never_repeats_a_split(tmp_path):
+    """The store split the play, then went away before the part was closed: the spool keeps the part, and the retry
+    closes that part instead of splitting again (which made an empty play and left the real part building)."""
+    class Flaky:
+        def __init__(self):
+            self.splits, self.closes, self.down = [], [], {3}
+
+        def split_play(self, pid, at_s):
+            self.splits.append((pid, at_s))
+            return {"play_id": 3, "rest": pid, "fp_count": 10}
+
+        def close_play(self, pid, body):
+            if pid in self.down:
+                self.down.discard(pid)
+                raise Unavailable("prints unreachable: connection reset")
+            self.closes.append(pid)
+            return {"play_id": pid, "status": "labelled"}
+    r = Rig(tmp_path, data=tmp_path / "id")
+    r.live.prints = fake = Flaky()
+    d = tmp_path / "id" / "prints-spool"
+    d.mkdir(parents=True)
+    cut = {"t": 120.0, "record_id": UP, "side": "A", "how": "local", "marks": []}
+    (d / "2.json").write_text(json.dumps({"play_id": 2, "body": {"duration_s": 300.0, "marks": []}, "cuts": [cut],
+                                          "rejoin": None, "rejoin_with": [], "batches": []}))
+    assert r.live.send_spool() == 0
+    assert json.loads((d / "2.json").read_text())["cuts"][0]["part"] == 3      # the part, kept as soon as it was made
+    assert r.live.send_spool() == 1 and not (d / "2.json").exists()
+    assert fake.splits == [(2, 120.0)] and fake.closes == [3, 2]
+
+
 def test_suspend_sends_prints_outside_the_lock_and_keeps_what_the_store_missed(tmp_path):
     first = labelled_first_play(tmp_path)
     prints = SwitchPrints(first.svc)
