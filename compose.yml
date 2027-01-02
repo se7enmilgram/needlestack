@@ -3,7 +3,8 @@
 # site-specific; put your choices in .env and needlestack.toml.
 #
 #   cp needlestack.example.toml needlestack.toml          # then edit
-#   mkdir -p data/public data/site && sudo chown -R 1000 data   # the image's user (NEEDLESTACK_UID): Docker would make them root's
+#   mkdir -p data/public data/site console-data archive sessions     # every folder mounted for writing, then
+#   sudo chown -R 1000 data console-data archive sessions          # the image's user (NEEDLESTACK_UID): Docker would make them root's
 #   docker compose --profile server up -d --build         # web-api + catalog + public on this host
 #
 # Ports: every one is published on 127.0.0.1 only. To open one, set its NEEDLESTACK_<NAME>_BIND in .env to a LAN
