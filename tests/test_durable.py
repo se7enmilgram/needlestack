@@ -51,8 +51,8 @@ def test_the_mode_is_the_umask_s(tmp_path):
 def spy(monkeypatch):
     seen = []
     real_b, real_t = durable.write_bytes, durable.write_text
-    monkeypatch.setattr(durable, "write_bytes", lambda p, d: (seen.append(os.path.basename(str(p))), real_b(p, d))[1])
-    monkeypatch.setattr(durable, "write_text", lambda p, t: (seen.append(os.path.basename(str(p))), real_t(p, t))[1])
+    monkeypatch.setattr(durable, "write_bytes", lambda p, d, *a: (seen.append(os.path.basename(str(p))), real_b(p, d, *a))[1])
+    monkeypatch.setattr(durable, "write_text", lambda p, t, *a: (seen.append(os.path.basename(str(p))), real_t(p, t, *a))[1])
     return seen
 
 
