@@ -13,6 +13,11 @@ needs = ["web_api", "catalog", "stream"]
 run = { module = "needlestack.public.server", port = 8094, url_port = 8095, args = ["--status-listen", "0.0.0.0:8095"], writes = ["public.data"] }
 
 [[component.ask]]
+key = "web_api.requests"                        # web-api's key, asked here: requests come from listeners
+kind = "bool"
+prompt = "Party requests (listeners suggest records)?"
+
+[[component.ask]]
 key = "public.site_dir"
 kind = "text"
 prompt = "The site it serves (the publisher writes it there: a dir target)"

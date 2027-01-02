@@ -998,6 +998,14 @@ def test_with_a_stream_capture_encodes_and_the_identifier_listens_to_it(box):
     assert "stream" not in cfg["console"]["components"] or cfg["console"]["components"]["stream"] == "http://127.0.0.1:8092"
 
 
+
+def test_party_requests_are_asked_only_with_public(box):
+    assert box(answers={"role": "single", "component:stream": False, "component:public": False, "capture.device": "1",
+                        "test:capture.level": False, "web_api.requests": True}) == 0, box.out
+    assert box.cfg()["web_api"]["requests"] is False                  # not asked: the answer went unused
+    assert box(answers={**SINGLE, "component:public": True, "web_api.requests": True}) == 0, box.out
+    assert box.cfg()["web_api"]["requests"] is True
+
 def test_the_identifier_asks_for_a_stream_only_when_it_listens_to_one(box):
     base = {"role": "turntable", "component:panel": False, "component:stream": False, "url:web_api": "http://server.lan:8080",
             "url:catalog": "http://server.lan:8081", "capture.device": "1", "test:capture.level": False}
