@@ -369,7 +369,7 @@ def status(a, cfg, tok, out, show, probe_all=None):
     if a.name and a.name not in ts:
         raise ValueError(f"no component {a.name!r} (known: {', '.join(sorted(ts))}; see [console] components)")
     if a.action:
-        code, b = component.run(ts[a.name], a.action, tok)
+        code, b = component.run(ts[a.name], a.action, component.action_token(a.name, tok))
         if code not in (200, 202):
             return fail(out, code, b)
         out.write(json.dumps(b) + "\n" if show else f"{a.name}: {b['message']}\n")

@@ -68,6 +68,9 @@ Decision 60. Each component serves these at its own URL (`x-component: any`).
 | `getComponentStatus` | `GET /component/status` | lan | Version, uptime, `active` (green / yellow / red with a reason), details, and the actions it accepts |
 | `runComponentAction` | `POST /component/actions/{action}` | admin | Run one of its actions; `restart` answers 202 and exits, and Docker / systemd start it again |
 
+One exception to "admin": public's actions take the public token (`NEEDLESTACK_PUBLIC_TOKEN`), since the
+internet-facing process never holds the admin token; its callers send that one ([public.md](public.md#trust-between-public-and-web-api)).
+
 **Heartbeat** is measured by whoever asks: an answer within a few seconds that matches the contract. A component
 that is down can't report anything, so heartbeat is never in the body. **Active** is what the component says:
 

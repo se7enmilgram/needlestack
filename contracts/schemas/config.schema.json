@@ -1227,7 +1227,7 @@
         "purge": {
           "type": "string",
           "default": "",
-          "description": "A component's status URL whose purge action runs after a publish changed something (public's, decision 79). Empty = none."
+          "description": "A component's status URL whose purge action runs after a publish changed something (public's, decision 79; sent NEEDLESTACK_PUBLIC_TOKEN, which public's actions take). Empty = none."
         },
         "targets": {
           "type": "array",

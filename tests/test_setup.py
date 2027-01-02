@@ -1319,7 +1319,7 @@ def test_public_gets_only_its_own_secrets_and_data(box):
     assert f"ReadWritePaths=-{data}/public\n" in pub and f"ReadWritePaths=-{data}\n" not in pub
     assert "ProtectSystem=strict" in pub and "ProtectHome=read-only" in pub
     names = {ln.split("=")[0] for ln in env.read_text().splitlines()}
-    assert names == {"NEEDLESTACK_PUBLIC_TOKEN", "NEEDLESTACK_ADMIN_TOKEN", "NEEDLESTACK_ICECAST_ADMIN_PASSWORD"}
+    assert names == {"NEEDLESTACK_PUBLIC_TOKEN", "NEEDLESTACK_ICECAST_ADMIN_PASSWORD"}      # never the admin token
     assert "discogs-secret" not in env.read_text() and oct(os.stat(env).st_mode & 0o777) == "0o600"
     cat = (box.conf / "units/needlestack-catalog.service").read_text()
     assert f"EnvironmentFile={box.conf}/secrets.env\n" in cat and f"ReadWritePaths=-{data}\n" in cat

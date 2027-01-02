@@ -112,8 +112,9 @@ docker compose ps                                 # each service turns healthy w
   (`NEEDLESTACK_PUBLIC_STATUS_BIND`) LAN-only at most. Every port: [docs/ports.md](docs/ports.md).
 - **Secrets.** Every service reads `secrets.env` except `public`, the internet-facing one, which reads only
   `public.env`: `NEEDLESTACK_PUBLIC_TOKEN` (the same value goes in `secrets.env`: web-api checks it),
-  `NEEDLESTACK_PURGE_TOKEN` with a CDN, and `NEEDLESTACK_ADMIN_TOKEN` only if you use its status-port actions
-  (purge, places update, restart; the publisher's purge after a publish). Without it those answer 401.
+  and `NEEDLESTACK_PURGE_TOKEN` with a CDN. Never the admin token: its status-port actions (purge, places update,
+  restart; the publisher's purge after a publish) take the public token, which the console, the CLI and the
+  publisher send from `secrets.env`.
 - **The user.** The image runs as uid 1000 (`needlestack`), never root, with a read-only root filesystem, no
   capabilities and `no-new-privileges`; it writes only to `/data` (its mounts) and a tmpfs `/tmp`. For another uid, set
   `NEEDLESTACK_UID` in `.env` (it is both the build argument and the services' `user:`) and `chown` to it. A directory

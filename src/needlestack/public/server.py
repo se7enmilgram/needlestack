@@ -26,7 +26,8 @@ listeners: it follows web-api's private event feed and gives the internet a trim
 Component status (/component/...) is answered on ``--status-listen`` only, never on the public port. Of the above,
 only ``exposure.public_operations`` answer (404 otherwise); the limits are in docs/public.md "What it enforces".
 Tokens: NEEDLESTACK_PUBLIC_TOKEN (web-api trusts this component's X-Forwarded-For and its listeners.changed and
-listener.joined with it; it is not an admin token). NEEDLESTACK_PURGE_TOKEN for [public.purge]."""
+listener.joined with it; it is not an admin token; its status port's actions take it too: component.ACTION_TOKENS).
+NEEDLESTACK_PURGE_TOKEN for [public.purge]. Never the admin token."""
 from __future__ import annotations
 
 import argparse
@@ -610,6 +611,13 @@ def serve(pub, listen="0.0.0.0:8094"):
     return httpio.Server((host or "0.0.0.0", int(port)), make_handler(pub), max_connections=MAX_CONNECTIONS)
 
 
+def status_server(pub, listen):
+    """The status port: its actions take the public token this component holds anyway, never the admin token (the
+    internet-facing process doesn't get one: component.ACTION_TOKENS)."""
+    from needlestack.component import serve as serve_status
+    return serve_status(component(pub), listen, pub.token, "public token")
+
+
 def main():
     ap = argparse.ArgumentParser(description="Needlestack public: the only internet-facing component")
     ap.add_argument("--config", default=os.environ.get("NEEDLESTACK_CONFIG"))
@@ -633,8 +641,7 @@ def main():
     if pub.site:
         threading.Thread(target=pub.site.watch, daemon=True).start()
     if a.status_listen:
-        from needlestack.component import serve as serve_status
-        st = serve_status(component(pub), a.status_listen, os.environ.get("NEEDLESTACK_ADMIN_TOKEN") or None)
+        st = status_server(pub, a.status_listen)
         threading.Thread(target=st.serve_forever, daemon=True).start()
     srv = serve(pub, a.listen)
     print(f"public on {a.listen} (status {a.status_listen}), following {pub.web}, "

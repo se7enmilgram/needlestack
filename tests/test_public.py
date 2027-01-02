@@ -6,6 +6,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 import pytest
 
@@ -472,6 +473,73 @@ def test_the_purge_action_is_what_triggers_a_purge(tmp_path):
     p.fail = False
     assert act.run() == "purged 1 key(s)"                          # retried on the next trigger
     assert "purge" not in component(Public(cfg, log=lambda *a: None)).actions   # no purger, no action
+
+
+def test_the_status_port_takes_the_public_token_never_the_admin_token(tmp_path, monkeypatch):
+    """The internet-facing process held the install-wide admin token only to guard its own status-port actions (a
+    compromise of public handed over the whole install). Its actions now take the public token it holds anyway, and
+    whoever runs them sends that one: the console's Components page, `needlestack status public ...`, the
+    publisher's purge."""
+    import http.client
+    from needlestack import cli, component as C
+    from needlestack.console.components import Board
+    from needlestack.public.server import status_server
+    monkeypatch.setenv("NEEDLESTACK_ADMIN_TOKEN", ADMIN)
+    root = tmp_path / "site"
+    root.mkdir()
+    cfg = vc.load_config({"urls": {"web_api": "http://127.0.0.1:9"},
+                          "public": {"site_dir": str(root), "data": str(tmp_path / "d")}})
+    pub = Public(cfg, public_token=PUBLIC, purger=Purger(), log=lambda *a: None)
+    srv = status_server(pub, "127.0.0.1:0")
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+
+    def act(tok):
+        c = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=5)
+        c.request("POST", "/component/actions/purge", b"", {"Authorization": f"Bearer {tok}"} if tok else {})
+        r = c.getresponse()
+        return r.status, json.loads(r.read())
+    try:
+        assert act(ADMIN) == (401, {"error": "public token required"})
+        assert act(None)[0] == 401
+        assert act(PUBLIC)[0] == 200
+        # the callers send the public token to public, the admin token to everyone else
+        monkeypatch.setenv("NEEDLESTACK_PUBLIC_TOKEN", PUBLIC)
+        assert C.action_token("public", ADMIN) == PUBLIC and C.action_token("catalog", ADMIN) == ADMIN
+        assert C.action_token("public", ADMIN, env={}) is None                  # not the admin token as a fallback
+        sent = []
+        monkeypatch.setattr(C, "run", lambda b, a, tok, timeout=10.0: sent.append((b, a, tok)) or (200, {"message": "ok"}))
+        board = Board(vc.load_config({"console": {"components": {"public": base, "catalog": "http://c:1"}}}))
+        board.run("public", "purge", ADMIN)
+        board.run("catalog", "restart", ADMIN)
+        ccfg = vc.load_config({"console": {"components": {"public": base}}})
+        cli.status(cli.parser().parse_args(["status", "public", "purge"]), ccfg, ADMIN, io.StringIO(), None)
+        assert [t for *_, t in sent] == [PUBLIC, ADMIN, PUBLIC]
+    finally:
+        srv.shutdown()
+    manifest = (Path(S.__file__).parent / "setup.toml").read_text()
+    assert "NEEDLESTACK_ADMIN_TOKEN" not in manifest.split("own_env")[1].split("\n")[0]
+
+
+def test_the_publisher_purges_public_with_the_public_token(monkeypatch, tmp_path):
+    from needlestack.publisher import __main__ as M
+    got = []
+    monkeypatch.setenv("NEEDLESTACK_ADMIN_TOKEN", ADMIN)
+    monkeypatch.setenv("NEEDLESTACK_PUBLIC_TOKEN", PUBLIC)
+    monkeypatch.setattr(M, "http_purge", lambda url, tok: got.append((url, tok)) or "purged")
+
+    class Stop(Exception):
+        pass
+
+    def capture(cfg, purge=None, log=None):
+        purge()
+        raise Stop
+    monkeypatch.setattr(M, "Publisher", capture)
+    f = tmp_path / "n.toml"
+    f.write_text('[publisher]\npurge = "http://public:8095"\n')
+    with pytest.raises(Stop):
+        M.main(["--config", str(f)])
+    assert got == [("http://public:8095", PUBLIC)]
 
 
 # ---------- sessions, joins, the listen log, visits (decision 84) ----------

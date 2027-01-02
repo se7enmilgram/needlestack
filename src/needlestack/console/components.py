@@ -100,4 +100,4 @@ class Board:
             return self.own.act(action)
         if name not in self.targets:
             return 404, {"error": f"no component {name!r}"}
-        return component.run(self.targets[name], action, token)
+        return component.run(self.targets[name], action, component.action_token(name, token))
