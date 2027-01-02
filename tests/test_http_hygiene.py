@@ -671,3 +671,47 @@ def test_public_caps_its_connections(rig, monkeypatch):
         s.close()
     time.sleep(0.3)
     assert statuses(raw(port, b"GET /api/now HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n", 1.0)) == [200]
+
+
+# ---------- DNS rebinding: LAN components answer only names no outsider can point at them ----------
+
+def test_host_rule():
+    ok = ("127.0.0.1:8080", "[::1]:8080", "[fd00::5]", "localhost:8081", "catalog:8081", "web-api", "a",
+          "host.docker.internal:8000", "turntable.local", "server.lan:8080", "pi.home.arpa", "x.localhost",
+          "turntable.local.", None, "")
+    bad = ("evil.example:8080", "rebind.evil.example", "198.51.100.5.nip.io", "evil.example.", "a b", "x:y",
+           "[::1]junk", "::1", "ts.net")
+    for h in ok:
+        assert httpio.host_ok(h, ()), h
+    for h in bad:
+        assert not httpio.host_ok(h, ()), h
+    assert httpio.host_ok("pi.tail1234.ts.net", ("*.ts.net",)) and httpio.host_ok("nas.example.org:80", ("nas.example.org",))
+    assert not httpio.host_ok("example.org", ("*.example.org",)) and not httpio.host_ok("xnas.example.org", ("nas.example.org",))
+
+
+def test_the_config_names_its_own_hosts():
+    vc.load_config({"urls": {"web_api": "http://server.example.org:8080"},
+                    "console": {"components": {"prints": "http://pi.example.net:8087"}},
+                    "http": {"allowed_hosts": ["*.Tail.ts.net."]}})
+    try:
+        for h in ("server.example.org:8080", "pi.example.net", "a.tail.ts.net"):
+            assert httpio.host_ok(h), h
+        assert not httpio.host_ok("evil.example.org")
+    finally:
+        vc.load_config({})
+    assert not httpio.host_ok("server.example.org")
+    assert not vc.is_valid("config", {"http": {"allowed_hosts": ["http://x.example"]}})
+
+
+def test_lan_reads_refuse_a_rebound_name(rig):
+    """The Origin guard stopped writes only: a page whose own name was pointed at a LAN address could read
+    web-api's /events and /now (and the catalog's and archive's lists) under that name."""
+    vc.load_config({})
+    _, _, base, _, wport = rig()
+    lan = f"http://127.0.0.1:{wport}"
+    for path in ("/now", "/events", "/component/status"):
+        st, _, body = call(lan, "GET", path, None, {"Host": f"rebind.evil.example:{wport}"})
+        assert st == 403 and b"allowed_hosts" in body, path
+    assert call(lan, "GET", "/now", None, {"Host": f"web-api:{wport}"})[0] == 200      # a Compose service name
+    assert call(lan, "GET", "/now")[0] == 200                                           # an address
+    assert call(base, "GET", "/api/now", None, {"Host": "records.example.org"})[0] == 200   # public: by name

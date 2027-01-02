@@ -18,7 +18,13 @@
   site - an Origin that isn't this server's own (an address literal or localhost at this port) - and a body a page
   could send cross-site without asking first (form, multipart, text/plain, or no Content-Type). Components call each
   other server-side (no Origin, application/json), so only a browser tricked by another page is refused. The public
-  component (its own CORS rules) and the console (its own session and same-origin checks) turn it off."""
+  component (its own CORS rules) and the console (its own session and same-origin checks) turn it off.
+- DNS rebinding (host_ok): a page elsewhere can point its own name at a LAN address and then READ what answers
+  there, Origin or not; the browser still says Host: that name. So a LAN component answers only a Host that no
+  outsider can point at it: an address literal, localhost, a single-label name (Compose service names, a LAN
+  host's short name), a name under a suffix kept for private use (LOCAL_SUFFIXES), or one in ALLOWED_HOSTS
+  (load_config: [http] allowed_hosts plus the hosts [urls] and [console] components name). Anything else is 403.
+  No Host at all (not a browser) passes. public and the console turn it off (they answer by name by design)."""
 from __future__ import annotations
 
 import hmac
@@ -38,6 +44,11 @@ BODY_RATE = 64 * 1024     # bytes/s: the slowest a body may arrive on average (p
 LENGTH = re.compile(r"^[0-9]{1,12}$")
 
 
+# names no outside DNS can point at a LAN address: mDNS, RFC 6761/8375 and ICANN's private-use .internal, and the
+# customary (undelegated) .lan
+LOCAL_SUFFIXES = (".local", ".localhost", ".internal", ".home.arpa", ".lan")
+HOSTNAME = re.compile(r"^[a-z0-9_-]+(\.[a-z0-9_-]+)*$")
+ALLOWED_HOSTS = ()        # set_allowed_hosts (contracts.load_config): names this install uses; "*.x.org" = under it
 WRITES = ("POST", "PUT", "PATCH", "DELETE")
 # the bodies a page may send to any site without a CORS preflight (the fetch spec's CORS-safelisted types)
 SIMPLE_TYPES = ("application/x-www-form-urlencoded", "multipart/form-data", "text/plain", "")
@@ -70,6 +81,38 @@ def cross_site(h, origins=()):
     return None
 
 
+def set_allowed_hosts(names):
+    """The names, besides the built-in rule, that host_ok lets through (lower case, no trailing dot)."""
+    global ALLOWED_HOSTS
+    ALLOWED_HOSTS = tuple(sorted({n.strip().lower().rstrip(".") for n in names if n and n.strip()}))
+
+
+def host_ok(host, allowed=None):
+    """Whether a LAN component answers a request with this Host header (see the module's DNS rebinding rule)."""
+    if host is None or not host.strip():
+        return True                                   # not a browser: it always says which host it asked
+    h = host.strip().lower()
+    if h.startswith("["):                             # [v6]:port
+        name, _, rest = h[1:].partition("]")
+        return (not rest or re.fullmatch(r":[0-9]{1,5}", rest) is not None) and _addr(name) is not None
+    name, sep, port = h.rpartition(":")
+    if not sep:
+        name = h
+    elif not port.isdigit():
+        return False
+    name = name.rstrip(".")
+    if _addr(name) is not None:
+        return True
+    if not HOSTNAME.match(name):
+        return False
+    if "." not in name or name == "localhost" or name.endswith(LOCAL_SUFFIXES):
+        return True
+    for a in ALLOWED_HOSTS if allowed is None else allowed:
+        if name == a or (a.startswith("*.") and name.endswith(a[1:])):
+            return True
+    return False
+
+
 class _DeadlineReader(io.RawIOBase):
     """The connection's reads, each given only what is left of the handler's deadline (none: its plain timeout)."""
 
@@ -99,6 +142,7 @@ class Handler(BaseHTTPRequestHandler):
     _unread = False
     _deadline = None
     cross_site_check = True           # refuse cross-site browser writes (cross_site); public and console: their own
+    host_check = True                 # answer only a Host no outsider can point here (host_ok); public and console: off
 
     def setup(self):
         super().setup()
@@ -117,6 +161,9 @@ class Handler(BaseHTTPRequestHandler):
             self._unread = bool(self.headers.get("Transfer-Encoding")) or \
                 (self.headers.get("Content-Length") or "0").strip() not in ("", "0")
             bad = cross_site(self) if self.cross_site_check else None
+            if not bad and self.host_check and not host_ok(self.headers.get("Host")):
+                bad = 403, ("this component doesn't answer to that name (DNS rebinding guard): use its address, or "
+                            "add the name to [http] allowed_hosts")
             if bad:
                 self._refuse(*bad)
                 return False

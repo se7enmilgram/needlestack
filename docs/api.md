@@ -35,6 +35,14 @@ Needlestack trusts the LAN the way a home network is usually trusted, and says e
   with no `Origin` and `application/json` (a photo upload: its image type), so they aren't affected. The public
   component answers browsers by its own rules (CORS, `exposure.cors_origins`); the console by its session, CSRF
   token and same-origin check.
+- **Never read by another website either**: DNS rebinding points a page's own name at a LAN address, and the
+  browser then lets that page read the answers, whatever the `Origin` check does for writes. The browser still
+  sends `Host: <that name>`, so every LAN component answers only a `Host` no outsider can point at it: an address,
+  `localhost`, a single-label name (Compose service names such as `catalog` or `web-api`, a host's short name), a
+  name under `.local`, `.lan`, `.internal`, `.home.arpa` or `.localhost`, a host `[urls]` or `[console] components`
+  names, or one listed in `[http] allowed_hosts` (a MagicDNS name, your own domain). Anything else is a 403
+  (`httpio.host_ok`). The public component (reached by its public name) and the console (its session cookie is
+  never sent to another name) don't check it.
 - **Streams**: `HEAD` on any stream (`/live.mp3`, `/api/events`, `/events`, `/stream.mp3`, `/encoded.mp3`) answers
   the headers only and never takes a reader's place.
 

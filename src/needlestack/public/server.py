@@ -356,6 +356,7 @@ def make_handler(pub: Public):
     class H(httpio.Handler):
         server_version = "needlestack-public/0"
         cross_site_check = False           # the internet's component: CORS ([exposure] cors_origins) decides
+        host_check = False                 # it answers the internet by name (Funnel, a CDN)
 
         def log_message(self, fmt, *args):
             pass

@@ -179,7 +179,18 @@ def load_config(obj_or_path=None):
     if bad:
         raise ContractError("config", [f"exposure.public_operations: not public operations: {sorted(bad)}"])
     cfg["_given"] = raw
+    from needlestack import httpio                     # the DNS rebinding guard: names this install uses
+    named = list(cfg["urls"].values()) + list((cfg.get("console") or {}).get("components", {}).values())
+    httpio.set_allowed_hosts(cfg["http"]["allowed_hosts"] + [_hostname(u) for u in named])
     return cfg
+
+
+def _hostname(url):
+    from urllib.parse import urlsplit
+    try:
+        return urlsplit(url).hostname or ""
+    except ValueError:
+        return ""
 
 
 # ---------- API ----------
