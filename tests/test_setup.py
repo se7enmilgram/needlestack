@@ -268,11 +268,16 @@ def box(tmp_path, monkeypatch):
     env = {"HOME": str(home), "NEEDLESTACK_SETUP_OFFLINE": "1", "NEEDLESTACK_VENV": str(tmp_path / "venv"),
            "NEEDLESTACK_ASOUND_CONF": str(tmp_path / "etc-asound.conf")}
 
-    def run(*args, answers=None, lines=""):
+    def root_cmd(cmd, dry, io):                                # never sudo: a run that isn't dry only says so
+        io.note(f"[{'dry-run' if dry else 'would run'}] sudo {' '.join(cmd)}")
+        return 0
+    monkeypatch.setattr(W, "_root_cmd", root_cmd)
+
+    def run(*args, answers=None, lines="", dry=True):
         f = tmp_path / "answers.json"
         f.write_text(json.dumps(answers or {}))
         out = io.StringIO()
-        code = W.main(["--dry-run", "--answers", str(f), *args], inp=io.StringIO(lines), out=out, env=env)
+        code = W.main([*(["--dry-run"] if dry else []), "--answers", str(f), *args], inp=io.StringIO(lines), out=out, env=env)
         run.out = out.getvalue()
         return code
     run.env = env
@@ -910,7 +915,8 @@ def _minimal(box, tmp_path, monkeypatch):
     monkeypatch.setattr(ob, "missing", lambda: [])
     monkeypatch.setattr(ob, "build", _fake_build)
     answers = {**tomllib.loads(MINIMAL.read_text()), **MINIMAL_PROMPTS}
-    return box("--olaf-src", str(tmp_path / "usb/Olaf"), "--wheels", str(tmp_path / "usb/wheels"), answers=answers)
+    return box("--olaf-src", str(tmp_path / "usb/Olaf"), "--wheels", str(tmp_path / "usb/wheels"), answers=answers,
+               dry=False)                                      # not a dry run: it builds Olaf (_fake_build)
 
 
 def test_the_minimal_offline_answers_make_exactly_the_minimal_install(box, tmp_path, monkeypatch):
@@ -934,6 +940,21 @@ def test_the_minimal_offline_answers_make_exactly_the_minimal_install(box, tmp_p
     assert "Done\n" in box.out and "not everything" not in box.out            # Olaf built from the local copy
     assert "Olaf f6f7cbefb504" in box.out
 
+
+
+def test_a_dry_run_builds_nothing_and_records_nothing(box, tmp_path, monkeypatch):
+    from needlestack.identifier import olaf_build as ob
+
+    def boom(*a, **k):
+        raise AssertionError("a dry run ran it")
+    monkeypatch.setattr(ob, "missing", lambda: [])
+    monkeypatch.setattr(ob, "build", boom)
+    monkeypatch.setattr(audio.subprocess, "run", boom)
+    answers = {"role": "single", "component:stream": False, "component:public": False, "capture.device": "1",
+               "test:capture.level": True, "identifier.olaf_dir:build": True}
+    assert box("--olaf-src", str(tmp_path / "usb/Olaf"), answers=answers) == 0, box.out
+    assert "[dry-run] would build Olaf f6f7cbefb504" in box.out and "[dry-run] not recording" in box.out
+    assert not (box.conf.parent.parent / ".local/share/needlestack/src").exists()
 
 def test_extras_come_from_the_wheelhouse(tmp_path):
     paths = W.Paths(env={"HOME": str(tmp_path), "NEEDLESTACK_REPO": "/opt/needlestack", "NEEDLESTACK_WHEELS": "/media/usb/wheels",

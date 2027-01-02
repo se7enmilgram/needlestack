@@ -75,6 +75,8 @@ def level(path):
 def level_test(ctx, seconds=5):
     """Record a few seconds from the chosen input and say what the level means."""
     dev, rate = ctx.get("capture.device"), ctx.get("capture.sample_rate")
+    if getattr(ctx, "dry", False):
+        return f"[dry-run] not recording from {dev}: run setup without --dry-run to test the level"
     with tempfile.TemporaryDirectory() as d:
         wav = Path(d) / "level.wav"
         ctx.note(f"recording {seconds} seconds from {dev} ...")

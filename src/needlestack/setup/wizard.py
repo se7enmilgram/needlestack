@@ -8,7 +8,8 @@
 
     --yes            keep the current answer to every question
     --answers FILE   answers by id (a TOML or JSON table: key, env name, component:NAME, test:NAME.ID, url:NAME, role)
-    --dry-run        change nothing outside the config directory: print the systemd and pip steps instead
+    --dry-run        change nothing outside the config directory and run nothing heavy (no Olaf build, no level
+                     test): print the systemd, pip and build steps instead
     --offline        reach nothing outside this machine: no checks that call out, no fetching Olaf, pip only from
                      --wheels (never PyPI), apt off by default
     --wheels DIR     pip installs from these wheels only (--no-index), for an offline install (docs/minimal.md)
@@ -257,6 +258,7 @@ class Ctx:
     def __init__(self, cfg, secrets, io, paths):
         self.cfg, self.secrets, self.io, self.paths = cfg, secrets, io, paths
         self.offline = paths.offline
+        self.dry = False                             # --dry-run: checks and tests build, record and install nothing
         self.component = ""
         self.here = set()
         self.role = "single"
@@ -1160,7 +1162,7 @@ def main(argv=None, inp=None, out=None, env=None):
         return 2
 
     ctx = Ctx(cfg, secrets, io, paths)
-    ctx.here, ctx.role = here, role
+    ctx.here, ctx.role, ctx.dry = here, role, a.dry_run
     asked = wire(mans, here, walk, role, cfg, io)
     miss = missing_commands([c for c in mans if c["name"] in here])
     if miss:                                           # before the questions: a check may need them (Olaf's build)

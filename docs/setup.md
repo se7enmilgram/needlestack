@@ -16,8 +16,8 @@ After the first run, `needlestack setup ...` does the same as `./setup.sh ...`.
 
 - `--yes` keeps every current answer and skips the tests (the audio level test).
 - `--answers FILE` answers by id, from a TOML or JSON table (see below).
-- `--dry-run` changes nothing outside the config directory. It writes the units to `~/.config/needlestack/units/`
-  and prints the sudo, systemd and pip steps.
+- `--dry-run` changes nothing outside the config directory and runs nothing heavy: no Olaf build (nothing is cloned),
+  no level test. It writes the units to `~/.config/needlestack/units/` and prints the sudo, systemd and pip steps.
 - `--offline`, `--wheels DIR` and `--olaf-src DIR` install without the internet: no check calls out, pip uses only the
   wheels in DIR (offline, every pip call gets `--no-index`: never PyPI), and Olaf is built from a local copy of its
   repository ([minimal.md](minimal.md)). `--offline` without `--wheels` stops early unless what's needed is installed.
