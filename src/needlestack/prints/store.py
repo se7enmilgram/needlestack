@@ -14,7 +14,6 @@ import collections
 import contextlib
 import hashlib
 import json
-import os
 import re
 import sqlite3
 import threading
@@ -22,6 +21,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from needlestack import durable
 from needlestack.identifier import quality as judging
 from needlestack.identifier.titles import hit, keys as title_keys
 
@@ -148,7 +148,12 @@ class PrintStore:
                 raise
             self._depth -= 1
             if not self._depth and self.c.in_transaction:
-                self.c.commit()
+                try:
+                    self.c.commit()
+                except BaseException:                # a commit that fails (a full disk) leaves nothing open either
+                    if self.c.in_transaction:
+                        self.c.rollback()
+                    raise
 
     # ---------- play ids ----------
     def _seed_ids(self):
@@ -167,9 +172,7 @@ class PrintStore:
 
     def _mark(self, pid):
         if self._hw and pid:
-            tmp = self._hw.with_name(self._hw.name + ".tmp")
-            tmp.write_text(str(pid))
-            os.replace(tmp, self._hw)
+            durable.write_text(self._hw, str(pid))      # fsynced: a power cut can't leave it empty (and ids reused)
 
     def _new_play(self, started):
         pid = self.c.execute("INSERT INTO plays (started) VALUES (?)", (started,)).lastrowid

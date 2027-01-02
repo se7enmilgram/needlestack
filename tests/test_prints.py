@@ -241,6 +241,35 @@ def test_play_ids_are_never_reused_after_a_restore(tmp_path):
     assert (tmp_path / "p.db.highwater").read_text() == "3"
     assert PrintStore(db).open_play("d", 2.0, ENG)["play_id"] == 4
 
+def test_a_commit_that_fails_leaves_nothing_for_the_next_write(tmp_path):
+    """The commit itself failing (a full disk) rolls back: the next write doesn't commit the failed one's rows."""
+    st = PrintStore(tmp_path / "p.db")
+    real = st.c
+
+    class FailingCommit:
+        def __getattr__(self, name):
+            return getattr(real, name)
+
+        def commit(self):
+            raise sqlite3.OperationalError("database or disk is full")
+    st.c = FailingCommit()
+    with pytest.raises(sqlite3.OperationalError):
+        st.open_play("lost", 1.0, ENG)
+    st.c = real
+    assert not real.in_transaction
+    st.open_play("next", 2.0, ENG)
+    assert [r[0] for r in real.execute("SELECT key FROM play_keys")] == ["next"]
+
+
+def test_the_high_water_file_is_fsynced(tmp_path, monkeypatch):
+    import os
+    synced = []
+    real = os.fsync
+    monkeypatch.setattr(os, "fsync", lambda fd: synced.append(fd) or real(fd))
+    PrintStore(tmp_path / "p.db").open_play("a", 1.0, ENG)
+    assert synced and (tmp_path / "p.db.highwater").read_text() == "1"
+
+
 # ---------- the service and HTTP ----------
 
 def cfg(tmp_path, **prints):
