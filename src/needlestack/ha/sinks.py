@@ -6,8 +6,9 @@ outputs they came from:
   HaNowPlaying    now playing: {"event": "track", artist, title, album, image, notify} and {"event": "clear",
                   "reason": "gap" | "side_over"}. HA's own automation sends any phone push (notify=False for a guess).
   ShelfLight      a light over the turntables: white once a side is over, blink stages getting more urgent while the
-                  silence goes on (30 / 60 / 120 s), stuck (red) on a locked groove, restore when music is back or the
-                  stream has been idle 300 s. HA decides whether anyone is listening; this only says what happened.
+                  silence goes on ([ha] shelf_light_stages: 30 / 60 / 120 s by default, each stage's fields in its
+                  body), stuck (red) on a locked groove, restore when music is back or the stream has been idle 300 s.
+                  HA decides whether anyone is listening; this only says what happened.
   RequestPush     a listener's new request: {"event": "request", artist, title, cover, where (shelf + neighbours),
                   open, tag}.
   HaListeners     listener.joined (the public component): {"event": "listeners", new, places, total, playing}.
@@ -80,9 +81,7 @@ class HaNowPlaying(Sink):
         self.post(self.url, body)
 
 
-SHELF_STAGES = [(30, 207, 234),    # 1 Hz, 90 % on
-                (60, 232, 42),     # 2 Hz, 20 % on
-                (120, 245, 129)]   # 4 Hz, 50 % on
+SHELF_STAGES = [{"after_s": 30, "stage": 1}, {"after_s": 60, "stage": 2}, {"after_s": 120, "stage": 3}]   # the default
 IDLE_S = 300                       # the stream counts as idle (the page stops showing it live): back to normal
 
 
@@ -92,16 +91,18 @@ class ShelfLight(Sink):
     calls it every second on a thread."""
     name = "shelf light"
 
-    def __init__(self, url, post=post_json, clock=time.time, **kw):
+    def __init__(self, url, post=post_json, clock=time.time, stages=None, **kw):
+        """stages: [{"after_s": N, ...}]; a blink posts the stage's other fields ([ha] shelf_light_stages)."""
         self.url, self.post, self.clock = url, post, clock
-        self.state = None            # None | ("white", None) | ("blink", speed) | ("stuck", None)
+        self.stages = sorted((dict(st) for st in (SHELF_STAGES if stages is None else stages)), key=lambda st: st["after_s"])
+        self.state = None            # None | ("white", None) | ("blink", stage index) | ("stuck", None)
         self.silent_since = None     # end of the last music (a side ended), while it's quiet
         self.track = self.record = None
         self.mu = threading.Lock()
         super().__init__(types=("play.*", "track.*", "groove.*"), **kw)
 
     def _send(self, event, **data):
-        key = None if event == "restore" else (event, data.get("speed"))
+        key = None if event == "restore" else (event, data.pop("_stage", None))
         if event == "restore" and self.state is None:
             return
         if key is not None and self.state == key:
@@ -139,9 +140,9 @@ class ShelfLight(Sink):
             self.silent_since = None
             self._send("restore")
             return
-        stage = next((st for st in reversed(SHELF_STAGES) if idle >= st[0]), None)
-        if stage:
-            self._send("blink", speed=stage[1], intensity=stage[2])
+        i = next((i for i in reversed(range(len(self.stages))) if idle >= self.stages[i]["after_s"]), None)
+        if i is not None:
+            self._send("blink", _stage=i, **{k: v for k, v in self.stages[i].items() if k != "after_s"})
 
     def tick(self, now=None):
         with self.mu:

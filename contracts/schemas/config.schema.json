@@ -1676,6 +1676,23 @@
           "default": "",
           "description": "A light over the turntables: white / blink / stuck / restore."
         },
+        "shelf_light_stages": {
+          "type": "array",
+          "description": "The light's blink stages while a silence goes on: at after_s seconds it posts {\"event\": \"blink\"} with the stage's other fields (what the automation needs, e.g. an effect's speed and intensity).",
+          "items": {
+            "type": "object",
+            "required": ["after_s"],
+            "properties": {
+              "after_s": {"type": "integer", "minimum": 1}
+            },
+            "additionalProperties": {"type": ["string", "number", "boolean"]}
+          },
+          "default": [
+            {"after_s": 30, "stage": 1},
+            {"after_s": 60, "stage": 2},
+            {"after_s": 120, "stage": 3}
+          ]
+        },
         "request_push": {
           "anyOf": [
             {

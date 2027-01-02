@@ -13,7 +13,7 @@ def timezone(value, ctx):
     try:
         zoneinfo.ZoneInfo(value)
     except (zoneinfo.ZoneInfoNotFoundError, ValueError):
-        raise SetupCheckFailed(f"{value} isn't an IANA time zone (e.g. America/Denver, Europe/Berlin)")
+        raise SetupCheckFailed(f"{value} isn't an IANA time zone (e.g. Europe/London, America/Chicago)")
 
 
 def local_timezone(ctx):

@@ -416,11 +416,11 @@ class FakeUp(io.BytesIO):
 def test_presence_and_relay_count_each_listener_once():
     h = Host()
     lis = L.Listeners(h, geo={"93.184.216.34": {"country": {"iso_code": "US", "names": {"en": "United States"}},
-                                                "subdivisions": [{"names": {"en": "New Mexico"}}]}}, asn={},
+                                                "subdivisions": [{"names": {"en": "Illinois"}}]}}, asn={},
                       icecast_password="", changed_every_s=0)
     assert lis.beat("93.184.216.34", {"sid": "abcd1234-0001", "ev": "start", "t": "hls"}) == 204
     assert lis.beat("fd00::7", {"sid": "abcd1234-0002", "ev": "hb", "t": "mp3"}) == 204
-    assert h.snapshot() == {"listeners": 2, "where": [{"place": "New Mexico", "n": 1}, {"place": "home", "n": 1}]}
+    assert h.snapshot() == {"listeners": 2, "where": [{"place": "Illinois", "n": 1}, {"place": "home", "n": 1}]}
     with lis.lock:
         lis.streams[1] = ("abcd1234-0002", "home")
     assert lis.recount() == 2
@@ -476,8 +476,8 @@ def test_the_purge_action_is_what_triggers_a_purge(tmp_path):
 
 # ---------- sessions, joins, the listen log, visits (decision 84) ----------
 OUT = "93.184.216.34"
-NM = {OUT: {"country": {"iso_code": "US", "names": {"en": "United States"}}, "subdivisions": [{"names": {"en": "New Mexico"}}],
-            "city": {"names": {"en": "Silver City"}}, "location": {"latitude": 32.77, "longitude": -108.28}},
+NM = {OUT: {"country": {"iso_code": "US", "names": {"en": "United States"}}, "subdivisions": [{"names": {"en": "Illinois"}}],
+            "city": {"names": {"en": "Springfield"}}, "location": {"latitude": 39.80, "longitude": -89.64}},
       "198.51.100.7": {"country": {"iso_code": "CA", "names": {"en": "Canada"}}, "subdivisions": [{"names": {"en": "Ontario"}}]}}
 
 
@@ -518,13 +518,13 @@ def test_an_outside_listener_is_news_once_after_join_s(tmp_path):
     lis.beat(OUT, {"sid": "abcd1234-0001", "ev": "hb", "t": "hls"})
     lis.beat("fd00::7", {"sid": "abcd1234-0002", "ev": "hb", "t": "mp3"})
     got = lis.tick()
-    assert got == {"new": 1, "places": ["New Mexico"], "count": 2}
+    assert got == {"new": 1, "places": ["Illinois"], "count": 2}
     assert [e["data"] for e in h.events if e["type"] == "listener.joined"] == [got]
     assert OUT not in json.dumps(h.events)                        # never an address in an event
     start = logged(lines, "listen_start")
     assert {x["home"] for x in start} == {True, False}
     out = next(x for x in start if not x["home"])
-    assert out["ip"] == OUT and out["city"] == "Silver City" and out["org"] == "Example Net" and out["via"] == "public"
+    assert out["ip"] == OUT and out["city"] == "Springfield" and out["org"] == "Example Net" and out["via"] == "public"
     lis.beat(OUT, {"sid": "abcd1234-0001", "ev": "stop", "t": "hls"})
     c.t += 5
     lis.tick()

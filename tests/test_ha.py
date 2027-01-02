@@ -58,10 +58,15 @@ def test_ha_never_gets_a_stale_track():
     assert p.got == []
 
 
+# A site's own stages: the fields its automation needs (here a light effect's speed and intensity).
+STAGES = [{"after_s": 60, "speed": 232, "intensity": 42}, {"after_s": 30, "speed": 207, "intensity": 234},
+          {"after_s": 120, "speed": 245, "intensity": 129}]
+
+
 def test_the_shelf_light_counts_down_the_silence_and_comes_back():
     p = Posts()
     now = [T0]
-    s = ShelfLight("http://ha/shelf", post=p, clock=lambda: now[0], sync=True)
+    s = ShelfLight("http://ha/shelf", post=p, clock=lambda: now[0], stages=STAGES, sync=True)
     s.offer(ev(1, "play.started", {"play_id": 1}, 0))
     assert p.got == []                                     # nothing to put back
     now[0] = T0 + 210
@@ -69,11 +74,31 @@ def test_the_shelf_light_counts_down_the_silence_and_comes_back():
     for t in (215, 231, 245, 261, 330, 501):
         s.tick(T0 + t)
     assert [x["event"] for x in p.got] == ["white", "blink", "blink", "blink", "restore"]
-    assert [x.get("speed") for x in p.got if x["event"] == "blink"] == [207, 232, 245]
+    assert [x for x in p.got if x["event"] == "blink"] == [
+        {"event": "blink", "speed": 207, "intensity": 234}, {"event": "blink", "speed": 232, "intensity": 42},
+        {"event": "blink", "speed": 245, "intensity": 129}]
     p.got.clear()
     s.offer(ended(3, 600, play=2))
     s.offer(ev(4, "play.started", {"play_id": 3}, 640))    # music's back: the light goes back
     assert [x["event"] for x in p.got] == ["white", "restore"]
+
+
+def test_the_default_stages_say_only_which_stage():
+    p = Posts()
+    s = ShelfLight("http://ha/shelf", post=p, clock=lambda: T0, sync=True)
+    s.offer(ended(1, 0))
+    for t in (10, 31, 45, 61, 121, 130):
+        s.tick(T0 + t)
+    assert p.got == [{"event": "white"}, {"event": "blink", "stage": 1}, {"event": "blink", "stage": 2},
+                     {"event": "blink", "stage": 3}]
+
+
+def test_the_stages_come_from_config():
+    from needlestack.ha.__main__ import sinks_from
+    cfg = vc.load_config({"ha": {"enabled": True, "shelf_light": "http://ha/shelf", "shelf_light_stages": STAGES}})
+    (light,) = sinks_from(cfg, log=lambda *a: None, start_threads=False)
+    assert [st["after_s"] for st in light.stages] == [30, 60, 120] and light.stages[0]["speed"] == 207
+    assert vc.load_config({})["ha"]["shelf_light_stages"][0] == {"after_s": 30, "stage": 1}
 
 
 def test_a_locked_groove_turns_the_light_red_until_it_clears():

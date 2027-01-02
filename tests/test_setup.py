@@ -905,7 +905,7 @@ MINIMAL = ROOT / "examples/minimal-offline.answers.toml"
 MINIMAL_RESULT = ROOT / "examples/minimal-offline.needlestack.toml"
 MINIMAL_HERE = {"web-api", "catalog", "prints", "capture", "identifier", "intake", "console"}
 # What only the owner knows, answered here as a person would at the prompts.
-MINIMAL_PROMPTS = {"site.title": "Our Records", "site.timezone": "America/Denver", "capture.device": "1",
+MINIMAL_PROMPTS = {"site.title": "Our Records", "site.timezone": "Europe/London", "capture.device": "1",
                    "test:capture.level": False}
 
 
