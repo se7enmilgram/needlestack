@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS typed (record_id INTEGER PRIMARY KEY, sides TEXT);
 KINDS = ('7"', '10"', '12"', "LP")
 CROP_MAX = 1024
 PHOTO_MAX = 4096
+MAX_PIXELS = 100_000_000   # a 100 MP photo is bigger than any phone's: checked from the header, before decoding
 
 
 def now_iso():
@@ -129,9 +130,10 @@ def cover_kind(box, found, size):
 
 class Store:
     def __init__(self, path):
-        self.db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
+        self.db = sqlite3.connect(path, timeout=30, check_same_thread=False, isolation_level=None)   # busy_timeout 30 s
         self.db.row_factory = sqlite3.Row
         self.lock = threading.RLock()
+        self.db.execute("PRAGMA journal_mode = WAL")       # as the other stores: a backup reading it never blocks a write
         self.db.executescript(SCHEMA)
         for tbl, col in (("photos", "review"), ("records", "review"), ("records", "looked")):   # added with decision 73
             if col not in {r[1] for r in self.db.execute(f"PRAGMA table_info({tbl})")}:
@@ -165,6 +167,8 @@ class IntakeService:
             self.jobs.put(("photo", r["id"]))
         for r in self.store.q("SELECT id FROM items WHERE status='reading'"):
             self.jobs.put(("item", r["id"]))
+        self.store.q("UPDATE records SET status='open', error=? WHERE status='filing'",   # stopped mid-file: not known filed
+                     "filing was cut short: check the catalog has it before filing it again")
 
     # ---------- the worker ----------
     def start(self):
@@ -542,8 +546,14 @@ class IntakeService:
         if not data:
             return err(422, "send the photo as the request body")
         try:
-            img = Image.open(io.BytesIO(data))
+            img = Image.open(io.BytesIO(data))               # the header only: nothing decoded yet
+            w, h = img.size
+            if w * h > MAX_PIXELS:
+                return err(413, f"that photo is {w}x{h} pixels; photos up to {MAX_PIXELS // 1_000_000} megapixels")
+            img.draft("RGB", (PHOTO_MAX, PHOTO_MAX))         # a JPEG decodes at a reduced scale when it's bigger
             img = ImageOps.exif_transpose(img).convert("RGB")
+        except Image.DecompressionBombError as e:
+            return err(413, f"that photo is too big to open: {e}")
         except (UnidentifiedImageError, OSError, ValueError) as e:
             return err(415, f"not a photo this can read (JPEG, PNG or WebP): {e}")
         if review is not None and not re.fullmatch(r"[A-Za-z0-9:._-]{1,200}", review):
@@ -604,6 +614,8 @@ class IntakeService:
             return err(404, f"no intake record {id}")
         if r["status"] == "filed":
             return err(409, "already filed: change it in the catalog now")
+        if r["status"] == "filing":
+            return err(409, "being filed right now")
         e = self._apply(r, body)
         if e:
             return e
@@ -635,7 +647,7 @@ class IntakeService:
         r, o = self._rec(id), self._rec(body["with"])
         if r is None or o is None or r["id"] == o["id"]:
             return err(404, "merge two different intake records")
-        if "filed" in (r["status"], o["status"]):
+        if {"filed", "filing"} & {r["status"], o["status"]}:
             return err(409, "a filed record can't be merged")
         self.store.q("UPDATE items SET record_id=? WHERE record_id=?", r["id"], o["id"])
         self.store.q("UPDATE records SET artist=COALESCE(artist, ?), label=COALESCE(label, ?), catno=COALESCE(catno, ?), edited=1 WHERE id=?",
@@ -662,7 +674,9 @@ class IntakeService:
         r = self._rec(id)
         if r is None or r["status"] == "dismissed":
             return err(404, f"no intake record {id}")
-        self.store.q("UPDATE records SET status='dismissed' WHERE id=?", r["id"])
+        if r["status"] == "filing":
+            return err(409, "being filed right now")
+        self.store.q("UPDATE records SET status='dismissed' WHERE id=? AND status<>'filing'", r["id"])
         return 200, self.record_doc(self._rec(id))
 
     def retryIntakePhoto(self, id, **_):
@@ -705,28 +719,43 @@ class IntakeService:
         return p, None
 
     def fileIntake(self, id, body=None, **_):
+        """File the record with the catalog. It is claimed first (status 'filing', one atomic UPDATE), so two files of
+        the same record at once make one catalog record: the second gets a 409. Any failure releases the claim."""
         r = self._rec(id)
         if r is None or r["status"] == "dismissed":
             return err(404, f"no intake record {id}")
-        if r["status"] == "filed":
-            return err(409, "already filed")
-        body = dict(body or {})
-        ref, played = body.pop("ref", None), body.pop("played_side", None)
-        if body:
-            e = self._apply(r, body)
-            if e:
-                return e
-            r = self._rec(id)
-        p, why = self.proposal(r, ref)
-        if p is not None and played and r["review"]:
-            p["side"] = played
-        if p is None:
-            return err(409, why)
-        if self.propose is None:
-            return err(503, "no catalog to file with")
-        code, out = self.propose(p)
-        if code != 200:
-            self.store.q("UPDATE records SET error=? WHERE id=?", (out or {}).get("error", f"catalog said {code}")[:300], r["id"])
-            return code if code in (404, 409, 422, 502) else 502, {"error": (out or {}).get("error", f"the catalog said {code}")}
-        self.store.q("UPDATE records SET status='filed', result=?, error=NULL, filed_at=? WHERE id=?", json.dumps(out), now_iso(), r["id"])
+        if r["status"] in ("filed", "filing"):
+            return err(409, "already filed" if r["status"] == "filed" else "being filed right now")
+        with self.store.lock:
+            claimed = self.store.db.execute("UPDATE records SET status='filing' WHERE id=? AND status NOT IN "
+                                            "('filed','filing','dismissed')", (r["id"],)).rowcount
+        if claimed != 1:
+            now = self._rec(id)
+            return err(409, "already filed" if now and now["status"] == "filed" else "being filed right now")
+        done, was = False, r["status"]
+        try:
+            body = dict(body or {})
+            ref, played = body.pop("ref", None), body.pop("played_side", None)
+            if body:
+                e = self._apply(r, body)
+                if e:
+                    return e
+                r = self._rec(id)
+            p, why = self.proposal(r, ref)
+            if p is not None and played and r["review"]:
+                p["side"] = played
+            if p is None:
+                return err(409, why)
+            if self.propose is None:
+                return err(503, "no catalog to file with")
+            code, out = self.propose(p)
+            if code != 200:
+                self.store.q("UPDATE records SET error=? WHERE id=?", (out or {}).get("error", f"catalog said {code}")[:300], r["id"])
+                return code if code in (404, 409, 422, 502) else 502, {"error": (out or {}).get("error", f"the catalog said {code}")}
+            self.store.q("UPDATE records SET status='filed', result=?, error=NULL, filed_at=? WHERE id=?", json.dumps(out),
+                         now_iso(), r["id"])
+            done = True
+        finally:
+            if not done:                                  # not filed: back to what it was, for another try
+                self.store.q("UPDATE records SET status=? WHERE id=? AND status='filing'", was, r["id"])
         return 200, self.record_doc(self._rec(id))

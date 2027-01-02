@@ -81,6 +81,15 @@ again. Its evidence says "from your photo: …"; a record filed by mistake is re
 of the A side (or the sleeve) becomes a cover option (`listCoverOptions`, "your photo of it"), and the cover when the
 source has none.
 
+Filing claims the record first (status `filing`), so filing it twice at once (two tabs, a double tap) makes one
+catalog record: the second gets a 409 "being filed right now", as do edits, joins and set-aside while it is filed. A
+file the catalog refuses, or that fails, leaves it `open` for another try; one cut short by a restart comes back
+`open` with a note to check the catalog has it before filing again.
+
+Photos are bounded before they are decoded: at most `[intake] max_photo_mb` (25) bytes and 100 megapixels (from the
+image header); a bigger one is a 413 with its size. A JPEG is decoded at a reduced scale when it is bigger than
+needed.
+
 ## An LP typed by hand
 
 A sleeve's photo gives the artist and the title; the tracks are on the back, so you type them, one side at a time:

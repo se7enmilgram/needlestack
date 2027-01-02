@@ -393,3 +393,71 @@ def test_the_same_song_twice_without_promo_is_still_two_copies(svc):
     send(svc, (GREEN, (250, 300), "label"))
     send(svc, (GREEN, (750, 300), "label"))
     assert len(page(svc)["records"]) == 2
+
+
+# ---------- filing twice at once, the store, big photos ----------
+
+def test_filing_the_same_record_twice_at_once_makes_one_catalog_record(svc):
+    send(svc, (GREEN, (500, 500), "cover"))
+    rid = page(svc)["records"][0]["id"]
+    inside, release, calls = threading.Event(), threading.Event(), []
+
+    def propose(body):                                       # the catalog is slow: the second file arrives meanwhile
+        calls.append(body)
+        inside.set()
+        release.wait(5)
+        return 200, {"record_id": "local:41", "status": "confirmed", "artist": body["artist"], "title": "Naturally",
+                     "matched": False}
+    svc.propose = propose
+    first = {}
+    t = threading.Thread(target=lambda: first.update(r=svc.fileIntake(rid)))
+    t.start()
+    assert inside.wait(5)
+    code, out = svc.fileIntake(rid)
+    assert code == 409 and "being filed" in out["error"]
+    assert svc.updateIntake(rid, {"shelf": "x"})[0] == 409 and svc.dismissIntake(rid)[0] == 409
+    release.set()
+    t.join(5)
+    assert first["r"][0] == 200 and len(calls) == 1 and svc.fileIntake(rid) == (409, {"error": "already filed"})
+
+
+def test_a_failed_file_releases_the_claim(svc):
+    send(svc, (GREEN, (500, 500), "cover"))
+    rid = page(svc)["records"][0]["id"]
+
+    def boom(body):
+        raise RuntimeError("catalog fell over")
+    svc.propose = boom
+    with pytest.raises(RuntimeError):
+        svc.fileIntake(rid)
+    assert svc._rec(rid)["status"] == "open"
+    svc.propose = lambda body: (502, {"error": "catalog down"})
+    assert svc.fileIntake(rid)[0] == 502 and svc._rec(rid)["status"] == "open"
+    svc.propose = lambda body: (200, {"record_id": "local:41", "status": "confirmed", "artist": "J.J. Cale",
+                                      "title": "Naturally", "matched": False})
+    assert svc.fileIntake(rid)[0] == 200
+
+
+def test_a_file_cut_short_by_a_restart_is_open_again(tmp_path, svc):
+    send(svc, (GREEN, (500, 500), "cover"))
+    rid = page(svc)["records"][0]["id"]
+    svc.store.q("UPDATE records SET status='filing' WHERE id=?", rid)            # the process died mid-file
+    again = IntakeService(svc.cfg, FakeReader(), propose=None, data_dir=svc.dir)
+    r = again._rec(rid)
+    assert r["status"] == "open" and "cut short" in r["error"]
+
+
+def test_the_intake_store_is_wal_with_a_busy_timeout(svc):
+    assert svc.store.db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+    assert svc.store.db.execute("PRAGMA busy_timeout").fetchone()[0] >= 10_000
+
+
+def test_a_photo_too_many_pixels_is_a_413_not_decoded(svc, monkeypatch):
+    from needlestack.intake import service as S
+    monkeypatch.setattr(S, "MAX_PIXELS", 1_000_000)          # 2000x1500 = 3 MP: over
+    code, out = svc.uploadIntakePhoto(photo((RED, (500, 500), "label")))
+    assert code == 413 and "megapixels" in out["error"]
+    monkeypatch.setattr(S, "MAX_PIXELS", 100_000_000)
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1_000_000)   # Pillow's own bomb check: a 413 too, never a 500
+    code, out = svc.uploadIntakePhoto(photo((RED, (500, 500), "label")))
+    assert code == 413 and "too big" in out["error"]
