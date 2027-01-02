@@ -37,8 +37,8 @@ directory), and a console that answers this machine and private networks (`loopb
 aren't asked at all without public.
 
 Setup then asks only what only you know: the site's name and time zone, which input is the turntable (and whether to
-share it through `/etc/asound.conf`), whether to run the level test, and a passphrase for the console (Enter for
-none: the admin token works too). [`examples/minimal-offline.needlestack.toml`](../examples/minimal-offline.needlestack.toml)
+share it through `/etc/asound.conf`), whether to run the level test, and a passphrase for the console (12 characters or
+more; Enter for none: the admin token works too). [`examples/minimal-offline.needlestack.toml`](../examples/minimal-offline.needlestack.toml)
 shows what it writes. Tests check that the two files still agree and that setup asks nothing else.
 
 Without the file, answer no to the stream and to public on a single machine: capture then defaults to no encoder

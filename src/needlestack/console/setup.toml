@@ -19,4 +19,5 @@ help = ["A guest Wi-Fi network is 'private' too: if you run one, list only the n
 [[component.ask]]
 env = "NEEDLESTACK_CONSOLE_PASSPHRASE"
 kind = "secret"
-prompt = "Login passphrase (the admin token works too)"
+prompt = "Login passphrase (12 characters or more, a few words is plenty; the admin token works too)"
+check = "needlestack.console.setup_checks:passphrase"

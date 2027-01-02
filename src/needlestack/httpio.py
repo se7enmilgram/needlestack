@@ -24,7 +24,8 @@
   outsider can point at it: an address literal, localhost, a single-label name (Compose service names, a LAN
   host's short name), a name under a suffix kept for private use (LOCAL_SUFFIXES), or one in ALLOWED_HOSTS
   (load_config: [http] allowed_hosts plus the hosts [urls] and [console] components name). Anything else is 403.
-  No Host at all (not a browser) passes. public and the console turn it off (they answer by name by design)."""
+  No Host at all (not a browser) passes. public turns it off (it answers the internet by name by design); the
+  console runs host_ok itself, after its allow list, so a refused name gets a page saying what to add."""
 from __future__ import annotations
 
 import hmac

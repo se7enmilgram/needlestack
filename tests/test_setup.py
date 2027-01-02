@@ -369,6 +369,21 @@ def test_secrets_are_kept_replaced_and_removed(box):
     assert "RELAY_PASSWORD" not in box.secrets() and box.cfg()["relay"]["password"] == "env:NEEDLESTACK_RELAY_PASSWORD"
 
 
+def test_a_console_passphrase_needs_12_characters_where_it_is_set(box):
+    """Checked when setup asks for it (the login's back-off alone leaves a short one guessable), never at login: a
+    short one set earlier is kept by Enter and keeps working."""
+    box(answers=SINGLE)
+    box("console", answers={"NEEDLESTACK_CONSOLE_PASSPHRASE": "hunter2"})
+    assert "not saved" in box.out and "12 or more" in box.out and "CONSOLE_PASSPHRASE" not in box.secrets()
+    assert "12 characters or more" in box.out                                 # the prompt says so up front
+    box("console", answers={"NEEDLESTACK_CONSOLE_PASSPHRASE": "correct horse battery"})
+    assert "correct horse battery" in box.secrets()
+    sec = box.secrets().replace("correct horse battery", "short")                # set by hand before the rule
+    (box.conf / "secrets.env").write_text(sec)
+    box("console", answers={"NEEDLESTACK_CONSOLE_PASSPHRASE": ""})             # Enter keeps it
+    assert "short" in box.secrets() and "not saved" not in box.out
+
+
 def test_webhooks_are_numbered_secrets_and_clear_removes_them(box):
     box(answers=SINGLE)
     box("outputs", answers={"NEEDLESTACK_WEBHOOK_": ["http://ha.lan:8123/api/webhook/hook-s3cret", "not a url"]})

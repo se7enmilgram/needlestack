@@ -117,6 +117,16 @@ def login(title, msg=None):
                        '<button class="go">Log in</button></div></form>', msg=msg, err=bool(msg))
 
 
+def wrong_host(title, host):
+    """The 403 for a name the console doesn't answer to (the DNS rebinding guard): which key to add it to."""
+    name = host.rsplit(":", 1)[0] if not host.startswith("[") and host.count(":") == 1 else host
+    return page(title, f'<div class="card"><p>The console doesn\'t answer to the name <b>{e(name)}</b>.</p>'
+                       '<p>Use its address, or add the name to <code>[http] allowed_hosts</code> in needlestack.toml '
+                       f'(<code>allowed_hosts = ["{e(name.rstrip("."))}"]</code>) and restart the console. '
+                       'This stops another site from pointing its own name at this address (DNS rebinding).</p></div>',
+                msg="Not this name", err=True)
+
+
 def _act(*parts):
     """A form action URL with each id percent-encoded."""
     import urllib.parse

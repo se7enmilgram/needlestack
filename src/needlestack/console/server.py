@@ -52,6 +52,20 @@ class Console:
                        for k in ("GET", "POST", "UPLOAD", "DOWNLOADS")}
         self.actions = [(re.compile(pat), p, a) for p in self.parts.values() for pat, a in getattr(p, "ACTIONS", {}).items()]
 
+    def bad_host(self, peer, headers):
+        """The name a browser used, when the console doesn't answer to it (DNS rebinding: a page elsewhere points its
+        own name at this address and then reads what answers, session cookie and CSRF token included), else None.
+        The Host header always counts; behind a trusted proxy, X-Forwarded-Host (the name the browser asked the
+        proxy for) too. Answered: httpio.host_ok's names ([http] allowed_hosts, the hosts [urls] and
+        [console] components name, addresses, single-label and local names)."""
+        names = [v for k, v in headers.items() if k.lower() == "host"]
+        if self.guard.trusted(peer):
+            names += [v.split(",")[0] for k, v in headers.items() if k.lower() == "x-forwarded-host"]
+        for n in names:
+            if not httpio.host_ok(n):
+                return n.strip()
+        return None
+
     def part(self, name):
         """A loaded part (its module), or None when that component isn't configured."""
         return self.parts.get(name)
@@ -121,7 +135,7 @@ def make_handler(con):
         protocol_version = "HTTP/1.0"
         server_version = "needlestack-console"
         cross_site_check = False           # its own: a session, CSRF and _same_origin on every POST
-        host_check = False                 # reached by name behind a proxy; a session cookie is never sent cross-site
+        host_check = False                 # its own (_host_ok, after the allow list): an HTML 403 that says what to do
 
         def log_message(self, fmt, *a):
             pass
@@ -174,6 +188,10 @@ def make_handler(con):
             self.ip = con.guard.client(self.client_address[0], dict(self.headers.items()))
             if self.ip is None:
                 self.send(404, "Not found")              # say nothing about being a console
+                return False
+            bad = con.bad_host(self.client_address[0], dict(self.headers.items()))
+            if bad:
+                self.send(403, pages.wrong_host(con.title, bad))
                 return False
             return True
 

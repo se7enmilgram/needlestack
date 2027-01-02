@@ -60,6 +60,10 @@ class Guard:
             ip = fwd.split(",")[-1].strip()           # the address our trusted proxy saw
         return str(self._norm(ip)) if self._in(ip, self.allow) else None
 
+    def trusted(self, peer):
+        """The connection comes from a trusted proxy."""
+        return self._in(peer, self.proxies)
+
     def https(self, peer, headers):
         """The browser reached us over HTTPS: a trusted proxy (TLS ends there) says X-Forwarded-Proto: https. The
         console itself speaks plain HTTP, so nothing else can."""
