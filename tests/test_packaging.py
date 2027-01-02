@@ -78,3 +78,10 @@ def test_the_cli_says_its_version_and_so_does_component_status():
     s = Component("catalog").status()
     assert s["version"] == needlestack.__version__
     vc.validate("api#/$defs/component_status", s)
+
+
+def test_the_changelog_starts_with_this_version():
+    log = (ROOT / "CHANGELOG.md").read_text()
+    first = re.search(r"^## (\S+)", log, re.M).group(1)
+    assert first == needlestack.__version__, f"CHANGELOG.md's newest entry is {first}"
+    assert "(CHANGELOG.md)" in (ROOT / "README.md").read_text()

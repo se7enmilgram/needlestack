@@ -14,7 +14,8 @@ fingerprints of your own earlier plays, on your own network, without a recogniti
 > **console**; the **archive** (lossless takes, keeper, trash); listening **sessions**; the touch **panel**; the **stream** (the MP3 to every reader); **HLS**;
 > the **relay** to an external Icecast server; and the outputs that follow the feed (**outputs**, **HA** webhooks,
 > **MQTT**). Plus a synthetic-audio test kit and a conformance checker for running installs. See
-> [ARCHITECTURE.md](ARCHITECTURE.md) for the design and [DECISIONS.md](DECISIONS.md) for what's settled.
+> [ARCHITECTURE.md](ARCHITECTURE.md) for the design, [DECISIONS.md](DECISIONS.md) for what's settled, and
+> [CHANGELOG.md](CHANGELOG.md) for this release (0.1.0rc1) and its known limits.
 
 ## How it works (the default, local-only setup)
 
