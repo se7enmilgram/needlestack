@@ -18,7 +18,7 @@ fingerprints of your own earlier plays, on your own network, without a recogniti
 
 ## How it works (the default, local-only setup)
 
-A Raspberry Pi with a USB audio interface sits between the turntable and your amplifier.
+A Raspberry Pi with a USB audio interface sits between the turntable and your amplifier ([hardware](docs/hardware.md)).
 
 1. **Fill your catalog.** You can add records in four ways:
    - by link: `needlestack add https://musicbrainz.org/release-group/…`, or a Discogs, Apple Music or Wikipedia page;
@@ -52,7 +52,7 @@ by default.
 | [`src/needlestack/`](src/needlestack/) | one package per component: `webapi`, `public`, `catalog`, `intake`, `console`, `identifier`, `prints`, `stream`, `archive` (capture, recorder, keeper, export, sessions), `panel`, `hls`, `relay`, `publisher`, `outputs`, `ha`, `mqtt`, `setup`; plus `contracts` (validation), `testkit` (synthetic sides, fingerprint contract) and the CLI |
 | [`tests/`](tests/) | contract, provider and consumer tests; fakes; per-engine fingerprint goldens |
 | [`tools/`](tools/) | `ci.sh`, `conformance.py` (check a running install), fixture and golden generators |
-| [`docs/`](docs/) | [events](docs/events.md) · [APIs](docs/api.md) · [identifier](docs/identifier.md) · [prints](docs/prints.md) · [stream](docs/stream.md) · [archive](docs/archive.md) · [intake](docs/intake.md) · [public](docs/public.md) · [outputs](docs/outputs.md) · [HA](docs/ha.md) · [MQTT](docs/mqtt.md) · [HLS](docs/hls.md) · [relay](docs/relay.md) · [publisher](docs/publisher.md) · [panel](docs/panel.md) · [console](docs/console.md) · [setup](docs/setup.md) · [ports](docs/ports.md) · [a minimal offline install](docs/minimal.md) · [config](docs/config.md) · [credentials](docs/credentials.md) · [backups](docs/backups.md) · [catalog sources](docs/catalog-sources.md) · [interfaces](docs/interfaces.md) · [testing](docs/testing.md) |
+| [`docs/`](docs/) | [hardware](docs/hardware.md) · [events](docs/events.md) · [APIs](docs/api.md) · [identifier](docs/identifier.md) · [prints](docs/prints.md) · [stream](docs/stream.md) · [archive](docs/archive.md) · [intake](docs/intake.md) · [public](docs/public.md) · [outputs](docs/outputs.md) · [HA](docs/ha.md) · [MQTT](docs/mqtt.md) · [HLS](docs/hls.md) · [relay](docs/relay.md) · [publisher](docs/publisher.md) · [panel](docs/panel.md) · [console](docs/console.md) · [setup](docs/setup.md) · [ports](docs/ports.md) · [a minimal offline install](docs/minimal.md) · [config](docs/config.md) · [credentials](docs/credentials.md) · [backups](docs/backups.md) · [catalog sources](docs/catalog-sources.md) · [interfaces](docs/interfaces.md) · [testing](docs/testing.md) |
 | [`needlestack.example.toml`](needlestack.example.toml) | a two-host install with a few options turned on |
 
 ## Install on a Raspberry Pi
