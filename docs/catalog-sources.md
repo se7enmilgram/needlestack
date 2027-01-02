@@ -71,7 +71,7 @@ catalog's status says `lookups: off` (green: it's a choice). What changes:
 
 - **Adding a record** is by hand: `addRecord` with the artist, title, kind and each side's tracks (`sides`, below),
   or `needlestack add "ARTIST" "TITLE" --side A "Song 3:45" "Song" --side B "Song"`, or `needlestack add --from
-  FILE`. It becomes `local:N`. By name or by link is refused (409) with that hint; so are collection imports.
+  FILE`. It becomes `local:N` (N never handed out twice, even to two records typed at once; the same record typed twice at once is added once, the other a 409). By name or by link is refused (409) with that hint; so are collection imports.
 - **Intake** doesn't ask the catalog to look anything up (the card offers File it). A single is made from its labels;
   an LP from its sleeve's title and the tracks you typed for each side (`updateIntake` `tracks`), never "add it by
   link" ([intake.md](intake.md#an-lp-typed-by-hand)).

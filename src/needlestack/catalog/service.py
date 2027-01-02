@@ -28,7 +28,7 @@ from .build import build_catalog
 from .plays import plays_from_events
 from .resolve import OFF, Resolver, to_record
 from .sources import SourceError, parse_ref, ref_of, source_of
-from .store import CatalogStore, NotFound, album_doc
+from .store import CatalogStore, Exists, NotFound, album_doc
 from .text import main_artist, norm, same, title_tier
 
 COVER = re.compile(r"^[0-9a-f]{12}\.(jpg|png|webp)$")
@@ -741,17 +741,20 @@ class CatalogService:
     def _add_manual(self, body):
         """A record typed by hand: made as you typed it, never looked up (local:N)."""
         probe = {"id": "", "artist": body["artist"].strip(), "title": body["title"].strip()}
-        have = self._same_album(probe)
-        if have:
-            return err(409, f"already in the catalog as {have['id']}", [f"{have['artist']} - {have['title']}"])
-        try:
-            rec = manual.record(body, self.store.next_local_id())
-        except ValueError as e:
-            return err(422, str(e))
-        try:
-            r = self.store.add({**rec, "evidence": ["added by hand"]})
-        except vc.ContractError as e:
-            return err(422, "that record doesn't fit the catalog", e.errors)
+        with self._lock:                  # the duplicate check and the add at once: two typed together make one
+            have = self._same_album(probe)
+            if have:
+                return err(409, f"already in the catalog as {have['id']}", [f"{have['artist']} - {have['title']}"])
+            try:
+                rec = manual.record(body, self.store.next_local_id())
+            except ValueError as e:
+                return err(422, str(e))
+            try:
+                r = self.store.add({**rec, "evidence": ["added by hand"]})
+            except Exists as e:
+                return err(409, f"already in the catalog as {e.args[0]}")
+            except vc.ContractError as e:
+                return err(422, "that record doesn't fit the catalog", e.errors)
         self._changed(("record.added", self.ref(r)))
         return 201, self.ref(r)
 
@@ -1041,10 +1044,15 @@ class CatalogService:
             except vc.ContractError:
                 pass
         tracks = feedmod.local_tracks(self.store.feed_play(q["play_id"]) if q["play_id"] is not None else [], side)
-        try:
-            return self.store.add({"id": self.store.next_local_id(), "artist": artist, "title": title, "tracks": tracks}), True
-        except vc.ContractError as e:
-            return None, err(422, "couldn't make a record of that answer", e.errors)
+        with self._lock:                  # asked again at once (the lookup above took a while): one record
+            have = self._same_album(probe)
+            if have:
+                return have, False
+            try:
+                return self.store.add({"id": self.store.next_local_id(), "artist": artist, "title": title,
+                                       "tracks": tracks}), True
+            except vc.ContractError as e:
+                return None, err(422, "couldn't make a record of that answer", e.errors)
 
     # ---------- review: one queue of "which record was that / is it yours" (decision 57) ----------
     def _play_evidence(self, play_id):

@@ -355,3 +355,50 @@ def test_needlestack_add_by_hand_and_from_a_file(off, tmp_path):
     code, text = off.cli("edit", rid, "--side", "B", "Can't Get Over Losing You 2:58")
     assert code == 0 and off.svc.store.get(rid)["tracks"][1]["len"] == 178
     assert off.cli("add", "Mountain", "Climbing!")[0] == 1                        # by name: lookups are off
+
+
+def _at_once(off, second):
+    """Run `second` in another thread while the first add is between allocating its id and storing it."""
+    import threading
+    real, other = off.svc.store.add, {}
+
+    def add(rec, *a, **kw):
+        if not other:
+            other["t"] = threading.Thread(target=lambda: other.update(r=second()))
+            other["t"].start()
+            other["t"].join(0.5)                          # the old code ran it to the end right here
+        return real(rec, *a, **kw)
+    off.svc.store.add = add
+    return other
+
+
+def test_two_records_typed_at_once_get_their_own_ids(off):
+    other = _at_once(off, lambda: off.svc.addRecord({**CLIMBING, "title": "Nantucket Sleighride"}))
+    code, a = off.svc.addRecord(CLIMBING)
+    other["t"].join(5)
+    code2, b = other["r"]
+    assert (code, code2) == (201, 201) and a["record_id"] != b["record_id"]
+    assert len({r["id"] for r in off.svc.store.list()}) == 2
+
+
+def test_the_same_record_typed_twice_at_once_is_added_once(off):
+    other = _at_once(off, lambda: off.svc.addRecord(CLIMBING))
+    code, _ = off.svc.addRecord(CLIMBING)
+    other["t"].join(5)
+    assert sorted([code, other["r"][0]]) == [201, 409] and len(off.svc.store.list()) == 1
+
+
+def test_local_ids_are_reserved_as_they_are_handed_out(off):
+    st = off.svc.store
+    a, b = st.next_local_id(), st.next_local_id()
+    assert a != b                                         # neither added yet: still two ids
+
+
+def test_a_record_that_exists_already_is_a_409_not_a_500(off, monkeypatch):
+    from needlestack.catalog.store import Exists
+
+    def clash(body, **_):
+        raise Exists("local:1")
+    monkeypatch.setattr(off.svc, "addRecord", clash)
+    code, _, out = off.call("POST", "/records", CLIMBING, op="addRecord")
+    assert code == 409 and "local:1" in out["error"]

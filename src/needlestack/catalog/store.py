@@ -393,9 +393,13 @@ class CatalogStore:
         return [out[i] for i in sorted(out)]
 
     def next_local_id(self):
+        """A local:N nobody has been given: reserved as it is handed out (kv local_seq, under the store's lock), so
+        two records made at once never get the same one. One whose record was never added is a gap, not reused."""
         ns = [int(r["id"].split(":", 1)[1]) for r in self.db.execute("SELECT id FROM records WHERE id LIKE 'local:%'")
               if r["id"].split(":", 1)[1].isdigit()]
-        return f"local:{max(ns, default=0) + 1}"
+        n = max(max(ns, default=0), int(self.kv_get("local_seq", "0"))) + 1
+        self.kv_set("local_seq", str(n))
+        return f"local:{n}"
 
     # ---------- label calls to the identifier ----------
     def label_put(self, play_id, body):
