@@ -15,7 +15,8 @@
     needlestack now
     needlestack session start [TITLE] | stop | status | list | show ID | download ID [--cue] [-o FILE] | delete ID | share ID | unshare ID
 
-Config: --config or NEEDLESTACK_CONFIG (for [urls]); admin token: NEEDLESTACK_ADMIN_TOKEN.
+Config: --config or NEEDLESTACK_CONFIG (for [urls]); admin token: NEEDLESTACK_ADMIN_TOKEN. NEEDLESTACK_ENV_FILE names
+a secrets.env to read it (and the rest) from (setup.sh's ~/.local/bin/needlestack does); a variable already set wins.
 Exit codes: 0 done, 1 refused / not found, 2 usage error, 3 service unreachable."""
 from __future__ import annotations
 
@@ -252,6 +253,8 @@ def release_ref(s):
 def main(argv=None, out=None):
     out = out or sys.stdout
     args = sys.argv[1:] if argv is None else list(argv)
+    from needlestack import envfile                # setup.sh's wrapper names secrets.env: read here, never by a shell
+    envfile.load_into(os.environ, os.environ.get("NEEDLESTACK_ENV_FILE"))
     if args[:1] == ["setup"]:                       # the wizard parses its own arguments (decision 101)
         from needlestack.setup.wizard import main as setup
         return setup(args[1:], out=out)

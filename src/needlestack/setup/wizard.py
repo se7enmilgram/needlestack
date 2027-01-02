@@ -31,7 +31,6 @@ import re
 import secrets as _secrets
 import subprocess
 import sys
-import tempfile
 import tomllib
 import urllib.parse
 from pathlib import Path
@@ -39,6 +38,7 @@ from pathlib import Path
 import tomlkit
 
 import needlestack.contracts as vc
+from needlestack import durable, envfile
 from needlestack import setup as S
 
 HEADER = ("needlestack.toml, kept by `needlestack setup` (docs/setup.md). Edit freely: setup changes only the keys it\n"
@@ -65,14 +65,10 @@ class Paths:
         self.asound = Path(env.get("NEEDLESTACK_ASOUND_CONF") or "/etc/asound.conf")      # decision 108 (tests move it)
 
 
-def _atomic(path, text, mode=None):
+def _atomic(path, text, mode=0o600):
+    """Written beside, fsynced and renamed into place (needlestack.durable): a power cut leaves the old file or the new."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
-    with os.fdopen(fd, "w") as f:
-        f.write(text)
-    if mode is not None:
-        os.chmod(tmp, mode)
-    os.replace(tmp, path)
+    durable.write_text(path, text, mode=mode)
 
 
 def pip_index(paths):
@@ -166,14 +162,12 @@ def _show(v):
 # ---------- secrets.env ----------
 
 class Secrets:
+    """secrets.env, read and written by systemd's EnvironmentFile= rules (needlestack.envfile): a value with a quote,
+    a space, $, # or a backslash reads back exactly, and nothing sources it with a shell."""
+
     def __init__(self, path):
         self.path = path
-        self.d = {}
-        if path.is_file():
-            for line in path.read_text().splitlines():
-                if "=" in line and not line.lstrip().startswith("#"):
-                    k, _, v = line.partition("=")
-                    self.d[k.strip()] = v
+        self.d = envfile.load(path)
         self.original = dict(self.d)
 
     def get(self, name):
@@ -181,13 +175,16 @@ class Secrets:
 
     def set(self, name, value):
         if value:
+            why = envfile.bad_value(value)
+            if why:
+                raise ValueError(f"{name}: {why}")
             self.d[name] = value
         else:
             self.d.pop(name, None)
 
     def save(self):
         if self.d != self.original or not self.path.exists():
-            _atomic(self.path, "".join(f"{k}={v}\n" for k, v in self.d.items()), 0o600)
+            _atomic(self.path, envfile.dumps(self.d), 0o600)
         os.chmod(self.path, 0o600)
 
 
@@ -574,6 +571,9 @@ def _ask_secret(ask, cfg, secrets, io, ctx):
         if have and key:
             cfg.set(key, ref)
         return
+    if envfile.bad_value(v):
+        io.warn(f"not saved: {envfile.bad_value(v)} (a secret is one line)")
+        return
     ok, note = _checked(ask, v, ctx)
     if not ok:
         io.warn(f"not saved: {note}")
@@ -607,6 +607,9 @@ def _ask_secret_list(ask, cfg, secrets, io, ctx):
         io.note("removed")
     n = 1 + max([int(m.group(1)) for k in kept if (m := re.search(r"_(\d+)$", k))] or [0])
     for v in new:
+        if envfile.bad_value(v):
+            io.warn(f"not added: {envfile.bad_value(v)} (a secret is one line)")
+            continue
         ok, note = _checked(ask, v, ctx)
         if not ok:
             io.warn(f"not added: {note}")
@@ -777,7 +780,9 @@ def shared_token(name, role, secrets, io):
         io.note("Every machine of this install uses the same one. If another machine is set up already, paste its")
         io.note(f"{name} (its secrets.env; `needlestack setup --status` shows a fingerprint to compare).")
         v = io.secret(name, "Token (Enter = make one here, then copy it to the others)").strip()
-        if v:
+        if v and envfile.bad_value(v):
+            io.warn(f"not saved: {envfile.bad_value(v)}; making one here instead")
+        elif v:
             secrets.set(name, v)
             io.note(f"saved (fingerprint {token_fingerprint(v)})")
             return
@@ -903,7 +908,7 @@ def write_own_env(mans, here, secrets, paths):
     for c in mans:
         own = (c.get("run") or {}).get("own_env")
         if own is not None and c["name"] in here:
-            _atomic(env_file(c, paths), "".join(f"{n}={secrets.get(n)}\n" for n in own if secrets.get(n)), 0o600)
+            _atomic(env_file(c, paths), envfile.dumps({n: secrets.get(n) for n in own if secrets.get(n)}), 0o600)
 
 
 def hardening(comp, cfg, paths):

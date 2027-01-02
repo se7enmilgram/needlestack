@@ -6,10 +6,14 @@ import os
 from pathlib import Path
 
 
-def write_text(path, text):
+def write_text(path, text, mode=None):
+    """With `mode`, the file has it from the moment it exists (a secret is never readable by others, even briefly)."""
     path = Path(path)
     tmp = path.with_name(path.name + ".tmp")
-    with open(tmp, "w") as f:
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o666 if mode is None else mode)
+    with os.fdopen(fd, "w") as f:
+        if mode is not None:
+            os.fchmod(f.fileno(), mode)
         f.write(text)
         f.flush()
         os.fsync(f.fileno())

@@ -24,6 +24,14 @@ publish: without it they answer 401).
   setup-built install's units run as you, though: that doesn't hide your own processes from each other. Where
   public must be kept apart from the rest, run it under Compose, or on a machine of its own.
 
+**The file's format.** Setup writes each line so systemd's `EnvironmentFile=` reads the value back exactly: plain
+values bare, anything with a space, `$`, `#`, a backslash, a backtick or a double quote in single quotes, and a value
+with a single quote in double quotes with `\` before `\ " ` $`. A secret is one line: setup refuses a line break. The
+`needlestack` command (`~/.local/bin/needlestack`) reads `secrets.env` itself by the same rules (`NEEDLESTACK_ENV_FILE`);
+no shell ever sources it. Editing by hand, follow the same rules. Compose's `env_file` reads bare and single-quoted
+values the same way, but not double-quoted ones (it expands `${...}` there): under Compose, keep single quotes out of
+secrets, or check with `docker compose config`.
+
 `needlestack.toml` refers to credentials by name, never by value. Run `./setup.sh --status` to list which ones are set.
 It doesn't print them.
 
