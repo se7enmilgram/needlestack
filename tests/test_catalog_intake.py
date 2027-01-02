@@ -86,3 +86,12 @@ def test_an_lp_no_source_knows_is_refused_with_the_way_forward(rig):
     assert code == 404 and "needlestack add" in out["error"]
     assert rig.call("POST", "/proposals", {"artist": "x", "kind": "LP", "sides": []})[0] == 422             # nothing read
     assert rig.call("POST", "/proposals", SINGLE, token=None)[0] == 401
+
+
+def test_covers_are_written_whole_or_not_at_all(rig, monkeypatch):
+    from needlestack import durable
+    seen, real = [], durable.write_bytes
+    monkeypatch.setattr(durable, "write_bytes", lambda p, d: (seen.append(Path(p).name), real(p, d))[1])
+    code, _, out = rig.call("POST", "/proposals", SINGLE, op="proposeRecord")           # your photo: the cover
+    assert code == 200 and len(seen) == 1 and seen[0].endswith(".jpg")
+    assert not [p for p in rig.svc.covers.iterdir() if p.name.endswith(".tmp")]

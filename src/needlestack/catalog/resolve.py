@@ -14,6 +14,7 @@ import hashlib
 from pathlib import Path
 
 import needlestack.contracts as vc
+from needlestack import durable
 
 from .http import Http, SourceError
 from .sources import parse_ref, ref_of, source_of
@@ -235,7 +236,7 @@ class Resolver:
             if body:
                 f = cover_file(rid, body)
                 self.covers_dir.mkdir(parents=True, exist_ok=True)
-                (self.covers_dir / f).write_bytes(body)
+                durable.write_bytes(self.covers_dir / f, body)
                 return f"covers/{f}"
         return None
 

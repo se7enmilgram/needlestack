@@ -165,3 +165,15 @@ def test_a_cover_option_that_is_not_an_image_is_refused(rig):
     rig.call("GET", f"/records/{NAT}/covers", op="listCoverOptions")
     assert rig.call("POST", f"/records/{NAT}/cover", {"option": "caa-release-group-0"}, op="setCover")[0] == 502
     assert rig.svc.store.get(NAT)["cover"] is None
+
+
+def test_a_chosen_cover_is_written_whole_or_not_at_all(rig, monkeypatch):
+    from needlestack import durable
+    seen, real = [], durable.write_bytes
+    monkeypatch.setattr(durable, "write_bytes", lambda p, d: (seen.append(Path(p).name), real(p, d))[1])
+    jpg = (Path(__file__).parent / "fixtures" / "sources" / "cover.jpg").read_bytes()
+    rig.net.overrides = [(re.compile(r"coverartarchive\.org/release-group/"), (200, {}, caa("x"))),
+                         (re.compile(r"coverartarchive\.org/release/x/1-1200\.jpg"), (200, {}, jpg))]
+    rig.call("GET", f"/records/{NAT}/covers", op="listCoverOptions")
+    code, _, a = rig.call("POST", f"/records/{NAT}/cover", {"option": "caa-release-group-0"}, op="setCover")
+    assert code == 200 and seen == [a["cover"][7:]]

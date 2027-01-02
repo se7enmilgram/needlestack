@@ -29,6 +29,8 @@ import subprocess
 import urllib.parse
 from pathlib import Path
 
+from needlestack import durable
+
 from . import split as splitter
 from .keeper import require, side_of
 
@@ -285,7 +287,7 @@ class Exporter:
             except OSError as e:
                 self.log(f"archive export: no cover for {rel}: {e}")
                 continue
-            (self.out / rel).write_bytes(body)
+            durable.write_bytes(self.out / rel, body)
             covers[rel] = cov
             report["covers"] += 1
         for rel in [r for r in covers if r not in want] if not held else []:

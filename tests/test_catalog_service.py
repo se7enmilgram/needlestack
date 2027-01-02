@@ -124,6 +124,15 @@ def test_bodies_are_checked_against_the_contract(rig):
 
 # ---------- add / show / edit / remove ----------
 
+def test_a_source_s_cover_is_written_whole_or_not_at_all(rig, monkeypatch):
+    from needlestack import durable
+    seen, real = [], durable.write_bytes
+    monkeypatch.setattr(durable, "write_bytes", lambda p, d: (seen.append(str(p).rsplit("/", 1)[-1]), real(p, d))[1])
+    rig.call("POST", "/records", {"musicbrainz": GYBR}, op="addRecord")
+    a = rig.call("GET", "/catalog.json", op="getCatalog")[2]["albums"][0]
+    assert seen == [a["cover"][7:]]
+
+
 def test_empty_catalog(rig):
     code, hdrs, doc = rig.call("GET", "/catalog.json", op="getCatalog")
     assert code == 200 and doc["count"] == 0 and hdrs["ETag"]

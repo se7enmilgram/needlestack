@@ -31,6 +31,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import needlestack.contracts as vc
+from needlestack import durable
 
 RATE, CHANNELS = 44100, 2
 BPS = RATE * CHANNELS * 2
@@ -535,7 +536,7 @@ class SessionService:
             (p / "chapters.ffmeta").write_text(ffmetadata(m["title"], chs))
             self.muxer(parts, p / "chapters.ffmeta", p / "session.mp3.tmp")
             os.replace(p / "session.mp3.tmp", p / "session.mp3")
-            (p / "session.cue").write_text(cue_sheet(m["title"], "session.mp3", chs))
+            durable.write_text(p / "session.cue", cue_sheet(m["title"], "session.mp3", chs))
             for x in parts + [p / "chapters.ffmeta", p / "loudness.f32"]:
                 x.unlink(missing_ok=True)
             m.update(status="done", chapters=chs, bytes=(p / "session.mp3").stat().st_size, error=None)
