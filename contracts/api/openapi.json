@@ -1068,7 +1068,7 @@
             "bearer": []
           }
         ],
-        "description": "Answer flow: the catalog resolves the answer to a record (adding it from a link or artist + title when it isn't in the catalog yet), emits question.answered (and record.added), then calls the identifier's labelPlay. The identifier emits play.labelled. A guest answer labels nothing and marks the play as a guest's record."
+        "description": "Answer flow: the catalog resolves the answer to a record (adding it from a link or artist + title when it isn't in the catalog yet), emits question.answered (and record.added), then calls the identifier's labelPlay. The identifier emits play.labelled. A guest answer with a record adds (or reuses) it as a guest's record and labels the play with it, exactly as a record answer does, so the recording reaches the archive correctly named without joining your collection; one of your own records is refused (409). A guest answer without a record labels nothing: the play stays unlabelled and never reaches the archive export."
       }
     },
     "/records/{id}/undo": {

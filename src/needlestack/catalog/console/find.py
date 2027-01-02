@@ -17,26 +17,35 @@ def _q(**kw):
     return urllib.parse.urlencode({k: v for k, v in kw.items() if v})
 
 
-def find_page(res, csrf, item=None, intake=None, lookups=True):
+def find_page(res, csrf, item=None, intake=None, lookups=True, guest=False):
     """Search results. item = a review item (picking one answers it, adding the record first); intake = an intake
-    record (picking one files it as that record, now: fileIntake); neither = Add a record (addRecord)."""
+    record (picking one files it as that record, now: fileIntake); neither = Add a record (addRecord). guest = the
+    item's record was a guest's: picking one labels the play with it, added as a guest's record (yours aren't offered)."""
     if intake:
         return _intake_find(res, csrf, intake, lookups)
     if not lookups:
         return _own_find(res, csrf, item)
-    head = ('<div class="row"><a href="/review">← Review</a></div><h3>Find the record</h3>'
+    guest = bool(guest and item)
+    answer = "guest" if guest else "record"
+    head = ('<div class="row"><a href="/review">← Review</a></div><h3>Find the guest\'s record</h3>'
+            '<p class="muted">Picking one labels the play with it now and adds it as a guest\'s record, kept out of your '
+            'collection; its recording reaches Plex at the archive keeper\'s next run (within 5 minutes). Your own records '
+            'aren\'t offered: answer with yours on Review.</p>' if guest else
+            '<div class="row"><a href="/review">← Review</a></div><h3>Find the record</h3>'
             '<p class="muted">Picking one answers the review item; a record you don\'t have yet is added to the catalog.</p>' if item else
             '<div class="row"><a href="/library">← Library</a></div><h3>Add a record</h3>'
             '<p class="muted">Search by artist and album (a soundtrack or compilation: artist <b>Various Artists</b>), or paste a link.</p>')
     out = [CSS, head,
-           '<form method="get" action="/find" class="card row">' + (f'<input type="hidden" name="item" value="{e(item)}">' if item else "") +
+           '<form method="get" action="/find" class="card row">' + (f'<input type="hidden" name="item" value="{e(item)}">' if item else "")
+           + ('<input type="hidden" name="guest" value="1">' if guest else "") +
            f'<input name="artist" value="{e(res.get("artist") if res else "")}" placeholder="Artist" required>'
            f'<input name="title" value="{e(res.get("title") if res else "")}" placeholder="Album (blank: named after the artist)">'
            '<button class="go">Search</button></form>',
            (f'<form method="post" action="{e(_act("review", item, "answer"))}" class="card row">'
-            f'<input type="hidden" name="csrf" value="{e(csrf)}"><input type="hidden" name="answer" value="record">'
+            f'<input type="hidden" name="csrf" value="{e(csrf)}"><input type="hidden" name="answer" value="{answer}">'
             '<input name="ref" placeholder="or paste a MusicBrainz / Discogs link" size="44" required>'
-            '<input name="side" placeholder="Side" size="3"><button>Use this link</button></form>' if item else
+            '<input name="side" placeholder="Side" size="3"><button>'
+            + ("Use this link: the guest's record (now)" if guest else "Use this link") + '</button></form>' if item else
             f'<form method="post" action="/records" class="card row"><input type="hidden" name="csrf" value="{e(csrf)}">'
             '<input name="url" placeholder="or paste a MusicBrainz / Discogs link" size="44" required><button>Add it</button></form>')]
     if res is None:
@@ -51,7 +60,11 @@ def find_page(res, csrf, item=None, intake=None, lookups=True):
         meta = " · ".join(x for x in (o.get("year"), o.get("type")) if x)
         link = f' <a href="{e(o["url"])}" target="_blank" rel="noopener noreferrer">open ↗</a>' if o.get("url") else ""
         mine = o.get("record_id")
-        if item:
+        if guest and mine:
+            continue                                          # yours: a guest's answer refuses it
+        if guest:
+            btn = _btn(_act("review", item, "answer"), "The guest's record (adds it as theirs)", csrf, "go", answer="guest", ref=o["ref"])
+        elif item:
             fields = {"answer": "record", **({"record_id": mine} if mine else {"ref": o["ref"]})}
             btn = _btn(_act("review", item, "answer"), "That's the one" if mine else "That's the one (adds it)", csrf, "go", **fields)
         elif mine:

@@ -43,7 +43,7 @@ Contract: [`contracts/schemas/event.schema.json`](../contracts/schemas/event.sch
 | `play.rejected` | prints | A play was set aside (kept until `retained_until`, can be restored). |
 | `play.restored` | prints, cli | A rejected play is back. |
 | `question.asked` | catalog | Needs a human: what was this / is this the right record / which release. |
-| `question.answered` | catalog, cli | Answer received (record, guest, skip, undo). |
+| `question.answered` | catalog, cli | Answer received (record, guest, skip, undo). A guest answer carries `record` when the guest's record was named (the play is labelled with it). |
 | `record.added` | catalog | Record entered the catalog by hand / import / an answer. |
 | `record.committed` | catalog | Record auto-committed by rule; `evidence` explains why. Comes with an Undo path. |
 | `record.undone` | catalog, cli | An auto-commit was reversed. |

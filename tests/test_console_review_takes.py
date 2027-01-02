@@ -163,6 +163,12 @@ MIX = [_u("1", "set_aside", PAV["id"], "A", ["Agnus Dei"], "2026-12-20T09:00:00Z
        _u("7", "set_aside", start="2026-12-20T19:00:00Z", end="2026-12-20T19:05:00Z")]     # set aside, unnamed
 
 
+def test_a_guests_record_is_accepted_like_any_other():
+    """Accept all: a take labelled with a guest's record (visitor) fits its side like one of yours."""
+    from needlestack.identifier import joins
+    yours, guests = [dict(PAV, kind="LP")], [dict(PAV, kind="LP", visitor=True)]
+    assert [t["take"] for t in joins.accept_all(MIX, yours)] == [t["take"] for t in joins.accept_all(MIX, guests)] == ["1"]
+
 def test_what_accepting_does_and_what_a_flush_takes():
     from needlestack.identifier import joins
     assert [(t["take"], joins.acceptable(t)) for t in MIX if joins.acceptable(t)] == [("1", "restore"), ("2", "file")]

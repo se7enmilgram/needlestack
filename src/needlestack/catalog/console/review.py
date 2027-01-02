@@ -75,8 +75,10 @@ def review_card(it, csrf, tz="UTC", ph=None, audio=None, inner=False, stale=None
         out.append('<div class="row">' + "".join(tools) + (camera(it["id"], csrf) if ink else "")
                    + f'<span class="lkst muted"{" data-busy" if pend else ""}>{"Reading the photo…" if pend else ""}</span></div>')
     words = {"candidate": [("Not mine – remove it", "not_mine"), ("Skip", "skip_candidate")],
-             "confirm_record": [("Wrong – undo it", "undo"), ("A guest's record", "guest"), ("Skip", "skip")],
-             "which_side": [("Skip", "skip")]}.get(it["kind"], [("A guest's record", "guest"), ("Skip", "skip")])
+             "confirm_record": [("Wrong – undo it", "undo"), ("Skip", "skip")],
+             "which_side": [("Skip", "skip")]}.get(it["kind"], [("Skip", "skip")])
+    if it["kind"] in ("what_record", "confirm_record"):
+        out.append(_guest(it, csrf, act, lookups))
     for label, a in words:
         out.append(_choice(_btn(act, label, csrf, answer=a.replace("_candidate", "")), ANSWER_DOES[a]))
     if it["kind"] != "which_side":
@@ -93,6 +95,37 @@ def review_card(it, csrf, tz="UTC", ph=None, audio=None, inner=False, stale=None
     return "".join(out) + ("" if inner else "</div>")
 
 
+def _guest(it, csrf, act, lookups=True):
+    """"A guest's record…": name the guest's record (a guess not in your catalog, a lookup's find, a search, or typed
+    in) so the play is labelled with it and its recording is kept in the archive under that name, as a guest's record
+    (never part of your collection); or just note it, leaving the recording unlabelled."""
+    rows = [f'<div class="muted">{e(ANSWER_DOES["guest_record"])}</div>']
+    if it["kind"] == "confirm_record":
+        rows.append(_choice(_btn(act, "It's this one, a guest's", csrf, answer="guest"), ANSWER_DOES["guest_confirm"]))
+    picks = [(c["artist"], c["title"], {"record_id": c["record_id"], **({"side": c["side"]} if c.get("side") else {})})
+             for c in it["candidates"] if not c["owned"]]
+    picks += [(o["artist"], o["title"], {"ref": o["ref"], **({"side": o["side"]} if o.get("side") else {})})
+              for o in ((it.get("lookup") or {}).get("options") or []) if not o.get("record_id")]
+    seen = set()
+    for artist, title, fields in picks:
+        if (artist, title) in seen:
+            continue
+        seen.add((artist, title))
+        rows.append('<div class="row">' + _btn(act, f"A guest's: {artist} – {title}", csrf, "go", answer="guest", **fields)
+                    + (f'<span class="muted">side {e(fields["side"])}</span>' if fields.get("side") else "") + "</div>")
+    if lookups:
+        q = urllib.parse.urlencode({"item": it["id"], "guest": "1"})
+        rows.append(f'<div class="row"><a href="/find?{e(q)}">Search MusicBrainz / Discogs for the guest\'s record, '
+                    'or paste a link…</a></div>')
+    rows.append(f'<form method="post" action="{e(act)}" class="row"><input type="hidden" name="csrf" value="{e(csrf)}">'
+                '<input type="hidden" name="answer" value="guest"><input name="artist" placeholder="Guest\'s artist" required>'
+                '<input name="title" placeholder="Guest\'s album" required><input name="side" placeholder="Side" size="3">'
+                "<button>Label it as the guest's record</button></form>")
+    if it["kind"] != "confirm_record":
+        rows.append(_choice(_btn(act, "Just note it: no record", csrf, answer="guest"), ANSWER_DOES["guest"]))
+    return f'<details class="guest"><summary>A guest\'s record…</summary>{"".join(rows)}</details>'
+
+
 # what answering a review question does, and when (decision 83: no button leaves you guessing)
 ANSWER_DOES = {
     "pick": "Picking one labels the play now; its recording is filed under that side at the archive keeper's next run "
@@ -100,8 +133,15 @@ ANSWER_DOES = {
     "candidate": "Picking it adds the record to your catalog now (picking another one of yours says it was that).",
     "skip": "Puts the question away now, unanswered. Its recording (if any) stays here.",
     "skip_candidate": "Not now: hides it for 30 minutes, then it's back.",
-    "guest": "Notes it as a guest's record now: never asked about again. Its recording (if any) stays here to keep or "
-             "delete.",
+    "guest": "Notes it as a guest's record now, with no record named: never asked about again. Its recording (if any) "
+             "stays unlabelled here to keep or delete, and won't reach Plex unless a record is given.",
+    "guest_record": "Naming the guest's record labels the play now and adds the record as a guest's (kept out of your "
+                    "collection: your page hides it, it can't be requested); its recording is filed under it at the "
+                    "archive keeper's next run (within 5 minutes) and exported to Plex. One of your own records is "
+                    "refused: pick it above instead.",
+    "guest_confirm": "Keeps it in the catalog as a guest's record now, out of your collection; its plays stay "
+                     "labelled with it. Naming a different record instead removes this one and labels the play with "
+                     "the guest's.",
     "not_mine": "Removes this card now and notes the record as not yours: it isn't suggested again. Any recording "
                 "stays where it is.",
     "undo": "Removes the record from your catalog now (it was added by mistake).",

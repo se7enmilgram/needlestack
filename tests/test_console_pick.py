@@ -67,6 +67,16 @@ def test_find_searches_then_one_click_answers_with_the_ref_or_your_record(consol
     assert ("/review/cand-local%3A77/answer", {"answer": "record", "record": {"ref": "https://www.discogs.com/master/12345", "side": "B"}}) in posts
 
 
+def test_find_for_a_guests_record_answers_guest_and_leaves_yours_out(console):  # noqa: F811
+    console.login()
+    st, _, body = console.req("GET", "/find?item=q-7&guest=1&artist=Mountain&title=Climbing%21")
+    assert st == 200 and "Find the guest's record" in body and 'name="guest" value="1"' in body
+    assert 'name="answer" value="guest"' in body and 'name="ref" value="discogs-master:12345"' in body
+    assert 'name="record_id" value="rg:00000000-0000-4000-8000-000000000001"' not in body and "within 5 minutes" in body
+    st, _, body = console.req("GET", "/find?item=q-7&artist=Mountain&title=Climbing%21")
+    assert 'name="answer" value="guest"' not in body
+
+
 def test_lengths_page_shows_each_option_and_fills_or_replaces(console):  # noqa: F811
     console.login()
     st, _, body = console.req("GET", "/library/lengths?id=" + urllib.parse.quote(RID, safe=""))

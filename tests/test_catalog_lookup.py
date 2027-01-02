@@ -273,3 +273,21 @@ def test_a_song_hit_is_looked_at_even_when_a_short_number_finds_a_page_of_strang
           "songs": ["Win Your Love for Me", "Love Song from \"Houseboat\""]}
     opts, best, _ = L.run(_Resolver(Flood("x")), ev)
     assert best == "discogs:99" and opts[0]["ref"] == "discogs:99"
+
+
+def test_a_guests_record_picked_from_a_lookup_joins_as_a_guests_and_labels_the_play(rig):
+    play(rig, 7, ["Candle in the Wind", "Bennie and the Jets"], "2026-12-26T20:00:00Z", "2026-12-26T20:19:00Z", 1140.0)
+    q = rig.svc.store.question_add("what_record", "Something played at 13:00. What was it?", 7)
+    code, _, out = rig.call("POST", f"/review/{q['id']}/answer", {"answer": "guest", "record": {"ref": GYBR, "side": "B"}},
+                            op="answerReview")
+    assert code == 200 and out == {"id": q["id"], "answer": "guest", "record": {
+        "record_id": GYBR, "artist": "Elton John", "title": "Goodbye Yellow Brick Road", "side": "B"}}
+    r = rig.svc.store.get(GYBR)
+    assert r["status"] == "confirmed" and r["visitor"]
+    assert [x[1:] for x in rig.svc.store.label_peek()] == [(7, {"record_id": GYBR, "side": "B"})]
+    q2 = rig.svc.store.question_add("what_record", "And this?", 8)              # now it's a guest's: reused, not refused
+    assert rig.call("POST", f"/review/{q2['id']}/answer", {"answer": "guest", "record": {"ref": GYBR}}, op="answerReview")[0] == 200
+    rig.svc.store.update(GYBR, visitor=False)                                   # yours after all: never made a guest's
+    q3 = rig.svc.store.question_add("what_record", "And this one?", 9)
+    code, _, e = rig.call("POST", f"/review/{q3['id']}/answer", {"answer": "guest", "record": {"ref": GYBR}}, op="answerReview")
+    assert code == 409 and "one of your records" in e["error"] and not rig.svc.store.get(GYBR)["visitor"]

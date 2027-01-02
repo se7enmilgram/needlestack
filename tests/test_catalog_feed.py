@@ -227,6 +227,73 @@ def test_guest_and_skip_label_nothing(tmp_path, ans):
     assert labels.calls == [] and emitted(out, "question.answered")[-1]["data"]["answer"] == ans
 
 
+# ---------- a guest's record, named: labelled for the archive, never part of your collection ----------
+
+def test_a_guests_record_by_name_is_added_as_a_guests_and_labels_the_play(tmp_path):
+    svc, out, labels = make(tmp_path)
+    FeedFollower(svc, upstream().since).step()
+    code, a = svc.answerQuestion("q-1", {"answer": "guest", "record": {"artist": "Mountain", "title": "Twin Peaks", "side": "B"}})
+    assert code == 200 and a["answer"] == "guest" and a["record"]["side"] == "B"
+    vc.validate("event#/$defs/question_answered", a)
+    r = svc.store.get(a["record"]["record_id"])
+    assert r["status"] == "confirmed" and r["visitor"]
+    svc.flush()
+    assert labels.calls == [(2, {"record_id": r["id"], "side": "B"})]
+    assert [e["type"] for e in out.log][-3:] == ["record.added", "question.answered", "catalog.updated"]
+    assert svc.listQuestions()[1]["questions"] == []
+    assert next(x for x in svc.catalog()["albums"] if x["id"] == r["id"])["visitor"] is True
+    vc.validate("catalog", svc.catalog())
+
+
+def test_a_guests_record_offline_is_a_local_guests_record_from_the_gaps(tmp_path):
+    svc, _, labels = make(tmp_path, net=FixtureTransport(overrides=[(".", 503)]))
+    FeedFollower(svc, upstream().since).step()
+    code, a = svc.answerQuestion("q-1", {"answer": "guest", "record": {"artist": "Somebody", "title": "Something"}})
+    assert code == 200 and a["record"]["record_id"] == "local:1"
+    r = svc.store.get("local:1")
+    assert r["visitor"] and [t["n"] for t in r["tracks"]] == ["A1", "A2", "A3", "A4"]
+    svc.flush()
+    assert labels.calls == [(2, {"record_id": "local:1", "side": "A"})]
+
+
+def test_a_guests_record_already_a_guests_is_reused(tmp_path):
+    svc, _, labels = make(tmp_path)
+    svc.store.add({"id": "local:5", "artist": "Somebody", "title": "Something", "visitor": True,
+                   "tracks": [{"n": "A1", "title": "One"}]})
+    FeedFollower(svc, upstream().since).step()
+    assert svc.answerQuestion("q-1", {"answer": "guest", "record": {"record_id": "local:5"}})[1]["record"]["record_id"] == "local:5"
+    svc.flush()
+    assert labels.calls == [(2, {"record_id": "local:5", "side": "A"})]
+
+
+@pytest.mark.parametrize("how", ["id", "name"])
+def test_one_of_your_records_is_never_made_a_guests(tmp_path, how):
+    svc, out, labels = make(tmp_path)
+    own(svc)
+    FeedFollower(svc, upstream().since).step()
+    up = svc.store.get(UP)
+    ch = {"record_id": UP} if how == "id" else {"artist": up["artist"], "title": up["title"]}
+    code, e = svc.answerQuestion("q-1", {"answer": "guest", "record": ch})
+    assert code == 409 and "one of your records" in e["error"]
+    vc.validate("api#/$defs/error", e)
+    assert not svc.store.get(UP)["visitor"] and len(svc.listQuestions()[1]["questions"]) == 1
+    svc.flush()
+    assert labels.calls == []
+
+
+def test_a_heard_candidate_named_as_a_guests_record_joins_as_a_guests(tmp_path):
+    svc, _, labels = make(tmp_path)
+    svc.store.add({"id": "rg:cand", "artist": "Somebody", "title": "Something", "tracks": [], "heard": ["One", "Two"]},
+                  status="candidate")
+    FeedFollower(svc, upstream().since).step()
+    code, a = svc.answerQuestion("q-1", {"answer": "guest", "record": {"record_id": "rg:cand", "side": "A"}})
+    assert code == 200
+    r = svc.store.get("rg:cand")
+    assert r["status"] == "confirmed" and r["visitor"] and r["tracks"]
+    svc.flush()
+    assert labels.calls == [(2, {"record_id": "rg:cand", "side": "A"})]
+
+
 def test_undo_and_unknown(tmp_path):
     svc, _, _ = make(tmp_path)
     FeedFollower(svc, upstream().since).step()

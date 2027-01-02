@@ -32,7 +32,7 @@ def _fake(self, base, method, path, body=None, token=None, timeout=20):
     if path.startswith("/review/"):
         self.calls.append((method, path, body, token))
         return 200, {"id": path.split("/")[2], "answer": body["answer"],
-                     **({"record": {"record_id": "local:77", "artist": "J.J. Cale", "title": "Okie"}} if body["answer"] == "record" else {})}
+                     **({"record": {"record_id": "local:77", "artist": "J.J. Cale", "title": "Okie"}} if body.get("record") else {})}
     if path.endswith("/covers"):
         self.calls.append((method, path, body, token))
         return 200, COVERS
@@ -186,3 +186,54 @@ def test_an_auto_added_record_is_confirmed_in_one_click():
     for a in ("undo", "guest"):
         assert f'name="answer" value="{a}"' in html
     assert "It was something else" in html and 'name="artist" placeholder="Artist" required' in html
+
+
+def test_a_guests_record_card_offers_the_same_pickers_and_says_what_each_does():
+    it = {**REVIEW["items"][0], "lookup": {"status": "done", "options": [
+        {"ref": "rg:found", "artist": "J.J. Cale", "title": "Troubadour", "score": 0.6, "source": "musicbrainz", "reasons": []},
+        {"ref": "rg:a5e655a1-acd0-3d4d-982a-4ab5281db04c", "record_id": "rg:a5e655a1-acd0-3d4d-982a-4ab5281db04c",
+         "artist": "J.J. Cale", "title": "Naturally", "score": 0.8, "source": "catalog", "reasons": []}]}}
+    import html as H
+    out = RV.review_card(it, "tok")
+    g = out.split('<details class="guest">')[1].split("</details>")[0]
+    txt = H.unescape(g)
+    assert "A guest's: J.J. Cale – Okie <i>" in txt and 'name="record_id" value="local:77"' in g   # a guess not yours
+    assert "A guest's: J.J. Cale – Troubadour" in txt and 'name="ref" value="rg:found"' in g       # a lookup's find
+    assert "Naturally" not in txt                                          # yours: a guest's answer would refuse it
+    assert 'href="/find?item=q-7&amp;guest=1"' in g
+    assert 'name="answer" value="guest"' in g and 'placeholder="Guest\'s artist" required' in g
+    assert "Label it as the guest's record" in txt and "Just note it: no record" in txt
+    assert "within 5 minutes" in txt and "exported to Plex" in txt         # what naming it does, and when
+    assert "won't reach Plex unless a record is given" in txt              # ... and what not naming it does
+    inner = RV.review_card(it, "tok", inner=True)                          # inside a recording's card: typing it in too
+    assert "Label it as the guest's record" in inner
+
+
+def test_a_confirm_cards_guest_answer_marks_the_added_record_or_names_another():
+    it = {"id": "q-5", "kind": "confirm_record", "play_id": 72, "heard": [], "prompt": "Added X - Y automatically. Right?",
+          "candidates": [{"record_id": "rg:y", "artist": "X", "title": "Y", "owned": True, "score": 0.9, "reasons": []}]}
+    import html as H
+    g = H.unescape(RV.review_card(it, "tok").split('<details class="guest">')[1].split("</details>")[0])
+    assert "It's this one, a guest's" in g and "Keeps it in the catalog as a guest's record now" in g
+    assert "Just note it" not in g and "A guest's: X – Y" not in g
+
+
+def test_which_side_and_candidate_cards_have_no_guest_record_picker():
+    side = {"id": "q-8", "kind": "which_side", "prompt": "Which side?", "heard": [], "sides": [{"side": "A", "title": "a"}],
+            "candidates": [{"record_id": "local:12", "artist": "A", "title": "B", "owned": True, "score": 1, "reasons": []}]}
+    assert '<details class="guest">' not in RV.review_card(side, "tok")
+    assert '<details class="guest">' not in RV.review_card(REVIEW["items"][1], "tok")
+
+
+def test_a_guests_record_answer_from_the_console(console):  # noqa: F811
+    console.login()
+    tok = console.csrf()
+    st, h, _ = console.req("POST", "/review/q-7/answer", {"csrf": tok, "answer": "guest", "artist": " J.J. Cale ",
+                                                         "title": "Okie", "side": "b"})
+    assert st == 303 and "guest" in urllib.parse.unquote_plus(h["Location"])
+    console.req("POST", "/review/q-7/answer", {"csrf": tok, "answer": "guest", "ref": "rg:found"})
+    console.req("POST", "/review/q-7/answer", {"csrf": tok, "answer": "guest"})
+    calls = [b for m, p, b, _ in console.fake.calls if m == "POST" and p == "/review/q-7/answer"]
+    assert calls == [{"answer": "guest", "record": {"artist": "J.J. Cale", "title": "Okie", "side": "B"}},
+                     {"answer": "guest", "record": {"ref": "rg:found"}}, {"answer": "guest"}]
+

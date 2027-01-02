@@ -100,6 +100,11 @@ def test_only_best_takes_with_lettered_sides_are_exported():
     assert [j["tags"]["NEEDLESTACK_TAKE"] for j in jobs.values()] == ["3"] and skipped == ["2"]
 
 
+def test_a_guests_record_is_exported_labelled_like_yours():
+    guests = {"albums": [dict(CATALOG["albums"][0], visitor=True)]}
+    jobs, skipped = plan([("z", take(3, "rg:galaxy", "A"))], guests)
+    assert skipped == [] and [j["tags"]["ALBUM"] for j in jobs.values()] == ["Galaxy"]
+
 def test_names_are_safe_path_components_and_long_sides_are_summarised():
     assert part('a/b:c*d?"e<f>|g') == "a_b_c_d__e_f__g" and part("..") == "_" and part(" x. ") == "x"
     rec = {"tracks": [{"n": "A", "title": "Only"}, {"n": "B1", "title": "x"}, {"n": "B2", "title": "y"}]}

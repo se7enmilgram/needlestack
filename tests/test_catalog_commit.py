@@ -184,6 +184,32 @@ def test_it_was_something_else(rig):
     assert rig.svc.listQuestions()[1]["questions"] == []
 
 
+def test_a_guests_record_other_than_the_one_added(rig):
+    """"A guest's record" naming another record: the commit is undone and the play labelled with the guest's record."""
+    rig.play(7, SIDE_A[:3])
+    code, out = rig.svc.answerQuestion("q-1", {"answer": "guest", "record": {"artist": "Mountain", "title": "Twin Peaks", "side": "B"}})
+    assert code == 200 and out["answer"] == "guest" and out["record"]["title"] == "Twin Peaks"
+    rig.svc.flush()
+    assert rig.store.get(RUMOURS)["status"] == "rejected" and rig.store.get(out["record"]["record_id"])["visitor"]
+    assert rig.labels == [(7, {"record_id": out["record"]["record_id"], "side": "B"})]
+    assert rig.svc.listQuestions()[1]["questions"] == []
+
+
+def test_a_guests_record_naming_the_one_added_marks_it(rig):
+    rig.play(7, SIDE_A[:3])
+    code, out = rig.svc.answerQuestion("q-1", {"answer": "guest", "record": {"record_id": RUMOURS}})
+    assert code == 200 and out == {"question_id": "q-1", "answer": "guest"}
+    assert rig.store.get(RUMOURS)["visitor"] and rig.store.get(RUMOURS)["status"] == "confirmed"
+
+
+def test_a_guests_record_that_is_yours_undoes_nothing(rig):
+    rig.svc.store.add({"id": "local:1", "artist": "Someone", "title": "Else", "tracks": T})
+    rig.play(7, SIDE_A[:3])
+    q = rig.svc.listQuestions()[1]["questions"][0]["question_id"]
+    code, e = rig.svc.answerQuestion(q, {"answer": "guest", "record": {"record_id": "local:1"}})
+    assert code == 409 and rig.store.get(RUMOURS)["status"] == "confirmed" and not rig.store.get("local:1")["visitor"]
+
+
 def test_undo_over_http(tmp_path):
     import threading, json, urllib.request
     from needlestack.catalog.server import serve

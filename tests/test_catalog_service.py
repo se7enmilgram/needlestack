@@ -446,6 +446,16 @@ def test_cli_review_by_name_and_guest(rig):
     assert rig.cli("review", "q-2", "guest") == (0, "q-2: guest\n")
 
 
+def test_cli_review_a_guests_record(rig):
+    ask(rig)
+    code, out = rig.cli("review", "q-1", "Mountain", "Twin Peaks", "--side", "B", "--guest")
+    assert code == 0 and out.startswith("q-1: Mountain - Twin Peaks  [") and out.endswith(", a guest's record\n")
+    assert rig.svc.store.list()[0]["visitor"]
+    rig.svc.store.question_add("what_record", "What was playing at 20:00? (3 tracks, 12 min)", 9)
+    code, out = rig.cli("review", "q-2", "skip", "--guest")
+    assert code != 0 and "--guest names a guest's record" in out
+
+
 def test_cli_review_a_link_already_owned_reuses_it(rig):
     rig.cli("add", "https://musicbrainz.org/release-group/17c86f9c-f12d-4c45-a9e7-cd7331fb0602")
     ask(rig)

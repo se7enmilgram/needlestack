@@ -202,13 +202,14 @@ def find_view(h, m):
                 return h.send(200, h.page(find.lengths_page(out, csrf, lookups(con)), msg=msg, err=err))
         else:
             if not arg("artist"):
-                return h.send(200, h.page(find.find_page(None, csrf, arg("item") or None, arg("intake") or None, lookups(con)),
-                                          msg=msg, err=err))
+                return h.send(200, h.page(find.find_page(None, csrf, arg("item") or None, arg("intake") or None, lookups(con),
+                                                         guest=arg("guest") == "1"), msg=msg, err=err))
             code, out = con.api("searchSources", query={"artist": arg("artist"), "title": arg("title")})
             if code == 200:
                 return h.send(200, h.page(find.find_page({**out, "artist": arg("artist"), "title": arg("title")}
                                                          if arg("intake") or not lookups(con) else out, csrf, arg("item") or None,
-                                                         arg("intake") or None, lookups(con)), msg=msg, err=err))
+                                                         arg("intake") or None, lookups(con), guest=arg("guest") == "1"),
+                                          msg=msg, err=err))
     except Exception as ex:
         return h.send(200, h.page(f'<p class="msg err">{e(ex)}</p>'))
     return h.send(200, h.page(f'<p class="msg err">{code}: {e((out or {}).get("error"))}</p>'))
@@ -335,6 +336,14 @@ def _record(f):
     return {"answer": "record", "record": rec}
 
 
+def _answer(f):
+    """A review answer from a form: a record (or a guest's record, when one is named), else the word."""
+    a = f.get("answer", "")
+    if a == "record" or (a == "guest" and any(f.get(k, "").strip() for k in ("ref", "record_id", "artist", "title"))):
+        return {**_record(f), "answer": a}
+    return {"answer": a}
+
+
 def _cover_back(m, f):
     if f.get("from") == "nocover":
         return "/nocover/next?after=" + urllib.parse.quote(m["id"], safe="")
@@ -349,7 +358,7 @@ ACTIONS = {
     r"/records": ("addRecord", lambda m, f: {}, lambda f: _manual(f) if "manual" in f else {"url": f.get("url", "").strip()},
                   lambda m, f: "/library" if "manual" in f else "/find"),
     r"/review/(?P<id>[^/]+)/answer": ("answerReview", lambda m, f: {"id": m["id"]},
-                                      lambda f: _record(f) if f.get("answer") == "record" else {"answer": f.get("answer", "")}, "/review"),
+                                      _answer, "/review"),
     REC + "/cover": ("setCover", lambda m, f: {"id": m["id"]}, lambda f: {"option": f.get("option", "")}, _cover_back),
     REC: ("updateRecord", lambda m, f: {"id": m["id"]}, _edit, _lib_back),
     REC + "/lengths": ("setLengths", lambda m, f: {"id": m["id"]},
@@ -377,7 +386,9 @@ def after(h, op_id, code, payload, out, raw, f, back):
         review_count(h.con, fresh=True)
     if ok and op_id == "answerReview":
         r = (out or {}).get("record")
-        return (f"Confirmed: {r['artist']} - {r['title']}." if r and payload.get("record", {}).get("record_id")
+        return (f"Labelled as {r['artist']} - {r['title']}, a guest's record (kept out of your collection)."
+                if r and out.get("answer") == "guest"
+                else f"Confirmed: {r['artist']} - {r['title']}." if r and payload.get("record", {}).get("record_id")
                 else f"Filed as {r['artist']} - {r['title']}." if r
                 else {"undo": "Undone: removed from the catalog.", "guest": "Marked as a guest's record.",
                       "skip": "Skipped.", "not_mine": "Marked not yours."}.get((out or {}).get("answer"), "Answered.")), back

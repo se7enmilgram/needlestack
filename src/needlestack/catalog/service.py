@@ -518,10 +518,11 @@ class CatalogService:
         return None
 
     # ---------- picking a record yourself (decision 61) ----------
-    def _choice(self, body, keep=None):
+    def _choice(self, body, keep=None, guest=False):
         """An answer naming a record by a source ref (picked from searchSources, or a pasted MusicBrainz / Discogs link):
         the record is added to the catalog first (or brought back, if it was a candidate or rejected), and the answer
         then names it by record_id. keep = the candidate being answered: picking it is the candidate's own path.
+        guest = a guest's record: added (or brought back) as one, and one of your own records is refused.
         -> (body, None) | (None, error)."""
         ch = (body or {}).get("record") or {}
         if "ref" not in ch:
@@ -542,17 +543,20 @@ class CatalogService:
             have = self.store.get(d["id"])
         except NotFound:
             have = self._same_album(d)
+        if guest and have and have["status"] == "confirmed" and have["id"] != keep and not have["visitor"]:
+            return None, self._yours(have)
+        extra = {"visitor": True} if guest else {}
         try:
             if have and have["status"] == "confirmed":
                 r = have
             elif have and have["id"] == keep:
                 r = have                                            # the candidate itself: answered as "it's mine"
             elif have:
-                self.store.update(have["id"], tracks=d["tracks"] or None)
+                self.store.update(have["id"], tracks=d["tracks"] or None, **extra)
                 r = self.store.set_status(have["id"], "confirmed")
                 self._changed(("record.added", self.ref(r)))
             else:
-                r = self._add_resolved(res)
+                r = self._add_resolved(res, **extra)
                 self._changed(("record.added", self.ref(r)))
         except vc.ContractError as ex:
             return None, err(422, "the source's data doesn't fit the catalog", ex.errors)
@@ -939,11 +943,15 @@ class CatalogService:
             q = self.store.question(id)
         except NotFound:
             return err(404, f"no question {id}")
-        body, e = self._choice(body)
-        if e:
-            return e
         if q["status"] != "open":
             return err(409, f"{id} is already {q['status']}")
+        guest = body.get("answer") == "guest" and "record" in body
+        if guest and q["kind"] == "which_side":
+            return err(409, "this asks which side of a record you named played: answer with the side; a guest answer "
+                            "here takes no record")
+        body, e = self._choice(body, keep=q["record_id"] if guest and q["kind"] == "confirm_record" else None, guest=guest)
+        if e:
+            return e
         a = body["answer"]
         if q["kind"] == "confirm_record":
             return self._confirm_answer(q, body)
@@ -954,7 +962,7 @@ class CatalogService:
                 return err(409, f"answer with one of the sides asked about: {', '.join(sides)}")
         if a == "undo":
             return err(409, "undo answers questions about automatic commits; this one asks what was playing")
-        if a in ("guest", "skip"):
+        if a == "skip" or (a == "guest" and not guest):
             self.store.question_set(id, "answered", {"answer": a})
             self.emit("question.answered", {"question_id": id, "answer": a})
             return 200, {"question_id": id, "answer": a}
@@ -966,15 +974,24 @@ class CatalogService:
                 r = self.store.get(choice["record_id"])
             except NotFound:
                 return err(404, f"no record {choice['record_id']}")
+            if guest:
+                if r["status"] == "confirmed" and not r["visitor"]:
+                    return self._yours(r)
+                if r["status"] != "confirmed":                      # heard, never added: it's the guest's record
+                    try:
+                        self.store.update(r["id"], visitor=True, **({} if r["tracks"] else {"tracks": self.tracks_from_heard(r)}))
+                        r, added = self.store.set_status(r["id"], "confirmed"), True
+                    except vc.ContractError as ex:
+                        return err(409, "that record doesn't fit the catalog yet", ex.errors)
         else:
-            r, added = self._record_for_answer(choice["artist"], choice["title"], q, side)
+            r, added = self._record_for_answer(choice["artist"], choice["title"], q, side, visitor=guest)
             if r is None:
                 return added
         if not added and q["kind"] == "what_record":
             r = self._side_from_play(r, q["play_id"], side)
         rec = {**self.ref(r), "side": side}
-        self.store.question_set(id, "answered", rec)
-        out = {"question_id": id, "answer": "record", "record": rec}
+        self.store.question_set(id, "answered", {**rec, **({"answer": "guest"} if guest else {})})
+        out = {"question_id": id, "answer": a, "record": rec}
         self._changed(*([("record.added", self.ref(r))] if added else []), ("question.answered", out))
         if q["play_id"] is not None:
             self.store.label_put(q["play_id"], {"record_id": r["id"], "side": side})
@@ -986,6 +1003,19 @@ class CatalogService:
         if a == "undo":
             code, b = self.undoRecord(rid)                            # also answers this question
             return (200, {"question_id": q["id"], "answer": "undo"}) if code == 200 else (code, b)
+        if a == "guest" and body.get("record") and not self._names(body["record"], rid):
+            # a guest's record, but not the one added: undo the commit, then answer as "what was this?"
+            ch = body["record"]
+            try:
+                mine = self.store.get(ch["record_id"]) if "record_id" in ch else self._same_album({"id": "", **ch})
+            except NotFound:
+                return err(404, f"no record {ch['record_id']}")
+            if mine and mine["status"] == "confirmed" and not mine["visitor"]:
+                return self._yours(mine)                              # refused before anything is undone
+            self.store.question_set(q["id"], "closed")
+            self.undoRecord(rid)
+            q2 = self.store.question_add("what_record", q["prompt"], q["play_id"])
+            return self.answerQuestion(q2["id"], body)
         if a in ("guest", "skip"):
             self.store.question_set(q["id"], "answered", {"answer": a})
             out = {"question_id": q["id"], "answer": a}
@@ -997,7 +1027,7 @@ class CatalogService:
             return 200, out
         ch = body["record"]
         r = self.store.get(rid)
-        if ch.get("record_id", rid) == rid and ("artist" not in ch or (same(ch["artist"], r["artist"]) and same(ch["title"], r["title"]))):
+        if self._names(ch, rid):
             rec = {**self.ref(r), **({"side": ch["side"]} if ch.get("side") else {})}
             self.store.question_set(q["id"], "answered", rec)
             out = {"question_id": q["id"], "answer": "record", "record": rec}
@@ -1008,6 +1038,11 @@ class CatalogService:
         self.undoRecord(rid)
         q2 = self.store.question_add("what_record", q["prompt"], q["play_id"])
         return self.answerQuestion(q2["id"], body)
+
+    def _names(self, ch, rid):
+        """Does this answer's record choice name record rid (by id, or by its artist and title)?"""
+        r = self.store.get(rid)
+        return ch.get("record_id", rid) == rid and ("artist" not in ch or (same(ch["artist"], r["artist"]) and same(ch["title"], r["title"])))
 
     def _with_sides(self, r, new):
         """r's tracks with the sides in `new` replaced; the other tracks keep their measured flags."""
@@ -1026,31 +1061,39 @@ class CatalogService:
             print(f"catalog: side {side} of {r['id']} from play {play_id}: {e}", flush=True)
             return r
 
-    def _record_for_answer(self, artist, title, q, side):
+    def _yours(self, r):
+        return err(409, f"{r['artist']} - {r['title']} is one of your records ({r['id']}), not a guest's: answer with "
+                        "the record to label the play with yours, or name the guest's record as a different one")
+
+    def _record_for_answer(self, artist, title, q, side, visitor=False):
         """The zero-setup path: an owned record by that name, else one added by name, else (offline / unknown) a
-        local: record whose tracks come from the play's gaps. -> (record, added?) or (None, error response)."""
+        local: record whose tracks come from the play's gaps. visitor = a guest's record: added as one, and one of
+        your own records by that name is refused. -> (record, added?) or (None, error response)."""
+        def found(have):
+            return (None, self._yours(have)) if visitor and not have["visitor"] else (have, False)
+        extra = {"visitor": True} if visitor else {}
         probe = {"id": "", "artist": artist, "title": title}
         have = self._same_album(probe)
         if have:
-            return have, False
+            return found(have)
         res = self.resolver.resolve({"artist": artist, "title": title})
         if res["status"] in ("found", "review"):                   # a person said so: trust the name
             d = res["draft"]
             have = self._same_album(d)
             if have:
-                return have, False
+                return found(have)
             try:
-                return self._add_resolved(res), True
+                return self._add_resolved(res, **extra), True
             except vc.ContractError:
                 pass
         tracks = feedmod.local_tracks(self.store.feed_play(q["play_id"]) if q["play_id"] is not None else [], side)
         with self._lock:                  # asked again at once (the lookup above took a while): one record
             have = self._same_album(probe)
             if have:
-                return have, False
+                return found(have)
             try:
                 return self.store.add({"id": self.store.next_local_id(), "artist": artist, "title": title,
-                                       "tracks": tracks}), True
+                                       "tracks": tracks, **extra}), True
             except vc.ContractError as e:
                 return None, err(422, "couldn't make a record of that answer", e.errors)
 
@@ -1114,9 +1157,12 @@ class CatalogService:
         catalog yet (a candidate) adds it first. A candidate item: pick it (it's yours), another record (it was that
         one: the candidate goes), not_mine / guest (it goes), skip (stays)."""
         a = body["answer"]
-        body, e = self._choice(body, keep=id[5:] if id.startswith("cand-") else None)
-        if e:
-            return e
+        if id.startswith("cand-") and a == "guest" and body.get("record"):
+            return err(409, "a guest answer to a record heard takes no record: it goes from the candidates")
+        if a != "guest":                                  # a guest's record is looked up by answerQuestion, as a guest's
+            body, e = self._choice(body, keep=id[5:] if id.startswith("cand-") else None)
+            if e:
+                return e
         if id.startswith("cand-"):
             rid = id[5:]
             r, e = self._candidate(rid)

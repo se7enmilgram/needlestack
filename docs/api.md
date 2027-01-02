@@ -179,7 +179,7 @@ The fingerprint store (decision 65): plays and their prints, labelling, retentio
 | `confirmCandidate` | `POST /candidates/{id}/confirm` | admin | It's ours: add it |
 | `rejectCandidate` | `POST /candidates/{id}/reject` | admin | Not ours / wrong id |
 | `listReview` | `GET /review` | lan | Everything to decide (plays to name, sides to pick, automatic adds to confirm, heard records that may be yours), each with ranked record candidates and the reasons (replaces listQuestions + listCandidates) |
-| `answerReview` | `POST /review/{id}/answer` | admin | Pick a record (a not-yet-owned candidate is added), guest, skip, undo, or not_mine |
+| `answerReview` | `POST /review/{id}/answer` | admin | Pick a record (a not-yet-owned candidate is added), guest (optionally with the guest's record, to label the play: see [Answer flow](#feed)), skip, undo, or not_mine |
 | `listCoverOptions` | `GET /records/{id}/covers` | admin | Artwork to choose from: current, Cover Art Archive (pressing + album), Discogs images (fetched only when asked) |
 | `setCover` | `POST /records/{id}/cover` | admin | Use one listed option as the cover (only listed options are ever fetched) |
 | `searchSources` | `GET /sources/search` | admin | `?artist=&title=` (blank title = an album named after the artist): records you own by that artist, then MusicBrainz release groups and Discogs masters, to pick one yourself (titles containing every word asked for count too; artist `Various Artists` for a compilation). Answering a review item with `record: {ref}` (a pick, or a pasted MusicBrainz / Discogs link) adds that record first |
@@ -195,8 +195,20 @@ The fingerprint store (decision 65): plays and their prints, labelling, retentio
 
 `needlestack review q-1 https://musicbrainz.org/release-group/…` → **catalog** resolves the answer to a record (adds it
 from the link, or from artist + title, if it's new: `record.added`), emits `question.answered`, then calls the
-fingerprint store's (**prints**) `labelPlay` → the store emits `play.labelled`. A *guest* answer labels nothing and marks the play
-as a guest's record. Home Assistant (or any overlay) answers through the same operation.
+fingerprint store's (**prints**) `labelPlay` → the store emits `play.labelled`. Home Assistant (or any overlay) answers
+through the same operation.
+
+A *guest* answer (`{"answer": "guest"}`) says the record was a guest's: real, just not yours.
+- With a `record` (the same shapes as a record answer: `record_id`, `ref` / link, or `artist` + `title`, and `side`),
+  that record is found or added as a guest's record (`visitor`) and the play is labelled with it, exactly as a record
+  answer does. The recording reaches the archive and the Plex export correctly named; the record stays out of your
+  collection (your page hides it unless a visitor asks to include guests' records, and it can't be requested).
+- A record that is already yours (in the catalog and not a guest's) is refused with 409: naming it as a guest's would
+  silently take it out of your collection. Answer `record` to label the play with yours.
+- Without a `record`, nothing is labelled: the play stays unlabelled and its recording never reaches the export.
+- On a `confirm_record` question ("Added X automatically"), guest without a record (or naming X) marks X as a guest's
+  record; naming another record undoes the commit and labels the play with the guest's record. A `which_side`
+  question's guest answer takes no record.
 
 ## Feed semantics
 
@@ -289,7 +301,7 @@ Decision 106, [stream.md](stream.md).
   - `list [--shelf]`, `show ID`, `edit ID --shelf/--pos/--kind/--rpm/--release/--artist/--title/--visitor/--ours`,
     `remove ID`;
   - `undo ID` (reverse an automatic commit), `now`;
-  - `review [ITEM [N | LINK | ID | ARTIST TITLE | guest | skip | not-mine | undo] [--side B]]`: what needs deciding
+  - `review [ITEM [N | LINK | ID | ARTIST TITLE | guest | skip | not-mine | undo] [--side B] [--guest]]`: what needs deciding
     (plays to name, records heard), ranked guesses; answer one. A link is added first, or reused if you already own
     it.
   - `cover ID [OPTION]`: a record's cover choices, or pick one.

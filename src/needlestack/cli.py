@@ -7,7 +7,8 @@
     needlestack add --from record.toml                              ... or typed in a file (TOML or JSON, below)
     needlestack import discogs USERNAME | musicbrainz COLLECTION    import a public collection
     needlestack list [--shelf S] | show ID | edit ID ... | remove ID
-    needlestack review [ITEM [N|LINK|ID|"ARTIST" "TITLE"|guest|skip|not-mine|undo] [--side B]]   plays to name, records heard
+    needlestack review [ITEM [N|LINK|ID|"ARTIST" "TITLE"|guest|skip|not-mine|undo] [--side B] [--guest]]   plays to name, records heard
+                                                                    ... --guest: the record named is a guest's (labelled, not yours)
     needlestack cover ID [OPTION]                                   list a record's cover choices, or pick one
     needlestack intake [list] | upload PHOTO... | edit ID [--artist A] [--title T] [--kind K] [--label L] [--catno C]
                        [--shelf S] [--side ITEM=LETTER:SONG] [--tracks LETTER TRACK...] | file ID [--printed] | merge ID OTHER | split ITEM | rotate ITEM [DEG]
@@ -150,6 +151,7 @@ def parser():
     p.add_argument("item", nargs="?")
     p.add_argument("what", nargs="*", help='N (the Nth guess), a link, a record id, "ARTIST" "TITLE", guest, skip, not-mine or undo')
     p.add_argument("--side", help="which side it was")
+    p.add_argument("--guest", action="store_true", help="the record named is a guest's: label the play with it, kept out of your collection")
     p = sub.add_parser("lookup", help="look a review item's record up by the songs heard (MusicBrainz / Discogs); answer with: review ITEM LINK")
     p.add_argument("item")
     p = sub.add_parser("find", help="search MusicBrainz / Discogs (and your catalog) by name; answer with: review ITEM LINK-OR-REF")
@@ -595,12 +597,20 @@ def session(a, base, tok, out, show):
     raise ValueError(f"unknown session action {act}")
 
 
-def review_body(item, what, side):
-    """The answer the review command means: the Nth ranked guess, a record id, ARTIST TITLE, or a word."""
-    sd = {"side": side.upper()} if side else {}
+def review_body(item, what, side, guest=False):
+    """The answer the review command means: the Nth ranked guess, a record id, ARTIST TITLE, or a word. guest = the
+    record named is a guest's (answer guest with that record)."""
     words = {"guest": "guest", "skip": "skip", "not-mine": "not_mine", "undo": "undo"}
     if len(what) == 1 and what[0] in words:
+        if guest and what[0] != "guest":
+            raise ValueError("--guest names a guest's record: give the record (N, a link, a record id or \"ARTIST\" \"TITLE\")")
         return {"answer": words[what[0]]}
+    body = _review_record(item, what, side)
+    return {**body, "answer": "guest"} if guest else body
+
+
+def _review_record(item, what, side):
+    sd = {"side": side.upper()} if side else {}
     if len(what) == 1 and what[0].isdigit():
         n = int(what[0])
         if not 1 <= n <= len(item["candidates"]):
@@ -773,12 +783,13 @@ def run(a, cat, web, tok, out, show):
             return 1
         if not a.what:
             raise ValueError("say what it was: N, a link, a record id, \"ARTIST\" \"TITLE\", guest, skip, not-mine or undo")
-        code, r = call(cat, "POST", f"/review/{a.item}/answer", review_body(item, a.what, a.side), tok)
+        code, r = call(cat, "POST", f"/review/{a.item}/answer", review_body(item, a.what, a.side, a.guest), tok)
         if code != 200:
             return fail(out, code, r)
         rec = r.get("record")
         out.write(json.dumps(r) + "\n" if show else
-                  f"{a.item}: " + (f"{rec['artist']} - {rec['title']}  [{rec['record_id']}]" if rec else r["answer"]) + "\n")
+                  f"{a.item}: " + (f"{rec['artist']} - {rec['title']}  [{rec['record_id']}]" + (", a guest's record" if r["answer"] == "guest" else "")
+                                   if rec else r["answer"]) + "\n")
         return 0
     if a.cmd == "lookup":
         import time

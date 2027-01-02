@@ -143,6 +143,8 @@ def test_question_buttons_are_valid_answers():
     assert [b[0] for b in buttons(qs[0])] == ["pick:0", "pick:1", "guest", "skip", "later"]
     assert buttons(qs[0])[1][2] == {"answer": "record", "record": {"record_id": "rg:2", "side": "B"}}
     assert [b[0] for b in buttons(qs[1])] == ["yes", "undo", "guest", "later"]
+    for q in qs[:2]:                          # the panel names no guest's record: the play stays unlabelled
+        assert {b[0]: b[2] for b in buttons(q)}["guest"] == {"answer": "guest"}
     assert buttons(qs[2])[1][2]["record"] == {"record_id": "rg:1", "side": "B"}
     assert buttons(Q, answers=False) == [("ok", "OK", None)]
 

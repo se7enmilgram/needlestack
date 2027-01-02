@@ -588,6 +588,7 @@
         "answer"
       ],
       "additionalProperties": false,
+      "description": "record = it was this one; guest = a guest's record: real, not in your collection. With `record` (any record_choice shape) that record is found or added as a guest's (visitor) and the play labelled with it, so the recording is kept and named in the archive; a record of yours is refused (409). Without one the play stays unlabelled. On a which_side question a guest answer takes no record; skip; undo = an automatic add was wrong.",
       "properties": {
         "answer": {
           "enum": [
@@ -1232,7 +1233,7 @@
         "answer"
       ],
       "additionalProperties": false,
-      "description": "record = it was this one (a catalog id or artist+title); guest = a guest's record; skip; undo = an automatic add was wrong; not_mine = a candidate isn't yours.",
+      "description": "record = it was this one (a catalog id or artist+title); guest = a guest's record: real, not in your collection. With `record` (any record_choice shape) that record is found or added as a guest's (visitor) and the play labelled with it, so the recording is kept and named in the archive; a record of yours is refused (409). Without one the play stays unlabelled. On a which_side question a guest answer takes no record (and on a heard candidate, none: it goes); skip; undo = an automatic add was wrong; not_mine = a candidate isn't yours.",
       "properties": {
         "answer": {
           "enum": [
