@@ -81,7 +81,8 @@ and then it isn't asked where a stream is. A stream added later with no encoder 
 ## First run: is it working?
 
 1. `needlestack setup --status`: what runs on this machine, whether each one answers (`up` / `not answering`, with
-   its port), which secrets are set, and the tokens' fingerprints. Every component here should be `up`.
+   its port), which secrets are set (only those its answers call for: no Discogs token with lookups off), and the
+   tokens' fingerprints. Every component here should be `up`.
 2. `needlestack status`: every component of the install (this machine and the others, as `[console] components`
    lists them), each with its heartbeat and its state: **green** doing what it was told (also "off", when told to
    be off), **yellow** working but idle or partly, **red** needs you. `needlestack status NAME` shows one with its
@@ -236,7 +237,9 @@ The contract tests ([`tests/test_setup.py`](../tests/test_setup.py)) check that:
 [`examples/minimal-offline.answers.toml`](../examples/minimal-offline.answers.toml) is a whole install's worth
 ([minimal.md](minimal.md)). Ids: a config key (`site.title`; a table-list takes the whole list), a secret's env name (`NEEDLESTACK_DISCOGS_TOKEN`; a list for a secret-list
 prefix such as `NEEDLESTACK_WEBHOOK_`), `role`, `component:NAME` (true/false), `url:NAME`, `test:NAME.ID`,
-`apt`, and a check's own yes/no such as `identifier.olaf_dir:build` (build Olaf without asking).
+`apt`, and a check's own yes/no such as `identifier.olaf_dir:build` (build Olaf without asking). `{data}` in a text
+answer is the data directory (`"identifier.olaf_dir" = "{data}/olaf"`). A question answered in the file is not shown
+with its help lines (they are for a person at the prompt).
 
 ```toml
 role = "turntable"

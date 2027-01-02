@@ -309,8 +309,9 @@ def _checked(ask, value, ctx):
 
 def ask_one(ask, cfg, secrets, io, ctx):
     kind = ask["kind"]
-    for line in ask.get("help", []):
-        io.note(line)
+    if not (io.yes or io.given(ask["env"] if kind in S.SECRET_KINDS else ask["key"])):
+        for line in ask.get("help", []):               # for a person at the prompt: not for an answer already given
+            io.note(line)
     if kind == "secret":
         return _ask_secret(ask, cfg, secrets, io, ctx)
     if kind == "secret-list":
@@ -1075,7 +1076,7 @@ def status(mans, state, cfg, secrets, paths, io, probe=None):
             up = probe(f"http://{local_host(cfg)}:{port}/component/status")
             ok = ok and up
             line += f": {'up' if up else 'not answering'} (:{port})"
-        sec = [a for a in c.get("ask", []) if a["kind"] == "secret"]
+        sec = [a for a in c.get("ask", []) if a["kind"] == "secret" and (not a.get("when") or S.when(a["when"], cfg.get))]
         if sec:
             line += "; " + ", ".join(f"{a['env']} {'set' if secrets.get(a['env']) else 'not set'}" for a in sec)
         io.note(line)
@@ -1088,11 +1089,15 @@ def status(mans, state, cfg, secrets, paths, io, probe=None):
 
 # ---------- main ----------
 
-def _load_answers(path):
+def _load_answers(path, data=None):
+    """Answers by id. `{data}` in a text answer is this install's data directory (identifier.olaf_dir = "{data}/olaf")."""
     if not path:
         return {}
     text = Path(path).read_text()
-    return json.loads(text) if path.endswith(".json") else tomllib.loads(text)
+    answers = json.loads(text) if path.endswith(".json") else tomllib.loads(text)
+    if data is not None:
+        answers = {k: v.replace("{data}", str(data)) if isinstance(v, str) else v for k, v in answers.items()}
+    return answers
 
 
 def parser():
@@ -1114,8 +1119,8 @@ def parser():
 
 def main(argv=None, inp=None, out=None, env=None):
     a = parser().parse_args(argv)
-    io = IO(a.yes, _load_answers(a.answers), inp, out)
     paths = Paths(a.config, env)
+    io = IO(a.yes, _load_answers(a.answers, paths.data), inp, out)
     paths.offline = paths.offline or a.offline
     if a.wheels:
         paths.wheels = Path(a.wheels).expanduser().resolve()

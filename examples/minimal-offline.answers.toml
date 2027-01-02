@@ -5,9 +5,10 @@
 #
 # One Raspberry Pi hears the turntable and names what plays from your own fingerprints only. Records are catalogued
 # from photos in the console's Intake page, typed in by hand. Nothing streams, nothing is archived, and nothing at
-# run time talks to anything outside this machine. Setup still asks what only you know: the site's name and time zone,
-# which input is the turntable (and whether to share it), the level test, and the console's passphrase.
-# The result looks like examples/minimal-offline.needlestack.toml.
+# run time talks to anything outside this machine. Setup still asks what only you know, and nothing else: the site's
+# name and time zone, which input is the turntable (and whether to share it), the level test, and the console's
+# passphrase. The result looks like examples/minimal-offline.needlestack.toml. {data} is the data directory
+# (~/.local/share/needlestack).
 
 role = "single"
 
@@ -27,12 +28,20 @@ role = "single"
 "component:intake" = true
 "component:console" = true
 
-# capture: no encoder (nothing reads /encoded.mp3 without the stream)
+# Programs setup needs that aren't installed: not from apt (offline). Install them first (docs/minimal.md, step 1).
+apt = false
+
+# prints: daily backups in <data>/prints/backup (a path on another disk is better, if you have one)
+"prints.backup_dir" = ""
+
+# capture: the input's settings; no encoder (nothing reads /encoded.mp3 without the stream)
+"capture.sample_rate" = 44100
 "capture.encode" = false
 
 # identifier: the input itself, your own prints only (no recognizer), Olaf built here
 "identifier.audio" = "device"
 "identifier.recognizers" = []
+"identifier.olaf_dir" = "{data}/olaf"
 "identifier.olaf_dir:build" = true
 
 # catalog: no online sources; you type the details and add your own covers
@@ -41,3 +50,6 @@ role = "single"
 
 # intake: you read the label and type what it says (no vision model)
 "intake.reader.kind" = "manual"
+
+# console: answers only from this machine and private networks (list only the ones you trust if you run guest Wi-Fi)
+"console.allow" = ["loopback", "private"]

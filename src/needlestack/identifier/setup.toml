@@ -33,7 +33,7 @@ check = "needlestack.identifier.setup_checks:olaf_dir"
 key = "identifier.recognizers"
 kind = "ordered"
 prompt = "Recognizers besides your own prints (opt-in; Enter for none)"
-help = ["shazam uses an unofficial API (personal use only); setup installs its client (needlestack[shazam])."]
+help = ["shazam uses an unofficial API (personal use only); if you choose it, setup installs its client (needlestack[shazam])."]
 
 [[component.ask]]
 key = "catalog.commit_rule"

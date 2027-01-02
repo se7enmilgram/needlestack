@@ -8,8 +8,8 @@ it's installed, no component talks to anything outside the Pi.
 
 | Component | What it does here |
 |---|---|
-| capture | reads the sound card. No MP3 encoder (`[capture] encode = false`): there's no stream to feed |
-| identifier | listens to the card itself (`[identifier] audio = "device"`) and looks each song up in your prints. No recognizer |
+| capture | holds the input's settings (`[capture] device`, the sample rate) and the level test. With no MP3 encoder (`[capture] encode = false`: there's no stream to feed) and no listening sessions, it runs but reads nothing: its only reader would be a session's tap (`/capture.pcm`) |
+| identifier | opens the sound card itself (`[identifier] audio = "device"`: ffmpeg on `[capture] device`, not through capture) and looks each song up in your prints. No recognizer |
 | prints | the fingerprint store: every play you've named, which the identifier looks songs up in |
 | catalog | your records. No online sources (`lookups = []`, `artwork = []`): details are what you type, covers are your photos |
 | web-api | the event log and now playing, which every other component talks to |
@@ -29,10 +29,15 @@ this install, so nothing needs editing by hand afterwards:
 ./setup.sh --answers examples/minimal-offline.answers.toml
 ```
 
-Setup still asks what only you know: the site's name and time zone, which input is the turntable (and whether to
+It also answers what has an obvious answer here: no apt (install the packages first, below), prints backups in
+`<data>/prints/backup`, a 44100 Hz input, Olaf built in `<data>/olaf` (`{data}` in an answers file is the data
+directory), and a console that answers this machine and private networks (`loopback`, `private`). Party requests
+aren't asked at all without public.
+
+Setup then asks only what only you know: the site's name and time zone, which input is the turntable (and whether to
 share it through `/etc/asound.conf`), whether to run the level test, and a passphrase for the console (Enter for
 none: the admin token works too). [`examples/minimal-offline.needlestack.toml`](../examples/minimal-offline.needlestack.toml)
-shows what it writes. A test checks that the two files still agree.
+shows what it writes. Tests check that the two files still agree and that setup asks nothing else.
 
 Without the file, answer no to the stream and to public on a single machine: capture then defaults to no encoder
 and the identifier to the input itself. The rest (no record sources, intake on, the others off) you answer yourself.

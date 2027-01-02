@@ -942,6 +942,44 @@ def test_the_minimal_offline_answers_make_exactly_the_minimal_install(box, tmp_p
 
 
 
+
+# What docs/minimal.md says setup still asks with the minimal answers: what only the owner knows.
+MINIMAL_OWNER = {"site.title", "site.timezone", "capture.device", "capture.share", "test:capture.level",
+                 "NEEDLESTACK_CONSOLE_PASSPHRASE"}
+
+
+def test_the_minimal_answers_leave_only_what_only_you_know(box, tmp_path, monkeypatch):
+    asked = []
+    ask, secret = W.IO.ask, W.IO.secret
+
+    def asking(f):
+        def wrapped(self, id, *a):
+            if not (self.given(id) or self.yes):
+                asked.append(id)
+            return f(self, id, *a)
+        return wrapped
+    monkeypatch.setattr(W.IO, "ask", asking(ask))
+    monkeypatch.setattr(W.IO, "secret", asking(secret))
+    monkeypatch.setattr(W, "missing_commands", lambda walk, which=None: {"make": "make"})   # apt is answered too
+    assert _minimal(box, tmp_path, monkeypatch) == 0, box.out
+    assert set(asked) | set(MINIMAL_PROMPTS) == MINIMAL_OWNER, asked
+    assert "apt-get" not in box.out
+    for noise in ("installs its client", "openai_compat", "Party requests", "Discogs", "guest Wi-Fi"):
+        assert noise not in box.out, noise
+    doc = (ROOT / "docs/minimal.md").read_text()
+    for what in ("name and time zone", "which input", "share", "level test", "passphrase"):
+        assert what in doc
+
+
+def test_status_names_only_the_secrets_the_answers_call_for(box, tmp_path, monkeypatch):
+    assert _minimal(box, tmp_path, monkeypatch) == 0, box.out
+    monkeypatch.setattr(common, "health", lambda url, timeout=5: True)
+    out = io.StringIO()
+    assert W.main(["--status"], out=out, env={"HOME": str(box.conf.parent.parent)}) == 0
+    text = out.getvalue()
+    assert "NEEDLESTACK_CONSOLE_PASSPHRASE" in text                  # asked: it's named
+    assert "DISCOGS" not in text and "INTAKE_API_KEY" not in text     # lookups off, the manual reader
+
 def test_a_dry_run_builds_nothing_and_records_nothing(box, tmp_path, monkeypatch):
     from needlestack.identifier import olaf_build as ob
 
