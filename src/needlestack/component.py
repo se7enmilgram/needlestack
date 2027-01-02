@@ -11,7 +11,11 @@ with a reason (decision 60):
     yellow  working, but idle or only partly doing its job
     red     told to do something it can't: needs you
 
-Every component accepts `restart` (it answers, then exits; Docker / systemd start it again). Others are its own."""
+Every component accepts `restart` (it answers, then exits; Docker / systemd start it again). Others are its own.
+
+Actions take the admin token, except public's (ACTION_TOKENS): the internet-facing component never holds the
+admin token, so its actions take the public token it holds anyway, and whoever runs them (the console, the
+publisher's purge, `needlestack status public ...`) sends that one (action_token)."""
 from __future__ import annotations
 
 import json
@@ -28,6 +32,18 @@ STATES = ("green", "yellow", "red")
 EXIT_CODE = 3
 STATUS_PATH = "/component/status"
 ACTIONS_PATH = "/component/actions/"
+
+
+# the token a component's actions take instead of the admin token: {component name: env var}
+ACTION_TOKENS = {"public": "NEEDLESTACK_PUBLIC_TOKEN"}
+
+
+def action_token(name, admin_token, env=None):
+    """The token to send to component `name`'s actions: its own (ACTION_TOKENS), else the admin token."""
+    var = ACTION_TOKENS.get(name)
+    if var is None:
+        return admin_token
+    return (os.environ if env is None else env).get(var) or None
 
 
 class Refused(Exception):
@@ -98,7 +114,7 @@ class Component:
         return 200, {"action": a.id, "ok": True, "message": str(msg), "restarting": False}
 
     # ---------- HTTP ----------
-    def answer(self, h, token):
+    def answer(self, h, token, token_name="admin token"):
         """Answer the request on BaseHTTPRequestHandler `h` if it is for /component/...; -> True if it was."""
         path = urlsplit(h.path).path
         if path == STATUS_PATH:
@@ -118,7 +134,7 @@ class Component:
         read_body(h, 4096)                               # no body expected; one left unread closes the connection
         auth = h.headers.get("Authorization") or ""
         if not httpio.bearer_ok(auth, token):
-            _send(h, 401, {"error": "admin token required"})
+            _send(h, 401, {"error": f"{token_name} required"})
             return True
         _send(h, *self.act(aid))
         return True
@@ -148,8 +164,9 @@ def _exit(code):
     os._exit(code)
 
 
-def serve(comp, listen, token=None):
-    """A server answering only the component operations (for a component with no HTTP API of its own: the panel)."""
+def serve(comp, listen, token=None, token_name="admin token"):
+    """A server answering only the component operations (for a component with no HTTP API of its own: the panel).
+    Its actions take `token` (token_name says which, in a 401)."""
     from http.server import ThreadingHTTPServer
     from needlestack.httpio import Handler
 
@@ -160,7 +177,7 @@ def serve(comp, listen, token=None):
             pass
 
         def _dispatch(self):
-            if not comp.answer(self, token):
+            if not comp.answer(self, token, token_name):
                 _send(self, 404, {"error": "no such operation"})
 
         do_GET = do_HEAD = do_POST = _dispatch

@@ -72,8 +72,8 @@ services:
     <<: *component
     profiles: [server]
     command: ["python", "-m", "needlestack.public.server", "--listen", "0.0.0.0:8094", "--status-listen", "0.0.0.0:8095"]
-    env_file:                   # its own: NEEDLESTACK_PUBLIC_TOKEN, NEEDLESTACK_PURGE_TOKEN, and the admin token only
-      - path: ${NEEDLESTACK_PUBLIC_SECRETS:-./public.env}     # for its status port's actions (docs/credentials.md)
+    env_file:                   # its own: NEEDLESTACK_PUBLIC_TOKEN (its status port's actions take it too) and
+      - path: ${NEEDLESTACK_PUBLIC_SECRETS:-./public.env}     # NEEDLESTACK_PURGE_TOKEN; never the admin token (docs/credentials.md)
         required: false
     environment:
       NEEDLESTACK_CONFIG: /config/needlestack.toml

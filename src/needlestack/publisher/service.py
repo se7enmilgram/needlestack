@@ -126,7 +126,7 @@ class Publisher:
         """-> (what, text). force: publish even if the catalog looks unchanged: every file on every target is checked
         and any that differs is rewritten (then committed and pushed for git)."""
         self.read(fresh=force or dry)
-        cat = self.doc
+        cat = rules.private(self.doc, self.p["private_fields"]) if self.doc is not None else None
         if cat is None:
             return "unread", f"the catalog hasn't been read ({self.read_error or 'not yet'})"
         if not cat.get("albums"):

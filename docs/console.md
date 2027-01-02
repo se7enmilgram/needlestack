@@ -25,11 +25,33 @@ Run: `python -m needlestack.console.server [--listen 0.0.0.0:8090]`; configured 
 - **IPv6**: a port published on IPv6 on a network without IPv6 is still forwarded by `docker-proxy`, proxy setting or
   not, so every IPv6 client looks like the gateway. Publish the console on an IPv4 address.
 
+## The names it answers
+
+A page on another site can point its own name at the console's address (DNS rebinding) and then read what the
+console answers: the browser is on your network, so the allow list lets it in. The browser still sends that name as
+`Host`, so the console answers only names no outsider can point at it, the same ones every LAN component answers
+([api.md](api.md#the-lan-trust-model)): an address (`http://192.0.2.10:8090`), `localhost`, a single-label name
+(`http://turntable:8090`), a name under `.local`, `.lan`, `.internal`, `.home.arpa` or `.localhost`, a host
+`[urls]` or `[console] components` names, and the names in `[http] allowed_hosts`. Any other name gets a 403 page
+saying so. Reaching it by another name (a MagicDNS name, your own domain, a proxy's hostname), list it:
+
+```toml
+[http]
+allowed_hosts = ["console.example.org"]      # or "*.example.org": any name under it
+```
+
+**Behind a reverse proxy** the browser's name arrives as `Host` when the proxy passes it on (Caddy does; nginx needs
+`proxy_set_header Host $host`), and as `X-Forwarded-Host` when the proxy is in `[console] trusted_proxies` and sends
+it: both are checked, so list the proxy's public name either way. A proxy that sends its upstream's address as `Host`
+and no `X-Forwarded-Host` passes every name through: have it answer only its own name (no catch-all server block in
+front of the console).
+
 ## The shell and the parts (decision 111)
 
 The console is a **shell** around **parts**. The shell (`needlestack/console/`) owns:
 
-- who may ask (`[console] allow`, `trusted_proxies`: anyone else gets a bare 404), the login
+- who may ask (`[console] allow`, `trusted_proxies`: anyone else gets a bare 404), by which name (the names above:
+  any other is a 403), the login
   (`NEEDLESTACK_CONSOLE_PASSPHRASE`, or the admin token; a back-off after five wrong tries from one address, an
   IPv6 /64 counting as one), sessions (`sessions.json` beside `plan_file`, hashed; sliding `session_hours`; the
   cookie is `HttpOnly; SameSite=Strict`, plus `Secure` when a trusted proxy says `X-Forwarded-Proto: https`),

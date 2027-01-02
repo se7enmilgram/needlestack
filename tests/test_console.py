@@ -307,6 +307,42 @@ def test_the_cookie_is_secure_behind_a_trusted_https_proxy(tmp_path):
     assert not g.https("198.51.100.1", {"X-Forwarded-Proto": "http"})
 
 
+def test_a_rebinding_name_is_refused_before_the_login(console):
+    """DNS rebinding: a page at rebind.evil.example points its name at the console's address, logs in (the browser
+    is on the allow list) and reads /components, CSRF token included. The console answers only names no outsider
+    can point here, and says which key lets a name in."""
+    for path in ("/login", "/components", "/health"):
+        st, _, body = console.req("GET", path, headers={"Host": "rebind.evil.example:8090"})
+        assert st == 403 and "[http] allowed_hosts" in body and "rebind.evil.example" in body, path
+    st, h, _ = console.req("POST", "/login", {"passphrase": "open sesame"}, {"Host": "rebind.evil.example"})
+    assert st == 403 and "Set-Cookie" not in h
+    console.login()
+    st, _, body = console.req("GET", "/components", headers={"Host": "rebind.evil.example"})
+    assert st == 403 and 'name="csrf"' not in body
+    for ok in ("127.0.0.1:8090", "[::1]:8090", "turntable", "turntable.local", "console.lan", "web-api:8080"):
+        st, _, _ = console.req("GET", "/components", headers={"Host": ok})
+        assert st == 200, ok
+
+
+def test_a_proxied_name_is_answered_once_listed(tmp_path):
+    cons = {"allow": ["127.0.0.0/8"], "trusted_proxies": ["127.0.0.0/8"], "plan_file": str(tmp_path / "plan.json")}
+    with rig(tmp_path, console=cons) as c:
+        st, _, _ = c.req("GET", "/login", headers={"Host": "console.example.org"})
+        assert st == 403
+        # a proxy that sends its upstream's address as Host: the name it was asked for still counts
+        st, _, _ = c.req("GET", "/login", headers={"Host": "127.0.0.1:8090", "X-Forwarded-Host": "console.example.org",
+                                                    "X-Forwarded-For": "127.0.0.9"})
+        assert st == 403
+    with rig(tmp_path, console=cons, http={"allowed_hosts": ["console.example.org"]}) as c:
+        for h in ({"Host": "console.example.org"},
+                  {"Host": "127.0.0.1:8090", "X-Forwarded-Host": "console.example.org", "X-Forwarded-For": "127.0.0.9"}):
+            st, _, _ = c.req("GET", "/login", headers=h)
+            assert st == 200, h
+    # X-Forwarded-Host from a peer that isn't a trusted proxy is not believed (nor needed: Host is checked)
+    g = Guard(["private"], ["198.51.100.0/24"])
+    assert g.trusted("198.51.100.1") and not g.trusted("203.0.113.5")
+
+
 def test_login_backoff_counts_an_ipv6_64_as_one(tmp_path):
     with rig(tmp_path, console={"allow": ["::/0"], "trusted_proxies": ["127.0.0.0/8"],
                                 "plan_file": str(tmp_path / "plan.json")}) as c:

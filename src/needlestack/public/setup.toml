@@ -10,8 +10,9 @@ default_on = true
 url = "public"
 shared_secrets = ["NEEDLESTACK_PUBLIC_TOKEN"]   # web-api believes public with it (docs/public.md)
 needs = ["web_api", "catalog", "stream"]
-# own_env: public.env holds only these (the admin token guards its status actions), like compose.yml's public.env
-run = { module = "needlestack.public.server", port = 8094, url_port = 8095, args = ["--status-listen", "0.0.0.0:8095"], writes = ["public.data"], own_env = ["NEEDLESTACK_PUBLIC_TOKEN", "NEEDLESTACK_PURGE_TOKEN", "NEEDLESTACK_ICECAST_ADMIN_PASSWORD", "NEEDLESTACK_ADMIN_TOKEN"] }
+# own_env: public.env holds only these, like compose.yml's public.env. Never the admin token: its status port's
+# actions take the public token (component.ACTION_TOKENS)
+run = { module = "needlestack.public.server", port = 8094, url_port = 8095, args = ["--status-listen", "0.0.0.0:8095"], writes = ["public.data"], own_env = ["NEEDLESTACK_PUBLIC_TOKEN", "NEEDLESTACK_PURGE_TOKEN", "NEEDLESTACK_ICECAST_ADMIN_PASSWORD"] }
 
 [[component.ask]]
 key = "web_api.requests"                        # web-api's key, asked here: requests come from listeners

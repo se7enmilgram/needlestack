@@ -57,7 +57,7 @@ keep files `browser_ttl_s` (60 s) and re-check with `ETag`.
 
 With `[public.purge] kind = "fastly"` purges are **triggered by whoever writes the bundle** (decision 79): after writing,
 it runs the component's `purge` action (`needlestack status public purge`, or `POST /component/actions/purge` with the
-admin token on the status port; the console's Components page has the button). The component then compares `site_dir`
+public token on the status port; the console's Components page has the button). The component then compares `site_dir`
 with the last check and, for files changed or removed since, purges their `f-` keys (more than 256 at once: `site`) with one
 `POST https://api.fastly.com/service/<service_id>/purge` per batch (`Surrogate-Key: k1 k2 ...`), as **soft** purges
 (`Fastly-Soft-Purge: 1`, `soft = true`): the copies are marked stale, not dropped, so the stale directives above still
@@ -86,7 +86,10 @@ default. The bundle itself is only read, and dot-files in it (`.git`) are never 
   (408 and closed otherwise). Streams (`/api/events`, `/live.mp3`) may then wait up to 2 min on a listener that has
   stopped reading.
 - **Connections**: at most 1000 at once here (each is a thread: followers, streams and requests); past that, a
-  connection gets a bare 503 and is closed.
+  connection gets a bare 503 and is closed. That limit is for the whole process, not per client: one host opening
+  1000 idle connections fills it for everyone (each is dropped after the 15 s above, and opened again). **Exposed to
+  the internet, put a proxy or CDN with its own limits in front** (Funnel, Caddy or nginx with per-client connection
+  and request limits, a CDN that caches the page), and keep public's port on 127.0.0.1 behind it.
 - **Live followers** (`/api/events`): at most 500 at once and 20 from one network (503 beyond). web-api takes at most 100.
 - **Streams** (`/live.mp3`): at most `max_streams` upstream connections at once, probes included, and 8 from one
   network (503 beyond); a probe (`Range: bytes=0-N`, N < 64 KiB) is answered from the last probe's bytes for 30 s
@@ -124,6 +127,13 @@ proxy on, anyone could then write their own `X-Forwarded-For`: set `NEEDLESTACK_
 `NEEDLESTACK_PUBLIC_TOKEN`, set on both, is not an admin token: with it web-api believes the forwarded listener
 address on requests and votes (rate limits are per network) and accepts `listeners.changed` and `listener.joined`, and
 refuses every other event. The public component has no admin token for web-api and answers no admin operation.
+
+It never holds the admin token at all. Its status port's actions (`purge`, the places update, `restart`) take the
+public token instead (`component.ACTION_TOKENS`), and whoever runs them sends that one: the console's Components
+page, `needlestack status public <action>` and the publisher's purge after a publish all read
+`NEEDLESTACK_PUBLIC_TOKEN` from their own environment (`secrets.env`). So a machine that runs them needs the public
+token; without it they answer 401 "public token required". Anyone who had public's token could already act as public
+toward web-api, so it can do no more with these actions than purge the CDN's copy or restart public.
 
 ## Listeners and visits (decision 84)
 

@@ -11,9 +11,10 @@ shows where it came from. `setup.sh` ([setup.md](setup.md)) walks through each o
 
 The internet-facing `public` component never reads `secrets.env`. It has its own `public.env` with only
 `NEEDLESTACK_PUBLIC_TOKEN` (also in `secrets.env`: web-api checks it), `NEEDLESTACK_PURGE_TOKEN` when a CDN is
-purged, `NEEDLESTACK_ICECAST_ADMIN_PASSWORD` with `[public] stream_readers = "icecast"`, and `NEEDLESTACK_ADMIN_TOKEN`
-only if its status port's actions are used (purge, places update, restart, and the publisher's purge after a
-publish: without it they answer 401).
+purged, and `NEEDLESTACK_ICECAST_ADMIN_PASSWORD` with `[public] stream_readers = "icecast"`. **Never
+`NEEDLESTACK_ADMIN_TOKEN`**: its status port's actions (purge, places update, restart, the publisher's purge after a
+publish) take the public token, which the console, the CLI and the publisher send from their own `secrets.env`
+([public.md](public.md#trust-between-public-and-web-api)). An admin token in `public.env` is ignored.
 
 - **Under Compose** you write `public.env` yourself (`NEEDLESTACK_PUBLIC_SECRETS` names it).
 - **With `needlestack setup`**, setup writes `~/.config/needlestack/public.env` (mode 600) on every run, copying
@@ -30,11 +31,11 @@ It doesn't print them.
 | Credential | Needed for | Where to get it | `./setup.sh ...` | Checked by |
 |---|---|---|---|---|
 | `NEEDLESTACK_ADMIN_TOKEN` | the CLI and admin API | generated on the first machine; pasted on the others | any run (automatic) | |
-| `NEEDLESTACK_PUBLIC_TOKEN` | web-api believing the public component (listener addresses, listener events; not an admin token, [public.md](public.md)) | generated where public runs; the same on public's and web-api's machine | `public` (automatic) | |
+| `NEEDLESTACK_PUBLIC_TOKEN` | web-api believing the public component (listener addresses, listener events; not an admin token, [public.md](public.md)); public's status-port actions (the console, the CLI and the publisher send it to public) | generated where public runs; the same on public's and web-api's machine | `public` (automatic) | |
 | `NEEDLESTACK_PURGE_TOKEN` | purging a CDN in front of public (`[public.purge] kind = "fastly"`) | Fastly → Account → API tokens: a token with the `purge_select` scope, limited to that one service | `public`, only with `fastly` | not checked: a test purge would purge |
 | `NEEDLESTACK_INTAKE_API_KEY` | a hosted vision API reading intake photos (`[intake.reader] api_key_env`; a local server needs none) | the API's provider | `intake`, only with `openai_compat` | listing the server's models |
 | `NEEDLESTACK_ICECAST_ADMIN_PASSWORD` | only with an Icecast mount instead of the stream component: stream titles (`[outputs] stream_titles` with `target = "icecast"`) and listener counts (`[public] stream_readers = "icecast"`) | your Icecast server's admin password | not asked: add it to `secrets.env` by hand | |
-| `NEEDLESTACK_CONSOLE_PASSPHRASE` | logging in to the console | your choice (long); without it the console takes the admin token | `console` | |
+| `NEEDLESTACK_CONSOLE_PASSPHRASE` | logging in to the console | your choice: setup takes 12 characters or more (a few words); without it the console takes the admin token | `console` | length only (a short one set earlier still logs in) |
 | `NEEDLESTACK_DISCOGS_TOKEN` | Discogs links, imports, lookups | discogs.com → Settings → Developers → *Generate new token* | `catalog` | asking Discogs whose token it is |
 | `NEEDLESTACK_MQTT_PASSWORD` (+ user in `outputs.events.mqtt` or `[mqtt] broker`) | events → MQTT, the MQTT device | a new broker user that may publish under one prefix (see below) | `outputs`, `mqtt` | an MQTT login (CONNECT/DISCONNECT): nothing is published |
 | `NEEDLESTACK_RELAY_PASSWORD` (+ user in `[relay] target`) | relay to an external Icecast mount | the server's operator: a source user, password and mount for you | `relay` | not checked: a source connection goes on air |

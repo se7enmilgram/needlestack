@@ -41,8 +41,9 @@ Needlestack trusts the LAN the way a home network is usually trusted, and says e
   `localhost`, a single-label name (Compose service names such as `catalog` or `web-api`, a host's short name), a
   name under `.local`, `.lan`, `.internal`, `.home.arpa` or `.localhost`, a host `[urls]` or `[console] components`
   names, or one listed in `[http] allowed_hosts` (a MagicDNS name, your own domain). Anything else is a 403
-  (`httpio.host_ok`). The public component (reached by its public name) and the console (its session cookie is
-  never sent to another name) don't check it.
+  (`httpio.host_ok`). The console checks the same names (and, behind a trusted proxy, `X-Forwarded-Host` too),
+  answering a refused one with a page that names the key to add it to. Only the public component (reached by its
+  public name) doesn't check it.
 - **Streams**: `HEAD` on any stream (`/live.mp3`, `/api/events`, `/events`, `/stream.mp3`, `/encoded.mp3`) answers
   the headers only and never takes a reader's place.
 
@@ -66,6 +67,9 @@ Decision 60. Each component serves these at its own URL (`x-component: any`).
 |---|---|---|---|
 | `getComponentStatus` | `GET /component/status` | lan | Version, uptime, `active` (green / yellow / red with a reason), details, and the actions it accepts |
 | `runComponentAction` | `POST /component/actions/{action}` | admin | Run one of its actions; `restart` answers 202 and exits, and Docker / systemd start it again |
+
+One exception to "admin": public's actions take the public token (`NEEDLESTACK_PUBLIC_TOKEN`), since the
+internet-facing process never holds the admin token; its callers send that one ([public.md](public.md#trust-between-public-and-web-api)).
 
 **Heartbeat** is measured by whoever asks: an answer within a few seconds that matches the contract. A component
 that is down can't report anything, so heartbeat is never in the body. **Active** is what the component says:

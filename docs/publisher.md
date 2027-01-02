@@ -19,6 +19,18 @@ Every `every_s` (60) it asks the catalog component (`[urls] catalog`) for `catal
   play statistics live from public (`/api/plays.json`), so a publish per play would only churn the target.
 - Anything else: it publishes. An empty catalog is refused.
 
+## What it leaves out
+
+`private_fields` (default `["shelf", "shelf_pos"]`) are album fields published as `null`: where each record sits in
+your home is nobody's business on the internet. The keys stay in `catalog.json` (its contract requires them), so a
+page never has to check for them, and a change to them alone (a record moved to another shelf) publishes nothing.
+The page Needlestack ships doesn't show shelves. A page of your own that does, publish them with one line:
+
+```toml
+[publisher]
+private_fields = []
+```
+
 An edited page (any file under `page` that differs from a target's copy) is published on the next run too,
 even when the catalog didn't change.
 

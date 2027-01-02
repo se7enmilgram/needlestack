@@ -34,7 +34,8 @@ def main(argv=None):
     p = cfg["publisher"]
     token = os.environ.get("NEEDLESTACK_ADMIN_TOKEN") or None
     log = lambda m: print(m, flush=True)   # noqa: E731
-    purge = (lambda: http_purge(p["purge"], token)) if p["purge"] else None
+    from needlestack.component import action_token
+    purge = (lambda: http_purge(p["purge"], action_token("public", token))) if p["purge"] else None   # public's token
     pub = Publisher(cfg, purge=purge, log=log)
     if a.dry_run:
         print(pub.step(dry=True)[1])
